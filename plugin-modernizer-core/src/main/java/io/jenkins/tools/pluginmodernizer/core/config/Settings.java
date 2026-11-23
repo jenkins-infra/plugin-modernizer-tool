@@ -272,7 +272,7 @@ public class Settings {
 
     public static String getBomArtifactId() {
         String jenkinsVersion = getJenkinsMinimumVersion();
-        if (JENKINS_VERSION_LTS_PATTERN.test(jenkinsVersion) || JENKINS_VERSION_LTS_PATTERN.test(jenkinsVersion)) {
+        if (JENKINS_VERSION_LTS_PATTERN.test(jenkinsVersion)) {
             int lastIndex = jenkinsVersion.lastIndexOf(".");
             String prefix = jenkinsVersion.substring(0, lastIndex);
             return "bom-" + prefix + ".x";
