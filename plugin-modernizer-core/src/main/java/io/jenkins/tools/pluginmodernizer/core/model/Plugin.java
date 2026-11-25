@@ -749,7 +749,8 @@ public class Plugin {
                 "-Dmaven.antrun.skip=true",
                 "-Dmaven.javadoc.skip=true",
                 "-Dcheckstyle.skip=true",
-                "-Denforcer.skip=true");
+                "-Denforcer.skip=true",
+                "-Dspotbugs.skip=true");
         LOG.info("Done");
     }
 
