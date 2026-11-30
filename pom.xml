@@ -27,6 +27,7 @@
   <modules>
     <module>plugin-modernizer-cli</module>
     <module>plugin-modernizer-core</module>
+    <module>plugin-modernizer-tui</module>
   </modules>
 
   <properties>
@@ -82,6 +83,7 @@
     <testcontainers.git.version>0.16.0</testcontainers.git.version>
     <apache.mina.version>2.20.1</apache.mina.version>
     <maven.invoker.version>3.3.0</maven.invoker.version>
+    <tamboui.version>0.7.0</tamboui.version>
   </properties>
 
   <dependencyManagement>
@@ -90,6 +92,13 @@
         <groupId>com.fasterxml.jackson</groupId>
         <artifactId>jackson-bom</artifactId>
         <version>${jackson.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>dev.tamboui</groupId>
+        <artifactId>tamboui-bom</artifactId>
+        <version>${tamboui.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
