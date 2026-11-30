@@ -66,6 +66,11 @@
       </exclusions>
     </dependency>
     <dependency>
+      <groupId>io.jenkins.plugin-modernizer</groupId>
+      <artifactId>plugin-modernizer-tui</artifactId>
+      <version>${changelist}</version>
+    </dependency>
+    <dependency>
       <groupId>io.quarkiverse.githubapi</groupId>
       <artifactId>quarkus-github-api</artifactId>
       <version>${quarkiverse-github-api.version}</version>
