@@ -25,7 +25,7 @@ import java.util.List;
 final class TableView {
 
     private static final Style HIGHLIGHT =
-            Style.EMPTY.fg(Color.BLACK).bg(Color.CYAN).bold();
+            Style.EMPTY.fg(Color.BLACK).bg(InteractiveApp.SKY).bold();
     private static final Style HEADER = Style.EMPTY.fg(Color.WHITE).bold();
     private static final int WHEEL_STEP = 3;
 
