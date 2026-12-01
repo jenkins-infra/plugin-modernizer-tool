@@ -42,8 +42,9 @@ import java.util.Map;
 /**
  * Terminal UI to start actions and follow the queue of tasks they create.
  * <p>
- * Navigation follows k9s: a header with context and key hints, {@code :} to run a command,
- * {@code /} to filter, Tab or a mouse click to move between panes and breadcrumbs at the bottom.
+ * A title bar with context at the top, a status line and the keys of the focused pane at the bottom,
+ * {@code :} to run a command, {@code /} to filter, Tab or a mouse click to move between panes.
+ * Colors follow the Jenkins palette.
  */
 public class InteractiveApp extends ToolkitApp {
 
@@ -55,15 +56,16 @@ public class InteractiveApp extends ToolkitApp {
     private static final String PROMPT = "prompt";
     private static final String CONFIRM = "confirm";
 
-    private static final Color ACCENT = Color.CYAN;
-    private static final Color LOGO_COLOR = Color.rgb(230, 130, 40);
+    static final Color NAVY = Color.rgb(51, 80, 97);
+    static final Color SKY = Color.rgb(129, 176, 196);
+    private static final Color ORANGE = Color.rgb(230, 130, 40);
+    private static final Color LIGHT_BLUE = Color.rgb(160, 210, 235);
+    private static final Color JENKINS_RED = Color.rgb(210, 73, 57);
+    private static final Color ACCENT = SKY;
     private static final Duration FLASH_DURATION = Duration.ofSeconds(6);
-    private static final int HINT_ROWS = 4;
     private static final List<String> LOGO = List.of(
-            "╔═╗╔╦╗╔╦╗", //
-            "╠═╝║║║ ║ ", //
-            "╩  ╩ ╩ ╩ ", //
-            "modernizer");
+            " █▀█ █▀▄▀█  ", //
+            " █▀▀ █ ▀ █  ");
 
     private enum Prompt {
         NONE,
@@ -144,7 +146,8 @@ public class InteractiveApp extends ToolkitApp {
                         })
                 .fill());
         rows.add(row(tasksPane().length(62), logsPane()).fill());
-        rows.add(footer(action));
+        rows.add(statusLine(action));
+        rows.add(keyBar());
         return column(rows.toArray(Element[]::new));
     }
 
@@ -154,36 +157,44 @@ public class InteractiveApp extends ToolkitApp {
         long running = queue.count(TaskStatus.RUNNING) + queue.count(TaskStatus.CANCELLING);
         long queued = queue.count(TaskStatus.QUEUED);
         long failed = queue.count(TaskStatus.FAILED);
-        var info = column(
-                info("Version", escape(backend.version())),
-                info("Java", escape(System.getProperty("java.version"))),
-                info("PRs", backend.draft() ? "[yellow]draft[/]" : "[green]ready for review[/]"),
-                info(
-                        "Queue",
-                        "[yellow]%d[/] running  [cyan]%d[/] queued  [red]%d[/] failed"
-                                .formatted(running, queued, failed)));
-        List<Element> parts = new ArrayList<>();
-        parts.add(info.length(44));
-        List<String[]> hints = hints();
-        for (int start = 0; start < hints.size(); start += HINT_ROWS) {
-            List<Element> lines = new ArrayList<>();
-            for (String[] hint : hints.subList(start, Math.min(start + HINT_ROWS, hints.size()))) {
-                lines.add(markupText("[magenta][bold]<%s>[/][/] [gray]%s[/]".formatted(escape(hint[0]), hint[1]))
-                        .length(1));
-            }
-            parts.add(column(lines.toArray(Element[]::new)).length(24));
-        }
-        parts.add(spacer());
-        parts.add(column(LOGO.stream()
-                        .map(line -> text(line).fg(LOGO_COLOR).bold().length(1))
-                        .toArray(Element[]::new))
-                .length(11));
-        return row(parts.toArray(Element[]::new)).length(HINT_ROWS);
+        return column(
+                        row(
+                                        titleSegment(LOGO.get(0), LIGHT_BLUE, true),
+                                        titleSegment("Jenkins Plugin Modernizer", Color.WHITE, true),
+                                        text("").bg(NAVY).fill(),
+                                        titleSegment("▶ " + running + " running  ", Color.YELLOW, false),
+                                        titleSegment("◷ " + queued + " queued  ", Color.WHITE, false),
+                                        titleSegment(
+                                                "✗ " + failed + " failed ",
+                                                failed > 0 ? Color.LIGHT_RED : Color.WHITE,
+                                                false))
+                                .length(1),
+                        row(
+                                        titleSegment(LOGO.get(1), LIGHT_BLUE, true),
+                                        titleSegment(
+                                                backend.version() + " · Java " + System.getProperty("java.version"),
+                                                SKY,
+                                                false),
+                                        text("").bg(NAVY).fill())
+                                .length(1))
+                .length(2);
     }
 
-    private static Element info(String label, String value) {
-        return markupText("[cyan]%-8s[/] [white][bold]%s[/][/]".formatted(label + ":", value))
-                .length(1);
+    private static Element titleSegment(String label, Color color, boolean bold) {
+        TextElement segment = text(label).fg(color).bg(NAVY).length(label.length());
+        return bold ? segment.bold() : segment;
+    }
+
+    /**
+     * A key drawn as a chip followed by what it does
+     */
+    private static Element keyHint(String key, String description) {
+        String chip = " " + key + " ";
+        String label = " " + description + "  ";
+        return row(
+                        text(chip).fg(Color.BLACK).bg(SKY).bold().length(chip.length()),
+                        text(label).fg(Color.GRAY).length(label.length()))
+                .length(chip.length() + label.length());
     }
 
     private List<String[]> hints() {
@@ -242,10 +253,10 @@ public class InteractiveApp extends ToolkitApp {
     private Element promptBar() {
         String title =
                 switch (prompt) {
-                    case COMMAND -> " : command ";
-                    case FILTER -> " / filter recipes ";
-                    case DRY_RUN -> " dry-run %s on ".formatted(promptRecipe);
-                    case RUN -> " run %s on (opens pull requests) ".formatted(promptRecipe);
+                    case COMMAND -> " › command ";
+                    case FILTER -> " › filter recipes ";
+                    case DRY_RUN -> " › dry-run %s on ".formatted(promptRecipe);
+                    case RUN -> " › run %s on (opens pull requests) ".formatted(promptRecipe);
                     case NONE -> "";
                 };
         String placeholder =
@@ -255,7 +266,7 @@ public class InteractiveApp extends ToolkitApp {
                     case FILTER -> "name or description";
                     default -> "plugin names or paths, separated by spaces";
                 };
-        Color color = prompt == Prompt.RUN ? Color.RED : Color.MAGENTA;
+        Color color = prompt == Prompt.RUN ? JENKINS_RED : ORANGE;
         return clickTarget(
                 PROMPT,
                 textInput(promptInput)
@@ -283,12 +294,16 @@ public class InteractiveApp extends ToolkitApp {
                                         .focusable()
                                         .onKeyEvent(this::onConfirmKey)
                                         .length(1),
-                                markupText(
-                                                "[gray]For each plugin: fork the repository, push a branch and open %s on GitHub.[/]   [magenta][bold]<y>[/][/] confirm  [magenta][bold]<n>[/][/] cancel"
-                                                        .formatted(pullRequest))
+                                row(
+                                                text("For each plugin: fork the repository, push a branch and open %s on GitHub."
+                                                                .formatted(pullRequest))
+                                                        .fg(Color.GRAY)
+                                                        .fill(),
+                                                keyHint("y", "confirm"),
+                                                keyHint("n", "cancel"))
                                         .length(1))
                         .rounded()
-                        .borderColor(Color.RED)
+                        .borderColor(JENKINS_RED)
                         .length(4));
     }
 
@@ -323,9 +338,9 @@ public class InteractiveApp extends ToolkitApp {
                                         .focusedBorderColor(ACCENT)
                                         .onSubmit(() -> submitFetchMetadata(pluginInput.text()))
                                         .length(3),
-                                markupText("[magenta][bold]<enter>[/][/] [gray]adds a task to the queue[/]")
+                                row(keyHint("enter", "adds a task to the queue"), spacer())
                                         .length(1),
-                                markupText("[magenta][bold]<:fm login-theme>[/][/] [gray]queues it from any pane[/]")
+                                row(keyHint(":fm login-theme", "queues it from any pane"), spacer())
                                         .length(1))
                         .rounded()
                         .borderColor(borderColor(PLUGIN))
@@ -350,8 +365,8 @@ public class InteractiveApp extends ToolkitApp {
                         Cell.from(recipe.name()).style(Style.EMPTY.fg(Color.WHITE)),
                         Cell.from(recipe.description()).style(Style.EMPTY.fg(Color.GRAY))))
                 .toList();
-        String title = " Recipes%s [%d/%d] "
-                .formatted(query.isEmpty() ? "" : " </" + query + ">", shown.size(), recipes.size());
+        String title = " Recipes%s · %d/%d "
+                .formatted(query.isEmpty() ? "" : " · filter: " + query, shown.size(), recipes.size());
         Element table = clickTarget(
                 RECIPES,
                 recipesTable
@@ -383,7 +398,7 @@ public class InteractiveApp extends ToolkitApp {
         return clickTarget(
                 TASKS,
                 tasksTable.render(
-                        " Tasks [%d] ".formatted(tasks.size()),
+                        " Tasks · %d ".formatted(tasks.size()),
                         borderColor(TASKS),
                         new String[] {"ID", "STATUS", "NAME", "TIME"},
                         rows,
@@ -398,33 +413,40 @@ public class InteractiveApp extends ToolkitApp {
         List<String> lines =
                 task == null ? queue.globalLogs().snapshot() : task.logs().snapshot();
         logsList.elements(lines.stream().map(InteractiveApp::logLine).toArray(StyledElement[]::new));
-        String title = task == null ? " Logs " : " Logs #%d %s ".formatted(task.id(), task.name());
+        String title = task == null ? " Logs " : " Logs · #%d %s ".formatted(task.id(), task.name());
         return clickTarget(
                 LOGS,
                 panel(title, logsList).rounded().borderColor(borderColor(LOGS)).fill());
     }
 
-    private Element footer(Action action) {
+    private Element statusLine(Action action) {
         String focused = focusedId();
-        List<Element> parts = new ArrayList<>();
-        parts.add(crumb(action.label(), Color.CYAN));
+        String path = " " + action.label();
         if (focused != null && !focused.equals(ACTIONS) && !focused.equals(PLUGIN) && !focused.equals(RECIPES)) {
-            parts.add(crumb(focused, Color.MAGENTA));
+            path += " › "
+                    + switch (focused) {
+                        case PROMPT -> prompt.name().toLowerCase(Locale.ROOT).replace('_', '-');
+                        case CONFIRM -> "confirm run";
+                        default -> focused;
+                    };
         }
         boolean showFlash = flash != null && Instant.now().isBefore(flashUntil);
-        parts.add(text(showFlash ? flash + " " : "")
-                .fg(showFlash ? flashColor : Color.GRAY)
-                .right()
-                .fill());
-        return row(parts.toArray(Element[]::new)).length(1);
+        return row(
+                        text(path).fg(SKY).bold().length(path.length()),
+                        text(showFlash ? flash + " " : "")
+                                .fg(showFlash ? flashColor : Color.GRAY)
+                                .right()
+                                .fill())
+                .length(1);
     }
 
-    private static Element crumb(String label, Color color) {
-        String text = " <" + label + "> ";
-        return row(
-                        text(text).fg(Color.BLACK).bg(color).bold().length(text.length()),
-                        text(" ").length(1))
-                .length(text.length() + 1);
+    private Element keyBar() {
+        List<Element> parts = new ArrayList<>();
+        for (String[] hint : hints()) {
+            parts.add(keyHint(hint[0], hint[1]));
+        }
+        parts.add(spacer());
+        return row(parts.toArray(Element[]::new)).length(1);
     }
 
     private static Row taskRow(Task task) {
@@ -451,7 +473,7 @@ public class InteractiveApp extends ToolkitApp {
 
     private static Color statusColor(TaskStatus status) {
         return switch (status) {
-            case QUEUED -> Color.CYAN;
+            case QUEUED -> SKY;
             case RUNNING, CANCELLING -> Color.YELLOW;
             case SUCCEEDED -> Color.GREEN;
             case FAILED -> Color.RED;
@@ -682,7 +704,7 @@ public class InteractiveApp extends ToolkitApp {
         pluginInput.clear();
         Task task = queue.submit(Action.FETCH_METADATA.label() + " " + plugin, () -> backend.fetchMetadata(plugin));
         tasksTable.select(queue.tasks().indexOf(task));
-        notify("Queued #%d %s".formatted(task.id(), task.name()), Color.CYAN);
+        notify("Queued #%d %s".formatted(task.id(), task.name()), SKY);
     }
 
     /**
@@ -716,7 +738,7 @@ public class InteractiveApp extends ToolkitApp {
         tasksTable.select(queue.tasks().indexOf(last));
         notify(
                 "Queued %d %s task%s for %s".formatted(plugins.size(), mode, plugins.size() > 1 ? "s" : "", recipe),
-                dryRun ? Color.CYAN : Color.YELLOW);
+                dryRun ? SKY : ORANGE);
     }
 
     private List<RecipeInfo> recipes() {
