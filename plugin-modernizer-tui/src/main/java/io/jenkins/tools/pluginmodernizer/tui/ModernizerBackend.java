@@ -8,6 +8,11 @@ import java.util.List;
 public interface ModernizerBackend {
 
     /**
+     * @return the version of the modernizer
+     */
+    String version();
+
+    /**
      * @return the available recipes
      */
     List<RecipeInfo> recipes();
@@ -19,4 +24,19 @@ public interface ModernizerBackend {
      * @throws Exception if the plugin cannot be processed
      */
     boolean fetchMetadata(String plugin) throws Exception;
+
+    /**
+     * Apply a recipe to a plugin. Called from a task thread.
+     * @param recipe recipe name, as listed by {@link #recipes()}
+     * @param plugin plugin name or local plugin path
+     * @param dryRun true to only apply the recipe locally, false to also open a pull request
+     * @return true if the recipe was applied without errors
+     * @throws Exception if the plugin cannot be processed
+     */
+    boolean applyRecipe(String recipe, String plugin, boolean dryRun) throws Exception;
+
+    /**
+     * @return true if pull requests are opened as drafts
+     */
+    boolean draft();
 }

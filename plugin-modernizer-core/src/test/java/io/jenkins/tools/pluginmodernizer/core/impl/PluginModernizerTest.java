@@ -242,6 +242,24 @@ class PluginModernizerTest {
     }
 
     @Test
+    void testStartWithRecipeReconfiguresBeforeProcessing() {
+        when(ghService.isConnected()).thenReturn(true);
+        Recipe recipe = mock(Recipe.class);
+        when(recipe.getName()).thenReturn("TestRecipe");
+        when(config.getRecipe()).thenReturn(recipe);
+        when(config.getCachePath()).thenReturn(Paths.get("cache-path"));
+        when(config.getMavenHome()).thenReturn(Paths.get("maven-home"));
+        when(config.getMavenLocalRepo()).thenReturn(Paths.get("maven-local-repo"));
+
+        pluginModernizer.start(List.of(), recipe, false);
+
+        var order = inOrder(config, ghService, cacheManager);
+        order.verify(config).reconfigure(recipe, false);
+        order.verify(ghService).validate();
+        order.verify(cacheManager).init();
+    }
+
+    @Test
     void testProcessSkipsPluginNotInUpdateCenter() throws Exception {
         // Setup
         Plugin plugin = Plugin.build("non-existent-plugin");
