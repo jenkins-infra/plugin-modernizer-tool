@@ -143,12 +143,40 @@ public class PluginModernizer {
      * Entry point to start the plugin modernization process
      */
     public void start() {
+        prepare();
+        LOG.debug("Plugins: {}", config.getPlugins());
 
+        List<Plugin> plugins;
+        if (config.getTopPluginsCount() > 0) {
+            LOG.info("Resolving top {} most-installed plugins from installation stats...", config.getTopPluginsCount());
+            plugins = pluginService.getTopPlugins(config.getTopPluginsCount());
+            LOG.info(
+                    "Will process {} plugins: {}",
+                    plugins.size(),
+                    plugins.stream().map(Plugin::getName).toList());
+        } else {
+            plugins = config.getPlugins();
+        }
+        plugins.forEach(this::process);
+        printResults(plugins);
+    }
+
+    /**
+     * Run the configured recipe on the given plugins instead of the configured ones
+     * @param plugins The plugins to process
+     */
+    public void start(List<Plugin> plugins) {
+        prepare();
+        LOG.debug("Plugins: {}", plugins);
+        plugins.forEach(this::process);
+        printResults(plugins);
+    }
+
+    private void prepare() {
         validate();
         cacheManager.init();
 
         // Debug config
-        LOG.debug("Plugins: {}", config.getPlugins());
         LOG.debug("Recipe: {}", config.getRecipe().getName());
         LOG.debug("GitHub owner: {}", getGithubOwner());
         if (ghService.isSshKeyAuth()) {
@@ -169,20 +197,6 @@ public class PluginModernizer {
 
         // Fetch plugin versions
         pluginService.getPluginVersionData();
-
-        List<Plugin> plugins;
-        if (config.getTopPluginsCount() > 0) {
-            LOG.info("Resolving top {} most-installed plugins from installation stats...", config.getTopPluginsCount());
-            plugins = pluginService.getTopPlugins(config.getTopPluginsCount());
-            LOG.info(
-                    "Will process {} plugins: {}",
-                    plugins.size(),
-                    plugins.stream().map(Plugin::getName).toList());
-        } else {
-            plugins = config.getPlugins();
-        }
-        plugins.forEach(this::process);
-        printResults(plugins);
     }
 
     /**

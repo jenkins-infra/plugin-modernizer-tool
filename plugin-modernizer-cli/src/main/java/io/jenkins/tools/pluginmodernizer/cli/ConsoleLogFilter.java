@@ -13,8 +13,21 @@ import org.jboss.logmanager.ExtLogRecord;
 @LoggingFilter(name = "console-filter")
 public class ConsoleLogFilter implements Filter {
 
+    private static volatile boolean muted;
+
+    /**
+     * Stop or resume console output, for example while a terminal UI owns the screen
+     * @param mute true to drop all console records
+     */
+    public static void mute(boolean mute) {
+        muted = mute;
+    }
+
     @Override
     public boolean isLoggable(LogRecord record) {
+        if (muted) {
+            return false;
+        }
         if (record instanceof ExtLogRecord extLogRecord && extLogRecord.getMarker() != null) {
             return false;
         }
