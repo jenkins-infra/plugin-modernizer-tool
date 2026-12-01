@@ -5,7 +5,9 @@ import io.jenkins.tools.pluginmodernizer.cli.TuiLogHandler;
 import io.jenkins.tools.pluginmodernizer.cli.VersionProvider;
 import io.jenkins.tools.pluginmodernizer.cli.converter.PluginConverter;
 import io.jenkins.tools.pluginmodernizer.cli.converter.PluginPathConverter;
+import io.jenkins.tools.pluginmodernizer.cli.converter.RecipeConverter;
 import io.jenkins.tools.pluginmodernizer.cli.options.EnvOptions;
+import io.jenkins.tools.pluginmodernizer.cli.options.GitHubOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GlobalOptions;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
@@ -16,7 +18,7 @@ import io.jenkins.tools.pluginmodernizer.tui.InteractiveApp;
 import io.jenkins.tools.pluginmodernizer.tui.ModernizerBackend;
 import io.jenkins.tools.pluginmodernizer.tui.RecipeInfo;
 import io.jenkins.tools.pluginmodernizer.tui.task.Task;
-import io.jenkins.tools.pluginmodernizer.tui.task.TaskManager;
+import io.jenkins.tools.pluginmodernizer.tui.task.TaskQueue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -37,17 +39,15 @@ public class InteractiveCommand implements ICommand {
 
     private static final Logger LOG = LoggerFactory.getLogger(InteractiveCommand.class);
 
-    /**
-     * The core services share one configuration and are not safe for concurrent plugin processing yet
-     */
-    private static final int PARALLELISM = 1;
-
     private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(10);
 
     @CommandLine.Option(
-            names = {"--ssh-private-key"},
-            description = "Path to the authentication key for GitHub. Default to ~/.ssh/id_rsa")
-    private Path sshPrivateKey = Settings.SSH_PRIVATE_KEY;
+            names = {"--draft"},
+            description = "Open draft pull requests when running a recipe.")
+    private boolean draft;
+
+    @CommandLine.Mixin
+    private GitHubOptions githubOptions;
 
     @CommandLine.Mixin
     private GlobalOptions options = GlobalOptions.getInstance();
@@ -56,17 +56,17 @@ public class InteractiveCommand implements ICommand {
     private EnvOptions envOptions;
 
     /**
-     * Dry-run because the configuration is shared by all tasks: outside dry-run, processing a plugin
-     * also forks and pushes the modernization metadata repository
+     * Start with fetch-metadata in dry-run. Each task then sets its own recipe and dry-run mode.
      */
     @Override
     public Config setup(Config.Builder builder) {
         options.config(builder);
         envOptions.config(builder);
+        githubOptions.config(builder);
         return builder.withPlugins(List.of())
-                .withSshPrivateKey(sshPrivateKey)
                 .withRecipe(Settings.FETCH_METADATA_RECIPE)
                 .withDryRun(true)
+                .withDraft(draft)
                 .build();
     }
 
@@ -80,29 +80,38 @@ public class InteractiveCommand implements ICommand {
             LOG.error(e.getMessage());
             return 1;
         }
-        TaskManager taskManager = new TaskManager(PARALLELISM);
-        TuiLogHandler handler = new TuiLogHandler(taskManager::log);
+        TaskQueue queue = new TaskQueue();
+        TuiLogHandler handler = new TuiLogHandler(queue::log);
         java.util.logging.Logger root = java.util.logging.Logger.getLogger("");
         ConsoleLogFilter.mute(true);
         root.addHandler(handler);
         try {
-            new InteractiveApp(backend(modernizer), taskManager).run();
+            new InteractiveApp(backend(modernizer, draft), queue).run();
         } finally {
             // Keep the console quiet while interrupted tasks wind down
-            boolean stopped = taskManager.shutdown(SHUTDOWN_TIMEOUT);
+            boolean stopped = queue.shutdown(SHUTDOWN_TIMEOUT);
             root.removeHandler(handler);
             ConsoleLogFilter.mute(false);
             if (!stopped) {
                 LOG.warn("Some tasks did not stop within {} seconds", SHUTDOWN_TIMEOUT.toSeconds());
             }
         }
-        List<Task> tasks = taskManager.tasks();
+        List<Task> tasks = queue.tasks();
         tasks.forEach(task -> LOG.info("#{} {}: {}", task.id(), task.name(), task.status()));
         return 0;
     }
 
-    private static ModernizerBackend backend(PluginModernizer modernizer) {
+    private static ModernizerBackend backend(PluginModernizer modernizer, boolean draft) {
         return new ModernizerBackend() {
+            @Override
+            public String version() {
+                try {
+                    return new VersionProvider().getMavenVersion();
+                } catch (Exception e) {
+                    return "unknown";
+                }
+            }
+
             @Override
             public List<RecipeInfo> recipes() {
                 return Settings.AVAILABLE_RECIPES.stream()
@@ -116,8 +125,21 @@ public class InteractiveCommand implements ICommand {
             @Override
             public boolean fetchMetadata(String value) {
                 Plugin plugin = toPlugin(value);
-                modernizer.start(List.of(plugin));
+                // Always dry-run: outside dry-run, fetch-metadata forks and pushes the metadata repository
+                modernizer.start(List.of(plugin), Settings.FETCH_METADATA_RECIPE, true);
                 return !plugin.hasErrors();
+            }
+
+            @Override
+            public boolean applyRecipe(String recipe, String value, boolean dryRun) {
+                Plugin plugin = toPlugin(value);
+                modernizer.start(List.of(plugin), new RecipeConverter().convert(recipe), dryRun);
+                return !plugin.hasErrors();
+            }
+
+            @Override
+            public boolean draft() {
+                return draft;
             }
         };
     }

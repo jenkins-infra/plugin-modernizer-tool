@@ -19,7 +19,7 @@ public class Config {
     private final String version;
     private final List<Plugin> plugins;
     private final int topPluginsCount;
-    private final Recipe recipe;
+    private volatile Recipe recipe;
     private final URL jenkinsUpdateCenter;
     private final URL jenkinsPluginVersions;
     private final URL pluginHealthScore;
@@ -32,7 +32,7 @@ public class Config {
     private final Path mavenLocalRepo;
     private final boolean skipMetadata;
     private final boolean overrideOptOutPlugins;
-    private final boolean dryRun;
+    private volatile boolean dryRun;
     private final boolean draft;
     private final boolean removeForks;
     private final String githubOwner;
@@ -133,6 +133,17 @@ public class Config {
 
     public Recipe getRecipe() {
         return recipe;
+    }
+
+    /**
+     * Change the recipe and dry-run mode used for the next plugins processed.
+     * The configuration is shared by all services, so plugins must not be processed while it changes.
+     * @param recipe the recipe to apply
+     * @param dryRun true to only apply the recipe locally
+     */
+    public void reconfigure(Recipe recipe, boolean dryRun) {
+        this.recipe = recipe;
+        this.dryRun = dryRun;
     }
 
     /**

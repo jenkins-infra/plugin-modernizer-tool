@@ -11,6 +11,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.JDK;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
+import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
@@ -170,6 +171,20 @@ public class PluginModernizer {
         LOG.debug("Plugins: {}", plugins);
         plugins.forEach(this::process);
         printResults(plugins);
+    }
+
+    /**
+     * Run a recipe on the given plugins, overriding the configured recipe and dry-run mode.
+     * The configuration is shared, so callers must not process plugins concurrently.
+     * @param plugins The plugins to process
+     * @param recipe The recipe to apply
+     * @param dryRun True to only apply the recipe locally, false to also open pull requests
+     */
+    public void start(List<Plugin> plugins, Recipe recipe, boolean dryRun) {
+        config.reconfigure(recipe, dryRun);
+        // GitHub settings are not validated at startup when only fetching metadata
+        ghService.validate();
+        start(plugins);
     }
 
     private void prepare() {

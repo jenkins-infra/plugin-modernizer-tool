@@ -3,6 +3,10 @@ package io.jenkins.tools.pluginmodernizer.tui.task;
 public enum TaskStatus {
     QUEUED,
     RUNNING,
+    /**
+     * Cancel requested while running, waiting for the work to stop
+     */
+    CANCELLING,
     SUCCEEDED,
     FAILED,
     CANCELLED;
