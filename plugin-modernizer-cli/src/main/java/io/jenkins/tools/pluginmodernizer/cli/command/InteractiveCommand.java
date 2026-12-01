@@ -1,5 +1,7 @@
 package io.jenkins.tools.pluginmodernizer.cli.command;
 
+import io.jenkins.tools.pluginmodernizer.cli.ConsoleLogFilter;
+import io.jenkins.tools.pluginmodernizer.cli.TuiLogHandler;
 import io.jenkins.tools.pluginmodernizer.cli.VersionProvider;
 import io.jenkins.tools.pluginmodernizer.cli.converter.PluginConverter;
 import io.jenkins.tools.pluginmodernizer.cli.converter.PluginPathConverter;
@@ -11,17 +13,20 @@ import io.jenkins.tools.pluginmodernizer.core.impl.PluginModernizer;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.tui.InteractiveApp;
-import io.jenkins.tools.pluginmodernizer.tui.Selection;
+import io.jenkins.tools.pluginmodernizer.tui.ModernizerBackend;
+import io.jenkins.tools.pluginmodernizer.tui.RecipeInfo;
+import io.jenkins.tools.pluginmodernizer.tui.task.Task;
+import io.jenkins.tools.pluginmodernizer.tui.task.TaskManager;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
 
 /**
- * Prompt for the action to run in a terminal UI, then run it like the matching command
+ * Start actions from a terminal UI and follow their tasks and logs
  */
 @CommandLine.Command(
         name = "interactive",
@@ -31,6 +36,13 @@ import picocli.CommandLine;
 public class InteractiveCommand implements ICommand {
 
     private static final Logger LOG = LoggerFactory.getLogger(InteractiveCommand.class);
+
+    /**
+     * The core services share one configuration and are not safe for concurrent plugin processing yet
+     */
+    private static final int PARALLELISM = 1;
+
+    private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(10);
 
     @CommandLine.Option(
             names = {"--ssh-private-key"},
@@ -43,32 +55,23 @@ public class InteractiveCommand implements ICommand {
     @CommandLine.Mixin
     private EnvOptions envOptions;
 
-    private Selection selection;
-
+    /**
+     * Dry-run because the configuration is shared by all tasks: outside dry-run, processing a plugin
+     * also forks and pushes the modernization metadata repository
+     */
     @Override
     public Config setup(Config.Builder builder) {
         options.config(builder);
         envOptions.config(builder);
-        Plugin plugin = toPlugin(selection.plugin());
-        if (plugin.isLocal()) {
-            builder.withDryRun(true);
-        }
-        return switch (selection.action()) {
-            case FETCH_METADATA ->
-                builder.withPlugins(List.of(plugin))
-                        .withSshPrivateKey(sshPrivateKey)
-                        .withRecipe(Settings.FETCH_METADATA_RECIPE)
-                        .build();
-        };
+        return builder.withPlugins(List.of())
+                .withSshPrivateKey(sshPrivateKey)
+                .withRecipe(Settings.FETCH_METADATA_RECIPE)
+                .withDryRun(true)
+                .build();
     }
 
     @Override
     public Integer call() throws Exception {
-        Optional<Selection> chosen = new InteractiveApp().prompt();
-        if (chosen.isEmpty()) {
-            return 0;
-        }
-        selection = chosen.get();
         PluginModernizer modernizer = getModernizer();
         try {
             modernizer.validate();
@@ -77,8 +80,46 @@ public class InteractiveCommand implements ICommand {
             LOG.error(e.getMessage());
             return 1;
         }
-        modernizer.start();
+        TaskManager taskManager = new TaskManager(PARALLELISM);
+        TuiLogHandler handler = new TuiLogHandler(taskManager::log);
+        java.util.logging.Logger root = java.util.logging.Logger.getLogger("");
+        ConsoleLogFilter.mute(true);
+        root.addHandler(handler);
+        try {
+            new InteractiveApp(backend(modernizer), taskManager).run();
+        } finally {
+            // Keep the console quiet while interrupted tasks wind down
+            boolean stopped = taskManager.shutdown(SHUTDOWN_TIMEOUT);
+            root.removeHandler(handler);
+            ConsoleLogFilter.mute(false);
+            if (!stopped) {
+                LOG.warn("Some tasks did not stop within {} seconds", SHUTDOWN_TIMEOUT.toSeconds());
+            }
+        }
+        List<Task> tasks = taskManager.tasks();
+        tasks.forEach(task -> LOG.info("#{} {}: {}", task.id(), task.name(), task.status()));
         return 0;
+    }
+
+    private static ModernizerBackend backend(PluginModernizer modernizer) {
+        return new ModernizerBackend() {
+            @Override
+            public List<RecipeInfo> recipes() {
+                return Settings.AVAILABLE_RECIPES.stream()
+                        .sorted()
+                        .map(recipe -> new RecipeInfo(
+                                recipe.getName().replace(Settings.RECIPE_FQDN_PREFIX + ".", ""),
+                                recipe.getDescription()))
+                        .toList();
+            }
+
+            @Override
+            public boolean fetchMetadata(String value) {
+                Plugin plugin = toPlugin(value);
+                modernizer.start(List.of(plugin));
+                return !plugin.hasErrors();
+            }
+        };
     }
 
     private static Plugin toPlugin(String value) {
