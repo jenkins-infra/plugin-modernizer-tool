@@ -3,6 +3,7 @@ package io.jenkins.tools.pluginmodernizer.cli;
 import io.jenkins.tools.pluginmodernizer.cli.command.BuildMetadataCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.CleanupCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.DryRunCommand;
+import io.jenkins.tools.pluginmodernizer.cli.command.InteractiveCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.ListRecipesCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.RunCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.ValidateCommand;
@@ -27,6 +28,7 @@ import picocli.CommandLine.Command;
             DryRunCommand.class,
             RunCommand.class,
             CleanupCommand.class,
+            InteractiveCommand.class,
             VersionCommand.class
         },
         mixinStandardHelpOptions = true,

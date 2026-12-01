@@ -1,0 +1,42 @@
+package io.jenkins.tools.pluginmodernizer.tui;
+
+import java.util.List;
+
+/**
+ * Operations the terminal UI delegates to the modernizer
+ */
+public interface ModernizerBackend {
+
+    /**
+     * @return the version of the modernizer
+     */
+    String version();
+
+    /**
+     * @return the available recipes
+     */
+    List<RecipeInfo> recipes();
+
+    /**
+     * Collect the metadata of a plugin. Called from a task thread.
+     * @param plugin plugin name or local plugin path
+     * @return true if the metadata was collected without errors
+     * @throws Exception if the plugin cannot be processed
+     */
+    boolean fetchMetadata(String plugin) throws Exception;
+
+    /**
+     * Apply a recipe to a plugin. Called from a task thread.
+     * @param recipe recipe name, as listed by {@link #recipes()}
+     * @param plugin plugin name or local plugin path
+     * @param dryRun true to only apply the recipe locally, false to also open a pull request
+     * @return true if the recipe was applied without errors
+     * @throws Exception if the plugin cannot be processed
+     */
+    boolean applyRecipe(String recipe, String plugin, boolean dryRun) throws Exception;
+
+    /**
+     * @return true if pull requests are opened as drafts
+     */
+    boolean draft();
+}
