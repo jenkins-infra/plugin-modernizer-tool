@@ -741,7 +741,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: org.jenkins-ci.plugins
       pluginArtifactId: bouncycastle-api
-      pluginVersion: 2.30.1.86.2-310.v4655f6742752
+      pluginVersion: 2.30.1.87-312.v7904f076cdfd
       replaces:
         - groupId: org.bouncycastle
           artifactId: bcpkix-jdk18on
