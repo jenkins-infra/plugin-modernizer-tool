@@ -100,7 +100,7 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
         // Add the changelist.format line
         // If content ends with newline, just append; otherwise add newline first
         String updatedContent;
-        if (content.endsWith("\n")) {
+        if (content.isEmpty() || content.endsWith("\n")) {
             updatedContent = content + "-Dchangelist.format=%d.v%s";
         } else {
             updatedContent = content + "\n-Dchangelist.format=%d.v%s";
