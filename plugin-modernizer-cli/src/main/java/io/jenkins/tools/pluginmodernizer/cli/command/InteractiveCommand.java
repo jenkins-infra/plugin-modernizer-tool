@@ -20,7 +20,6 @@ import io.jenkins.tools.pluginmodernizer.tui.DoctorCheck;
 import io.jenkins.tools.pluginmodernizer.tui.InteractiveApp;
 import io.jenkins.tools.pluginmodernizer.tui.ModernizerBackend;
 import io.jenkins.tools.pluginmodernizer.tui.RecipeInfo;
-import io.jenkins.tools.pluginmodernizer.tui.task.Task;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskQueue;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -99,8 +98,6 @@ public class InteractiveCommand implements ICommand {
                 LOG.warn("Some tasks did not stop within {} seconds", SHUTDOWN_TIMEOUT.toSeconds());
             }
         }
-        List<Task> tasks = queue.tasks();
-        tasks.forEach(task -> LOG.info("#{} {}: {}", task.id(), task.name(), task.status()));
         return 0;
     }
 

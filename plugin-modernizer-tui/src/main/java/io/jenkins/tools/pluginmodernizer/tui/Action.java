@@ -7,8 +7,8 @@ import java.util.Optional;
  * Actions available from the interactive terminal UI
  */
 public enum Action {
-    FETCH_METADATA("fetch-metadata", "fm", "Build local metadata of a plugin"),
     RECIPES("recipes", "r", "Available recipes"),
+    FETCH_METADATA("fetch-metadata", "fm", "Build local metadata of a plugin"),
     DOCTOR("doctor", "doc", "Check the environment and the installed JDKs");
 
     private final String label;
