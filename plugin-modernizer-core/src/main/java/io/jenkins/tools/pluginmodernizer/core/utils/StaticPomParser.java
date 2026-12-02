@@ -137,4 +137,24 @@ public class StaticPomParser {
             return null;
         }
     }
+
+    /**
+     * Return if the POM inherits from org.jenkins-ci.plugins:plugin 1.x or 2.x.
+     * These parents default java.level to 7 or lower, which recent JDKs cannot compile.
+     * @return true if the parent is a 1.x or 2.x plugin parent
+     */
+    public boolean hasPluginParentBelow3() {
+        XPath xPath = XPathFactory.newInstance().newXPath();
+        try {
+            String groupId = xPath.compile("/project/parent/groupId").evaluate(document);
+            String artifactId = xPath.compile("/project/parent/artifactId").evaluate(document);
+            String version = xPath.compile("/project/parent/version").evaluate(document);
+            return "org.jenkins-ci.plugins".equals(groupId)
+                    && "plugin".equals(artifactId)
+                    && (version.startsWith("1.") || version.startsWith("2."));
+        } catch (Exception e) {
+            LOG.warn("Error getting parent: {}", e.getMessage());
+            return false;
+        }
+    }
 }

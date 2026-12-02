@@ -9,6 +9,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
+import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.io.BufferedReader;
@@ -248,6 +249,12 @@ public class MavenInvoker {
         validatePom(plugin, pomFile);
         try {
             InvocationRequest request = createInvocationRequest(pomFile, goals);
+            // Parent 2.x compiles with source 1.${java.level}, which JDK 20+ rejects for java.level 7.
+            // Only java.level overrides it because the compiler source is configured explicitly
+            if (new StaticPomParser(pomFile.getAbsolutePath()).hasPluginParentBelow3()) {
+                LOG.debug("Forcing java.level=8 for plugin {} using a plugin parent below 3.x", plugin);
+                request.addArg("-Djava.level=8");
+            }
             JDK jdk = plugin.getJDK();
             if (jdk != null) {
                 Path jdkPath = jdk.getHome(jdkFetcher);
