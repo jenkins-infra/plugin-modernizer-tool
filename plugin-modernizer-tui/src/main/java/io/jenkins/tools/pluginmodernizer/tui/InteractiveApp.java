@@ -1,11 +1,12 @@
 package io.jenkins.tools.pluginmodernizer.tui;
 
 import static dev.tamboui.toolkit.Toolkit.column;
+import static dev.tamboui.toolkit.Toolkit.dialog;
 import static dev.tamboui.toolkit.Toolkit.list;
-import static dev.tamboui.toolkit.Toolkit.markupText;
 import static dev.tamboui.toolkit.Toolkit.panel;
 import static dev.tamboui.toolkit.Toolkit.row;
 import static dev.tamboui.toolkit.Toolkit.spacer;
+import static dev.tamboui.toolkit.Toolkit.stack;
 import static dev.tamboui.toolkit.Toolkit.text;
 import static dev.tamboui.toolkit.Toolkit.textInput;
 
@@ -33,11 +34,11 @@ import io.jenkins.tools.pluginmodernizer.tui.task.TaskStatus;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Terminal UI to start actions and follow the queue of tasks they create.
@@ -54,7 +55,8 @@ public class InteractiveApp extends ToolkitApp {
     private static final String TASKS = "tasks";
     private static final String LOGS = "logs";
     private static final String PROMPT = "prompt";
-    private static final String CONFIRM = "confirm";
+    private static final String APPLY_PLUGINS = "apply-plugins";
+    private static final String APPLY_DRY_RUN = "apply-dry-run";
 
     static final Color NAVY = Color.rgb(51, 80, 97);
     static final Color SKY = Color.rgb(129, 176, 196);
@@ -70,21 +72,20 @@ public class InteractiveApp extends ToolkitApp {
     private enum Prompt {
         NONE,
         COMMAND,
-        FILTER,
-        DRY_RUN,
-        RUN
+        FILTER
     }
-
-    /**
-     * A run waiting for confirmation, because it opens pull requests
-     */
-    private record PendingRun(String recipe, List<String> plugins) {}
 
     private final ModernizerBackend backend;
     private final TaskQueue queue;
     private final List<Action> actions = List.of(Action.values());
     private final TextInputState pluginInput = new TextInputState();
     private final TextInputState promptInput = new TextInputState();
+    private final TextInputState applyPlugins = new TextInputState();
+    private final PathCompleter completer = PathCompleter.forCurrentDirectory();
+    private final InputCompletion pluginCompletion = new InputCompletion(pluginInput, completer);
+    private final InputCompletion applyCompletion = new InputCompletion(applyPlugins, completer);
+    private final InputCompletion promptCompletion =
+            new InputCompletion(promptInput, new CommandCompleter(this::recipes, completer));
     private final TableView actionsTable = new TableView(ACTIONS, this::onActionsKey);
     private final TableView recipesTable = new TableView(RECIPES, this::onRecipesKey);
     private final TableView tasksTable = new TableView(TASKS, this::onTasksKey);
@@ -94,9 +95,10 @@ public class InteractiveApp extends ToolkitApp {
 
     private List<RecipeInfo> recipes;
     private List<RecipeInfo> shownRecipes = List.of();
-    private String promptRecipe;
     private String lastPlugins = "";
-    private PendingRun pendingRun;
+    private RecipeInfo applyRecipe;
+    private boolean applyDryRun = true;
+    private String focusBeforeDialog;
     private Prompt prompt = Prompt.NONE;
     private String focusBeforePrompt;
     private String filter = "";
@@ -133,9 +135,7 @@ public class InteractiveApp extends ToolkitApp {
         Action action = actions.get(actionsTable.selected());
         List<Element> rows = new ArrayList<>();
         rows.add(header());
-        if (pendingRun != null) {
-            rows.add(confirmBar());
-        } else if (prompt != Prompt.NONE) {
+        if (prompt != Prompt.NONE) {
             rows.add(promptBar());
         }
         rows.add(row(
@@ -148,7 +148,8 @@ public class InteractiveApp extends ToolkitApp {
         rows.add(row(tasksPane().length(62), logsPane()).fill());
         rows.add(statusLine(action));
         rows.add(keyBar());
-        return column(rows.toArray(Element[]::new));
+        Element screen = column(rows.toArray(Element[]::new));
+        return applyRecipe == null ? screen : stack(screen, applyDialog());
     }
 
     // Header
@@ -205,13 +206,19 @@ public class InteractiveApp extends ToolkitApp {
                 hints.add(new String[] {"enter", "open"});
                 hints.add(new String[] {"↑↓", "select"});
             }
-            case PLUGIN -> {
-                hints.add(new String[] {"enter", "queue task"});
-                hints.add(new String[] {"esc", "back"});
+            case PLUGIN -> addInputHints(hints, pluginCompletion, "queue task", "back");
+            case APPLY_PLUGINS -> {
+                addInputHints(hints, applyCompletion, applyDryRun ? "dry-run" : "run", "cancel");
+                hints.add(new String[] {"tab", "dry-run option"});
+            }
+            case APPLY_DRY_RUN -> {
+                hints.add(new String[] {"space", "toggle"});
+                hints.add(new String[] {"enter", applyDryRun ? "dry-run" : "run"});
+                hints.add(new String[] {"tab", "plugins"});
+                hints.add(new String[] {"esc", "cancel"});
             }
             case RECIPES -> {
-                hints.add(new String[] {"enter/d", "dry-run"});
-                hints.add(new String[] {"r", "run (opens PR)"});
+                hints.add(new String[] {"enter", "apply"});
                 hints.add(new String[] {"/", "filter"});
                 hints.add(new String[] {"esc", filter.isEmpty() ? "back" : "clear filter"});
                 hints.add(new String[] {"g/G", "top/bottom"});
@@ -227,27 +234,42 @@ public class InteractiveApp extends ToolkitApp {
                 hints.add(new String[] {"end", "follow"});
             }
             case PROMPT -> {
+                if (prompt == Prompt.COMMAND && promptCompletion.active()) {
+                    hints.add(new String[] {"tab", "complete"});
+                    hints.add(new String[] {"↑↓", "select"});
+                }
                 hints.add(new String[] {"enter", prompt == Prompt.FILTER ? "apply" : "run"});
                 hints.add(new String[] {"esc", "cancel"});
-            }
-            case CONFIRM -> {
-                hints.add(new String[] {"y", "open pull requests"});
-                hints.add(new String[] {"n/esc", "cancel"});
             }
             default -> {
                 // No contextual keys
             }
         }
-        boolean typing = PLUGIN.equals(focused) || PROMPT.equals(focused) || CONFIRM.equals(focused);
+        boolean typing = PLUGIN.equals(focused) || PROMPT.equals(focused) || applyRecipe != null;
         if (!typing) {
             hints.add(new String[] {":", "command"});
             if (!RECIPES.equals(focused)) {
                 hints.add(new String[] {"/", "filter recipes"});
             }
         }
-        hints.add(new String[] {"tab", "next pane"});
+        if (applyRecipe == null && !PROMPT.equals(focused)) {
+            hints.add(new String[] {"tab", "next pane"});
+        }
         hints.add(new String[] {typing ? "ctrl-c" : "q", "quit"});
         return hints;
+    }
+
+    private static void addInputHints(List<String[]> hints, InputCompletion completion, String submit, String cancel) {
+        if (completion.active()) {
+            hints.add(new String[] {"↑↓", "select"});
+            hints.add(new String[] {"tab", "complete"});
+            hints.add(new String[] {"enter", "pick"});
+            hints.add(new String[] {"esc", "hide list"});
+        } else {
+            hints.add(new String[] {"enter", submit});
+            hints.add(new String[] {"@", "complete a path"});
+            hints.add(new String[] {"esc", cancel});
+        }
     }
 
     private Element promptBar() {
@@ -255,19 +277,20 @@ public class InteractiveApp extends ToolkitApp {
                 switch (prompt) {
                     case COMMAND -> " › command ";
                     case FILTER -> " › filter recipes ";
-                    case DRY_RUN -> " › dry-run %s on ".formatted(promptRecipe);
-                    case RUN -> " › run %s on (opens pull requests) ".formatted(promptRecipe);
                     case NONE -> "";
                 };
         String placeholder =
                 switch (prompt) {
                     case COMMAND ->
-                        "fetch-metadata <plugin> | dry-run|run <recipe> <plugins> | recipes [filter] | tasks | logs | quit";
-                    case FILTER -> "name or description";
-                    default -> "plugin names or paths, separated by spaces";
+                        "fetch-metadata <plugins> | dry-run|run <recipe> [plugins] | recipes [filter] | tasks | logs | quit";
+                    default -> "name or description";
                 };
-        Color color = prompt == Prompt.RUN ? JENKINS_RED : ORANGE;
-        return clickTarget(
+        Color color = ORANGE;
+        boolean command = prompt == Prompt.COMMAND;
+        if (command) {
+            promptCompletion.refresh();
+        }
+        Element input = clickTarget(
                 PROMPT,
                 textInput(promptInput)
                         .id(PROMPT)
@@ -277,34 +300,70 @@ public class InteractiveApp extends ToolkitApp {
                         .borderColor(color)
                         .focusedBorderColor(color)
                         .onSubmit(this::submitPrompt)
+                        .onKeyEvent(event -> command ? promptCompletion.onKey(event) : EventResult.UNHANDLED)
                         .length(3));
+        if (!command || !promptCompletion.active()) {
+            return input;
+        }
+        return column(input, promptCompletion.render()).length(3 + promptCompletion.height());
     }
 
-    private Element confirmBar() {
-        String pullRequest = backend.draft() ? "a draft pull request" : "a pull request";
-        return clickTarget(
-                CONFIRM,
-                panel(
-                                " Confirm run ",
-                                markupText("Run [bold]%s[/] on [bold]%s[/]?"
-                                                .formatted(
-                                                        escape(pendingRun.recipe()),
-                                                        escape(String.join(", ", pendingRun.plugins()))))
-                                        .id(CONFIRM)
-                                        .focusable()
-                                        .onKeyEvent(this::onConfirmKey)
-                                        .length(1),
-                                row(
-                                                text("For each plugin: fork the repository, push a branch and open %s on GitHub."
-                                                                .formatted(pullRequest))
-                                                        .fg(Color.GRAY)
-                                                        .fill(),
-                                                keyHint("y", "confirm"),
-                                                keyHint("n", "cancel"))
-                                        .length(1))
-                        .rounded()
-                        .borderColor(JENKINS_RED)
-                        .length(4));
+    private Element applyDialog() {
+        applyCompletion.refresh();
+        Color color = applyDryRun ? SKY : JENKINS_RED;
+        boolean checkboxFocused = APPLY_DRY_RUN.equals(focusedId());
+        TextElement checkbox = text((applyDryRun ? " [x]" : " [ ]") + " Dry-run ")
+                .fg(checkboxFocused ? Color.BLACK : color)
+                .bold();
+        if (checkboxFocused) {
+            checkbox = checkbox.bg(color);
+        }
+        String effect = applyDryRun
+                ? "Applies the recipe locally, nothing is pushed."
+                : "Forks each repository, pushes a branch and opens %s on GitHub."
+                        .formatted(backend.draft() ? "a draft pull request" : "a pull request");
+        return dialog(
+                        " Apply " + applyRecipe.name() + " ",
+                        text(applyRecipe.description())
+                                .fg(Color.GRAY)
+                                .overflow(Overflow.WRAP_WORD)
+                                .length(2),
+                        clickTarget(
+                                APPLY_PLUGINS,
+                                textInput(applyPlugins)
+                                        .id(APPLY_PLUGINS)
+                                        .title(" Plugins ")
+                                        .placeholder("names, @folder or @plugins.txt")
+                                        .rounded()
+                                        .borderColor(Color.DARK_GRAY)
+                                        .focusedBorderColor(color)
+                                        .onSubmit(this::submitApply)
+                                        .onKeyEvent(this::onApplyPluginsKey)
+                                        .length(3)),
+                        applyCompletion.render(),
+                        row(
+                                        clickTarget(
+                                                APPLY_DRY_RUN,
+                                                checkbox.id(APPLY_DRY_RUN)
+                                                        .focusable()
+                                                        .onKeyEvent(this::onDryRunKey)
+                                                        .length(13)),
+                                        text(" " + effect)
+                                                .fg(applyDryRun ? Color.GRAY : JENKINS_RED)
+                                                .fill())
+                                .length(1),
+                        spacer(1),
+                        row(
+                                        keyHint("enter", applyDryRun ? "dry-run" : "run"),
+                                        keyHint("tab", "next field"),
+                                        keyHint("space", "toggle dry-run"),
+                                        keyHint("esc", "cancel"),
+                                        spacer())
+                                .length(1))
+                .rounded()
+                .borderColor(color)
+                .width(86)
+                .length(11 + applyCompletion.height());
     }
 
     // Panes
@@ -321,6 +380,7 @@ public class InteractiveApp extends ToolkitApp {
     }
 
     private Element fetchMetadataPane() {
+        pluginCompletion.refresh();
         return clickTarget(
                 PLUGIN,
                 panel(
@@ -332,15 +392,15 @@ public class InteractiveApp extends ToolkitApp {
                                 textInput(pluginInput)
                                         .id(PLUGIN)
                                         .title(" Plugin name or path ")
-                                        .placeholder("e.g. login-theme or ./my-plugin")
+                                        .placeholder("e.g. login-theme, @./my-plugin or @plugins.txt")
                                         .rounded()
                                         .borderColor(Color.DARK_GRAY)
                                         .focusedBorderColor(ACCENT)
-                                        .onSubmit(() -> submitFetchMetadata(pluginInput.text()))
+                                        .onSubmit(this::submitPluginInput)
+                                        .onKeyEvent(pluginCompletion::onKey)
                                         .length(3),
+                                pluginCompletion.render(),
                                 row(keyHint("enter", "adds a task to the queue"), spacer())
-                                        .length(1),
-                                row(keyHint(":fm login-theme", "queues it from any pane"), spacer())
                                         .length(1))
                         .rounded()
                         .borderColor(borderColor(PLUGIN))
@@ -426,7 +486,7 @@ public class InteractiveApp extends ToolkitApp {
             path += " › "
                     + switch (focused) {
                         case PROMPT -> prompt.name().toLowerCase(Locale.ROOT).replace('_', '-');
-                        case CONFIRM -> "confirm run";
+                        case APPLY_PLUGINS, APPLY_DRY_RUN -> "apply " + applyRecipe.name();
                         default -> focused;
                     };
         }
@@ -494,10 +554,8 @@ public class InteractiveApp extends ToolkitApp {
     // Events
 
     private EventResult onGlobalEvent(Event event) {
-        if (pendingRun != null) {
-            // Modal until answered
-            focus(CONFIRM);
-            return event instanceof KeyEvent key && key.isCtrlC() ? EventResult.UNHANDLED : EventResult.HANDLED;
+        if (applyRecipe != null) {
+            return onDialogEvent(event);
         }
         if (event instanceof MouseEvent mouse && mouse.isPress() && mouse.isLeftButton()) {
             return onClick(mouse);
@@ -541,30 +599,63 @@ public class InteractiveApp extends ToolkitApp {
         if (recipe == null) {
             return EventResult.UNHANDLED;
         }
-        if (event.isConfirm() || event.isChar('d')) {
-            openRecipePrompt(Prompt.DRY_RUN, recipe.name());
-            return EventResult.HANDLED;
-        }
-        if (event.isChar('r')) {
-            openRecipePrompt(Prompt.RUN, recipe.name());
+        if (event.isConfirm()) {
+            openApply(recipe, lastPlugins, true);
             return EventResult.HANDLED;
         }
         return EventResult.UNHANDLED;
     }
 
-    private EventResult onConfirmKey(KeyEvent event) {
-        if (event.isCtrlC()) {
-            return EventResult.UNHANDLED;
+    /**
+     * The apply dialog is modal: clicks outside it and keys its fields ignore are dropped
+     */
+    private EventResult onDialogEvent(Event event) {
+        if (event instanceof MouseEvent mouse && mouse.isPress() && mouse.isLeftButton()) {
+            for (Map.Entry<String, StyledElement<?>> target : clickTargets) {
+                Rect area = target.getValue().renderedArea();
+                boolean inDialog =
+                        target.getKey().equals(APPLY_PLUGINS) || target.getKey().equals(APPLY_DRY_RUN);
+                if (inDialog && area != null && area.contains(mouse.x(), mouse.y())) {
+                    if (target.getKey().equals(APPLY_DRY_RUN)) {
+                        applyDryRun = !applyDryRun;
+                    }
+                    focus(target.getKey());
+                }
+            }
+            return EventResult.HANDLED;
         }
-        if (event.isCharIgnoreCase('y')) {
-            PendingRun run = pendingRun;
-            pendingRun = null;
-            focus(TASKS);
-            queueRecipe(run.recipe(), run.plugins(), false);
-        } else if (event.isCharIgnoreCase('n') || event.isCancel()) {
-            pendingRun = null;
-            focus(RECIPES);
-            notify("Run cancelled", Color.GRAY);
+        if (event instanceof KeyEvent key) {
+            if (key.isCtrlC()) {
+                return EventResult.UNHANDLED;
+            }
+            if (key.isCancel()) {
+                closeApply();
+            }
+            return EventResult.HANDLED;
+        }
+        return EventResult.UNHANDLED;
+    }
+
+    private EventResult onApplyPluginsKey(KeyEvent event) {
+        if (applyCompletion.onKey(event).isHandled()) {
+            return EventResult.HANDLED;
+        }
+        if (event.isFocusNext() || event.isFocusPrevious()) {
+            focus(APPLY_DRY_RUN);
+            return EventResult.HANDLED;
+        }
+        return EventResult.UNHANDLED;
+    }
+
+    private EventResult onDryRunKey(KeyEvent event) {
+        if (event.isChar(' ') || event.isSelect()) {
+            applyDryRun = !applyDryRun;
+        } else if (event.isConfirm()) {
+            submitApply();
+        } else if (event.isFocusNext() || event.isFocusPrevious()) {
+            focus(APPLY_PLUGINS);
+        } else {
+            return EventResult.UNHANDLED;
         }
         return EventResult.HANDLED;
     }
@@ -616,9 +707,39 @@ public class InteractiveApp extends ToolkitApp {
         focus(action == Action.FETCH_METADATA ? PLUGIN : RECIPES);
     }
 
-    private void openRecipePrompt(Prompt kind, String recipe) {
-        promptRecipe = recipe;
-        openPrompt(kind, lastPlugins);
+    private void openApply(RecipeInfo recipe, String plugins, boolean dryRun) {
+        applyRecipe = recipe;
+        applyDryRun = dryRun;
+        applyPlugins.setText(plugins);
+        applyPlugins.moveCursorToEnd();
+        focusBeforeDialog = focusedId();
+        focus(APPLY_PLUGINS);
+    }
+
+    private void closeApply() {
+        applyRecipe = null;
+        focus(focusBeforeDialog == null ? RECIPES : focusBeforeDialog);
+        focusBeforeDialog = null;
+    }
+
+    private void submitApply() {
+        if (applyCompletion.acceptOnEnter()) {
+            return;
+        }
+        List<String> plugins = resolvePlugins(applyPlugins.text());
+        if (plugins == null) {
+            return;
+        }
+        if (plugins.isEmpty()) {
+            notify("At least one plugin name or path is required", Color.RED);
+            return;
+        }
+        lastPlugins = applyPlugins.text().strip();
+        RecipeInfo recipe = applyRecipe;
+        boolean dryRun = applyDryRun;
+        closeApply();
+        queueRecipe(recipe.name(), plugins, dryRun);
+        focus(TASKS);
     }
 
     private void openPrompt(Prompt kind, String text) {
@@ -638,6 +759,10 @@ public class InteractiveApp extends ToolkitApp {
     }
 
     private void submitPrompt() {
+        // Tab completes commands and recipes, Enter runs the command but still enters directories
+        if (prompt == Prompt.COMMAND && promptCompletion.acceptOnEnter(true)) {
+            return;
+        }
         String value = promptInput.text().strip();
         Prompt kind = prompt;
         closePrompt();
@@ -647,7 +772,6 @@ public class InteractiveApp extends ToolkitApp {
                 recipesTable.select(0);
                 focus(RECIPES);
             }
-            case DRY_RUN, RUN -> requestRecipe(promptRecipe, value, kind == Prompt.DRY_RUN);
             default -> runCommand(value);
         }
     }
@@ -666,16 +790,13 @@ public class InteractiveApp extends ToolkitApp {
             case "a", "actions" -> focus(ACTIONS);
             case "clear" -> notify("Cleared %d finished tasks".formatted(queue.clearFinished()), Color.GREEN);
             case "dry-run", "dr", "run" -> {
-                String[] recipeAndPlugins = argument.split("\\s+", 2);
-                if (recipeAndPlugins[0].isEmpty()) {
-                    notify("Usage: %s <recipe> <plugins>".formatted(command), Color.RED);
-                } else if (recipes().stream().noneMatch(recipe -> recipe.name().equals(recipeAndPlugins[0]))) {
-                    notify("Unknown recipe: " + recipeAndPlugins[0], Color.RED);
-                } else {
-                    requestRecipe(
-                            recipeAndPlugins[0],
-                            recipeAndPlugins.length > 1 ? recipeAndPlugins[1] : "",
-                            !command.equals("run"));
+                if (!openRecipeCommand(argument, !command.equals("run"))) {
+                    String recipe = argument.split("\\s+", 2)[0];
+                    notify(
+                            recipe.isEmpty()
+                                    ? "Usage: %s <recipe> [plugins]".formatted(command)
+                                    : "Unknown recipe: " + recipe,
+                            Color.RED);
                 }
             }
             default ->
@@ -686,7 +807,8 @@ public class InteractiveApp extends ToolkitApp {
                                     if (action == Action.FETCH_METADATA && !argument.isEmpty()) {
                                         submitFetchMetadata(argument);
                                         focus(TASKS);
-                                    } else if (action == Action.RECIPES) {
+                                    } else if (action == Action.RECIPES && !openRecipeCommand(argument, true)) {
+                                        // Not a recipe name: filter the recipes
                                         filter = argument;
                                         recipesTable.select(0);
                                     }
@@ -695,37 +817,73 @@ public class InteractiveApp extends ToolkitApp {
         }
     }
 
+    /**
+     * Open the apply dialog for {@code <recipe> [plugins]}, with the last plugins when none are given
+     * @param argument the command argument
+     * @param dryRun initial state of the dry-run option
+     * @return false if the first word is not a recipe name
+     */
+    private boolean openRecipeCommand(String argument, boolean dryRun) {
+        String[] recipeAndPlugins = argument.strip().split("\\s+", 2);
+        Optional<RecipeInfo> recipe = recipes().stream()
+                .filter(candidate -> candidate.name().equalsIgnoreCase(recipeAndPlugins[0]))
+                .findFirst();
+        recipe.ifPresent(
+                found -> openApply(found, recipeAndPlugins.length > 1 ? recipeAndPlugins[1] : lastPlugins, dryRun));
+        return recipe.isPresent();
+    }
+
+    private void submitPluginInput() {
+        if (!pluginCompletion.acceptOnEnter()) {
+            submitFetchMetadata(pluginInput.text());
+        }
+    }
+
     private void submitFetchMetadata(String value) {
-        String plugin = value.strip();
-        if (plugin.isEmpty()) {
+        List<String> plugins = resolvePlugins(value);
+        if (plugins == null) {
+            return;
+        }
+        if (plugins.isEmpty()) {
             notify("A plugin name or path is required", Color.RED);
             return;
         }
         pluginInput.clear();
-        Task task = queue.submit(Action.FETCH_METADATA.label() + " " + plugin, () -> backend.fetchMetadata(plugin));
-        tasksTable.select(queue.tasks().indexOf(task));
-        notify("Queued #%d %s".formatted(task.id(), task.name()), SKY);
+        Task last = null;
+        for (String plugin : plugins) {
+            last = queue.submit(
+                    Action.FETCH_METADATA.label() + " " + displayName(plugin), () -> backend.fetchMetadata(plugin));
+        }
+        tasksTable.select(queue.tasks().indexOf(last));
+        notify(
+                plugins.size() == 1
+                        ? "Queued #%d %s".formatted(last.id(), last.name())
+                        : "Queued %d fetch-metadata tasks".formatted(plugins.size()),
+                SKY);
     }
 
     /**
-     * Queue a dry-run, or ask to confirm a run since it opens pull requests
+     * Split what the user typed into plugins. An {@code @path} is resolved against the working directory, then a file
+     * expands to the plugins it lists and a directory is a local plugin.
+     * @return the plugins, or null if a value cannot be read
      */
-    private void requestRecipe(String recipe, String value, boolean dryRun) {
-        List<String> plugins = Arrays.stream(value.split("[\\s,]+"))
-                .filter(plugin -> !plugin.isBlank())
-                .distinct()
-                .toList();
-        if (plugins.isEmpty()) {
-            notify("At least one plugin name or path is required", Color.RED);
-            return;
+    private List<String> resolvePlugins(String text) {
+        List<String> plugins = new ArrayList<>();
+        for (String value : text.split("[\\s,]+")) {
+            if (value.isBlank()) {
+                continue;
+            }
+            String plugin = value.charAt(0) == PathCompleter.MARKER
+                    ? completer.resolve(value.substring(1)).toString()
+                    : value;
+            try {
+                plugins.addAll(backend.expandPlugins(plugin));
+            } catch (IllegalArgumentException e) {
+                notify(e.getMessage(), Color.RED);
+                return null;
+            }
         }
-        lastPlugins = String.join(" ", plugins);
-        if (dryRun) {
-            queueRecipe(recipe, plugins, true);
-        } else {
-            pendingRun = new PendingRun(recipe, plugins);
-            focus(CONFIRM);
-        }
+        return plugins.stream().distinct().toList();
     }
 
     private void queueRecipe(String recipe, List<String> plugins, boolean dryRun) {
@@ -733,7 +891,8 @@ public class InteractiveApp extends ToolkitApp {
         Task last = null;
         for (String plugin : plugins) {
             last = queue.submit(
-                    "%s %s %s".formatted(mode, recipe, plugin), () -> backend.applyRecipe(recipe, plugin, dryRun));
+                    "%s %s %s".formatted(mode, recipe, displayName(plugin)),
+                    () -> backend.applyRecipe(recipe, plugin, dryRun));
         }
         tasksTable.select(queue.tasks().indexOf(last));
         notify(
@@ -811,6 +970,14 @@ public class InteractiveApp extends ToolkitApp {
 
     private Color borderColor(String id) {
         return id.equals(focusedId()) ? ACCENT : Color.DARK_GRAY;
+    }
+
+    /**
+     * @return the folder name for a local plugin, the plugin name otherwise
+     */
+    private static String displayName(String plugin) {
+        String trimmed = plugin.replaceAll("/+$", "");
+        return trimmed.substring(trimmed.lastIndexOf('/') + 1);
     }
 
     private static String escape(String value) {

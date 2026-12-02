@@ -18,6 +18,15 @@ public interface ModernizerBackend {
     List<RecipeInfo> recipes();
 
     /**
+     * Expand what a user typed for one plugin: a file lists plugins one per line (like {@code --plugin-file}), a
+     * directory is a local plugin (like {@code --plugin-path}) and anything else is a plugin name.
+     * @param value a plugin name, a directory or a file, as an absolute path for files and directories
+     * @return the plugin names or paths to process
+     * @throws IllegalArgumentException if a file cannot be read
+     */
+    List<String> expandPlugins(String value);
+
+    /**
      * Collect the metadata of a plugin. Called from a task thread.
      * @param plugin plugin name or local plugin path
      * @return true if the metadata was collected without errors

@@ -4,6 +4,7 @@ import io.jenkins.tools.pluginmodernizer.cli.ConsoleLogFilter;
 import io.jenkins.tools.pluginmodernizer.cli.TuiLogHandler;
 import io.jenkins.tools.pluginmodernizer.cli.VersionProvider;
 import io.jenkins.tools.pluginmodernizer.cli.converter.PluginConverter;
+import io.jenkins.tools.pluginmodernizer.cli.converter.PluginFileConverter;
 import io.jenkins.tools.pluginmodernizer.cli.converter.PluginPathConverter;
 import io.jenkins.tools.pluginmodernizer.cli.converter.RecipeConverter;
 import io.jenkins.tools.pluginmodernizer.cli.options.EnvOptions;
@@ -120,6 +121,19 @@ public class InteractiveCommand implements ICommand {
                                 recipe.getName().replace(Settings.RECIPE_FQDN_PREFIX + ".", ""),
                                 recipe.getDescription()))
                         .toList();
+            }
+
+            @Override
+            public List<String> expandPlugins(String value) {
+                if (!Files.isRegularFile(Path.of(value))) {
+                    return List.of(value);
+                }
+                try {
+                    return new PluginFileConverter()
+                            .convert(value).stream().map(Plugin::getName).toList();
+                } catch (ModernizerException e) {
+                    throw new IllegalArgumentException(e.getMessage(), e);
+                }
             }
 
             @Override
