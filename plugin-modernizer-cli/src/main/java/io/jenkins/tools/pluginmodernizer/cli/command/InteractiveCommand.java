@@ -1,6 +1,7 @@
 package io.jenkins.tools.pluginmodernizer.cli.command;
 
 import io.jenkins.tools.pluginmodernizer.cli.ConsoleLogFilter;
+import io.jenkins.tools.pluginmodernizer.cli.DoctorReport;
 import io.jenkins.tools.pluginmodernizer.cli.TuiLogHandler;
 import io.jenkins.tools.pluginmodernizer.cli.VersionProvider;
 import io.jenkins.tools.pluginmodernizer.cli.converter.PluginConverter;
@@ -15,6 +16,7 @@ import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.impl.PluginModernizer;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
+import io.jenkins.tools.pluginmodernizer.tui.DoctorCheck;
 import io.jenkins.tools.pluginmodernizer.tui.InteractiveApp;
 import io.jenkins.tools.pluginmodernizer.tui.ModernizerBackend;
 import io.jenkins.tools.pluginmodernizer.tui.RecipeInfo;
@@ -149,6 +151,11 @@ public class InteractiveCommand implements ICommand {
                 Plugin plugin = toPlugin(value);
                 modernizer.start(List.of(plugin), new RecipeConverter().convert(recipe), dryRun);
                 return !plugin.hasErrors();
+            }
+
+            @Override
+            public List<DoctorCheck> doctor() {
+                return DoctorReport.collect(modernizer);
             }
 
             @Override

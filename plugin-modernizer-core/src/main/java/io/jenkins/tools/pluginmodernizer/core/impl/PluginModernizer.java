@@ -13,11 +13,15 @@ import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
+import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +46,9 @@ public class PluginModernizer {
 
     @Inject
     private CacheManager cacheManager;
+
+    @Inject
+    private JdkFetcher jdkFetcher;
 
     /**
      * Validate the configuration
@@ -131,6 +138,16 @@ public class PluginModernizer {
      */
     public String getJavaVersion() {
         return System.getProperty("java.version");
+    }
+
+    /**
+     * Find a JDK already downloaded to the cache, without downloading it
+     * @param jdk The JDK
+     * @return The JDK home, or empty if the JDK is not in the cache
+     * @throws IOException If the cache cannot be read
+     */
+    public Optional<Path> getCachedJdkHome(JDK jdk) throws IOException {
+        return jdkFetcher.findCachedJdk(jdk.getMajor());
     }
 
     /**

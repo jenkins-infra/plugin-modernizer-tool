@@ -35,6 +35,7 @@ final class CommandCompleter implements InputCompletion.Source {
             new Command("recipes", "r", "filter recipes, or open one for plugins", true, true),
             new Command("dry-run", "dr", "apply a recipe locally", true, true),
             new Command("run", null, "apply a recipe and open pull requests", true, true),
+            new Command("doctor", "doc", "check the environment and installed JDKs", false, false),
             new Command("tasks", "t", "go to the tasks", false, false),
             new Command("logs", "l", "go to the logs", false, false),
             new Command("actions", "a", "go to the actions", false, false),

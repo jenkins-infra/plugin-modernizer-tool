@@ -20,6 +20,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
@@ -71,6 +72,17 @@ public class JdkFetcher {
         LOG.info("Resolved JDK Path for version {}: {}", jdkVersion, jdkHome);
 
         return jdkHome;
+    }
+
+    /**
+     * Find a JDK already downloaded to the cache, without downloading it.
+     *
+     * @param jdkVersion The version of the JDK (e.g., 8).
+     * @return The JDK home, or empty if the JDK is not in the cache
+     * @throws IOException If an I/O error occurs.
+     */
+    public Optional<Path> findCachedJdk(int jdkVersion) throws IOException {
+        return Optional.ofNullable(resolveJdkHome(getJdkDirectoryPath(jdkVersion)));
     }
 
     /**
