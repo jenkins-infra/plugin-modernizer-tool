@@ -15,7 +15,7 @@
     <dependencies>
       <dependency>
         <groupId>io.jenkins.tools.bom</groupId>
-        <artifactId>bom-2.555.x</artifactId>
+        <artifactId>bom-2.568.x</artifactId>
         <version>7436.v02974117228b_</version>
         <type>pom</type>
         <scope>import</scope>
