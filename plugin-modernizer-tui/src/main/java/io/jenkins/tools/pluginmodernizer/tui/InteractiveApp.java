@@ -4,6 +4,7 @@ import static dev.tamboui.toolkit.Toolkit.column;
 import static dev.tamboui.toolkit.Toolkit.dialog;
 import static dev.tamboui.toolkit.Toolkit.list;
 import static dev.tamboui.toolkit.Toolkit.panel;
+import static dev.tamboui.toolkit.Toolkit.richText;
 import static dev.tamboui.toolkit.Toolkit.row;
 import static dev.tamboui.toolkit.Toolkit.spacer;
 import static dev.tamboui.toolkit.Toolkit.stack;
@@ -15,6 +16,9 @@ import dev.tamboui.layout.Rect;
 import dev.tamboui.style.Color;
 import dev.tamboui.style.Overflow;
 import dev.tamboui.style.Style;
+import dev.tamboui.text.Line;
+import dev.tamboui.text.Span;
+import dev.tamboui.text.Text;
 import dev.tamboui.toolkit.app.ToolkitApp;
 import dev.tamboui.toolkit.element.Element;
 import dev.tamboui.toolkit.element.StyledElement;
@@ -41,6 +45,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Terminal UI to start actions and follow the queue of tasks they create.
@@ -57,9 +62,11 @@ public class InteractiveApp extends ToolkitApp {
     private static final String DOCTOR = "doctor";
     private static final String TASKS = "tasks";
     private static final String LOGS = "logs";
+    private static final String COPY_LOGS = "copy-logs";
     private static final String PROMPT = "prompt";
     private static final String APPLY_PLUGINS = "apply-plugins";
     private static final String APPLY_DRY_RUN = "apply-dry-run";
+    private static final String CONFIRM_QUIT = "confirm-quit";
 
     static final Color NAVY = Color.rgb(51, 80, 97);
     static final Color SKY = Color.rgb(129, 176, 196);
@@ -67,10 +74,18 @@ public class InteractiveApp extends ToolkitApp {
     private static final Color LIGHT_BLUE = Color.rgb(160, 210, 235);
     private static final Color JENKINS_RED = Color.rgb(210, 73, 57);
     private static final Color ACCENT = SKY;
+    /** Background of the key chips, darker than the selection so white text stands out */
+    private static final Color KEY_BLUE = Color.rgb(45, 105, 160);
+
     private static final Duration FLASH_DURATION = Duration.ofSeconds(6);
     private static final List<String> LOGO = List.of(
             " █▀█ █▀▄▀█  ", //
             " █▀▀ █ ▀ █  ");
+
+    /**
+     * @param batch tasks queued together share a batch number
+     */
+    private record RecipeRun(String recipe, String plugin, boolean dryRun, int batch) {}
 
     private enum Prompt {
         NONE,
@@ -85,6 +100,8 @@ public class InteractiveApp extends ToolkitApp {
     private final TextInputState promptInput = new TextInputState();
     private final TextInputState applyPlugins = new TextInputState();
     private final PathCompleter completer = PathCompleter.forCurrentDirectory();
+    private final Clipboard clipboard = Clipboard.forCurrentPlatform(
+            sequence -> runner().tuiRunner().backend().writeRaw(sequence));
     private final InputCompletion pluginCompletion = new InputCompletion(pluginInput, completer);
     private final InputCompletion applyCompletion = new InputCompletion(applyPlugins, completer);
     private final InputCompletion promptCompletion =
@@ -95,15 +112,21 @@ public class InteractiveApp extends ToolkitApp {
     private final TableView doctorTable = new TableView(DOCTOR, this::onDoctorKey);
     private final ListElement<?> logsList;
     private final Map<Task, TaskStatus> lastStatus = new HashMap<>();
+    /** Recipe, plugin and batch of the tasks that apply a recipe */
+    private final Map<Task, RecipeRun> recipeRuns = new HashMap<>();
+
+    private int batches;
     private final List<Map.Entry<String, StyledElement<?>>> clickTargets = new ArrayList<>();
+    /** Log lines of the last frame with their element, to find the link under a click */
+    private final List<Map.Entry<String, StyledElement<?>>> logLines = new ArrayList<>();
+
+    private final Browser browser = Browser.forCurrentPlatform();
 
     private List<RecipeInfo> recipes;
     private List<RecipeInfo> shownRecipes = List.of();
     private volatile List<DoctorCheck> doctorChecks;
     private volatile boolean doctorRunning;
     private volatile Instant doctorCheckedAt;
-    /** Check shown on each row of the doctor table, null for section titles */
-    private List<DoctorCheck> doctorRows = List.of();
 
     private String lastPlugins = "";
     private RecipeInfo applyRecipe;
@@ -117,6 +140,10 @@ public class InteractiveApp extends ToolkitApp {
     private Instant flashUntil = Instant.MIN;
     /** Mouse capture is off so the terminal can select text */
     private boolean selectingText;
+    /** Quit was asked while tasks are running or queued, and waits for a confirmation */
+    private boolean confirmQuit;
+
+    private String focusBeforeQuit;
 
     public InteractiveApp(ModernizerBackend backend, TaskQueue queue) {
         this.backend = backend;
@@ -157,12 +184,15 @@ public class InteractiveApp extends ToolkitApp {
                             case RECIPES -> recipesPane();
                             case DOCTOR -> doctorPane();
                         })
-                .fill());
-        rows.add(row(tasksPane().length(62), logsPane()).fill());
+                .fill(2));
+        rows.add(row(tasksPane().length(62), logsPane()).fill(3));
         rows.add(statusLine(action));
         rows.add(keyBar());
         Element screen = column(rows.toArray(Element[]::new));
-        return applyRecipe == null ? screen : stack(screen, applyDialog());
+        if (applyRecipe != null) {
+            screen = stack(screen, applyDialog());
+        }
+        return confirmQuit ? stack(screen, quitDialog()) : screen;
     }
 
     // Header
@@ -203,15 +233,29 @@ public class InteractiveApp extends ToolkitApp {
      * A key drawn as a chip followed by what it does
      */
     private static Element keyHint(String key, String description) {
+        return keyHint(key, description, false);
+    }
+
+    /**
+     * @param band true when drawn on the navy band of the global keys
+     */
+    private static Element keyHint(String key, String description, boolean band) {
         String chip = " " + key + " ";
         String label = " " + description + "  ";
+        TextElement labelText = text(label).fg(band ? SKY : Color.GRAY).length(label.length());
         return row(
-                        text(chip).fg(Color.BLACK).bg(SKY).bold().length(chip.length()),
-                        text(label).fg(Color.GRAY).length(label.length()))
+                        text(chip).fg(Color.WHITE).bg(KEY_BLUE).bold().length(chip.length()),
+                        band ? labelText.bg(NAVY) : labelText)
                 .length(chip.length() + label.length());
     }
 
-    private List<String[]> hints() {
+    /**
+     * @return the keys of the focused pane, then the keys available everywhere
+     */
+    private List<List<String[]>> hints() {
+        if (confirmQuit) {
+            return List.of(List.of(new String[] {"y", "quit"}, new String[] {"n", "keep working"}), List.of());
+        }
         List<String[]> hints = new ArrayList<>();
         String focused = focusedId();
         switch (focused == null ? "" : focused) {
@@ -242,12 +286,17 @@ public class InteractiveApp extends ToolkitApp {
                 hints.add(new String[] {"esc", "back"});
             }
             case TASKS -> {
+                if (succeededDryRun(selectedTask()) != null) {
+                    hints.add(new String[] {"r", "run for real"});
+                }
+                addOpenLinkHint(hints);
                 hints.add(new String[] {"s", "skip/stop"});
                 hints.add(new String[] {"d", "delete"});
                 hints.add(new String[] {"c", "clear finished"});
                 hints.add(new String[] {"K/J", "run earlier/later"});
             }
             case LOGS -> {
+                addOpenLinkHint(hints);
                 hints.add(new String[] {"↑↓", "scroll"});
                 hints.add(new String[] {"end", "follow"});
             }
@@ -263,19 +312,27 @@ public class InteractiveApp extends ToolkitApp {
                 // No contextual keys
             }
         }
+        List<String[]> global = new ArrayList<>();
         boolean typing = PLUGIN.equals(focused) || PROMPT.equals(focused) || applyRecipe != null;
         if (!typing) {
-            hints.add(new String[] {":", "command"});
+            global.add(new String[] {":", "command"});
             if (!RECIPES.equals(focused)) {
-                hints.add(new String[] {"/", "filter recipes"});
+                global.add(new String[] {"/", "filter recipes"});
             }
-            hints.add(new String[] {"v", selectingText ? "end selection" : "select text"});
+            global.add(new String[] {"y", "copy logs"});
+            global.add(new String[] {"v", selectingText ? "end selection" : "select text"});
         }
         if (applyRecipe == null && !PROMPT.equals(focused)) {
-            hints.add(new String[] {"tab", "next pane"});
+            global.add(new String[] {"tab", "next pane"});
         }
-        hints.add(new String[] {typing ? "ctrl-c" : "q", "quit"});
-        return hints;
+        global.add(new String[] {typing ? "ctrl-c" : "q", "quit"});
+        return List.of(hints, global);
+    }
+
+    private void addOpenLinkHint(List<String[]> hints) {
+        if (Links.last(shownLogs()) != null) {
+            hints.add(new String[] {"o", "open last link"});
+        }
     }
 
     private static void addInputHints(List<String[]> hints, InputCompletion completion, String submit, String cancel) {
@@ -325,6 +382,71 @@ public class InteractiveApp extends ToolkitApp {
             return input;
         }
         return column(input, promptCompletion.render()).length(3 + promptCompletion.height());
+    }
+
+    private Element quitDialog() {
+        long running = queue.count(TaskStatus.RUNNING) + queue.count(TaskStatus.CANCELLING);
+        long queued = queue.count(TaskStatus.QUEUED);
+        List<String> pending = new ArrayList<>();
+        if (running > 0) {
+            pending.add("%d task%s running".formatted(running, running == 1 ? " is" : "s are"));
+        }
+        if (queued > 0) {
+            pending.add("%d task%s queued".formatted(queued, queued == 1 ? " is" : "s are"));
+        }
+        String message = pending.isEmpty()
+                ? "All tasks are finished."
+                : String.join(" and ", pending) + ". Quitting stops the running task and skips the queued ones.";
+        return dialog(
+                        " Quit? ",
+                        clickTarget(
+                                CONFIRM_QUIT,
+                                text(message)
+                                        .fg(Color.WHITE)
+                                        .overflow(Overflow.WRAP_WORD)
+                                        .id(CONFIRM_QUIT)
+                                        .focusable()
+                                        .onKeyEvent(this::onConfirmQuitKey)
+                                        .length(2)),
+                        spacer(1),
+                        row(keyHint("y", "quit"), keyHint("n", "keep working"), spacer())
+                                .length(1))
+                .rounded()
+                .borderColor(JENKINS_RED)
+                .width(64)
+                .length(6);
+    }
+
+    /**
+     * Quit at once when no task is running or queued, otherwise ask first
+     */
+    private void requestQuit() {
+        boolean busy =
+                queue.count(TaskStatus.RUNNING) + queue.count(TaskStatus.CANCELLING) + queue.count(TaskStatus.QUEUED)
+                        > 0;
+        if (!busy) {
+            quit();
+            return;
+        }
+        if (!confirmQuit) {
+            confirmQuit = true;
+            focusBeforeQuit = focusedId();
+            focus(CONFIRM_QUIT);
+        }
+    }
+
+    /**
+     * The quit confirmation is modal: y, Enter or a second Ctrl-C quit, n or Esc keep working, other keys are dropped
+     */
+    private EventResult onConfirmQuitKey(KeyEvent event) {
+        if (event.isChar('y') || event.isChar('Y') || event.isConfirm() || event.isCtrlC()) {
+            quit();
+        } else if (event.isChar('n') || event.isChar('N') || event.isCancel()) {
+            confirmQuit = false;
+            focus(focusBeforeQuit == null ? ACTIONS : focusBeforeQuit);
+            focusBeforeQuit = null;
+        }
+        return EventResult.HANDLED;
     }
 
     private Element applyDialog() {
@@ -446,7 +568,7 @@ public class InteractiveApp extends ToolkitApp {
                 .toList();
         String title = " Recipes%s · %d/%d "
                 .formatted(query.isEmpty() ? "" : " · filter: " + query, shown.size(), recipes.size());
-        Element table = clickTarget(
+        return clickTarget(
                 RECIPES,
                 recipesTable
                         .render(
@@ -457,18 +579,6 @@ public class InteractiveApp extends ToolkitApp {
                                 Constraint.length(nameWidth),
                                 Constraint.fill())
                         .fill());
-        String description = shown.isEmpty()
-                ? "No recipe matches the filter"
-                : shown.get(recipesTable.selected()).description();
-        return column(
-                        table,
-                        clickTarget(
-                                RECIPES,
-                                panel(" Description ", text(description).overflow(Overflow.WRAP_WORD))
-                                        .rounded()
-                                        .borderColor(Color.DARK_GRAY)
-                                        .length(5)))
-                .fill();
     }
 
     private Element doctorPane() {
@@ -477,23 +587,25 @@ public class InteractiveApp extends ToolkitApp {
         }
         List<DoctorCheck> checks = doctorChecks == null ? List.of() : doctorChecks;
         List<Row> rows = new ArrayList<>();
-        List<DoctorCheck> shown = new ArrayList<>();
+        if (doctorChecks == null) {
+            rows.add(Row.from(
+                    Cell.from("Validating the configuration and looking for installed JDKs…")
+                            .style(Style.EMPTY.fg(Color.GRAY)),
+                    Cell.from("")));
+        }
         String section = null;
         for (DoctorCheck check : checks) {
             if (!check.section().equals(section)) {
                 section = check.section();
                 rows.add(Row.from(
                         Cell.from(section).style(Style.EMPTY.fg(LIGHT_BLUE).bold()), Cell.from("")));
-                shown.add(null);
             }
             rows.add(Row.from(
                     Cell.from(doctorSymbol(check.level()) + " " + check.name())
                             .style(Style.EMPTY.fg(doctorColor(check.level()))),
                     Cell.from(check.value()).style(Style.EMPTY.fg(Color.WHITE))));
-            shown.add(check);
         }
-        doctorRows = shown;
-        Element table = clickTarget(
+        return clickTarget(
                 DOCTOR,
                 doctorTable
                         .render(
@@ -504,19 +616,6 @@ public class InteractiveApp extends ToolkitApp {
                                 Constraint.length(24),
                                 Constraint.fill())
                         .fill());
-        DoctorCheck selected = selectedDoctorCheck();
-        String details = doctorChecks == null
-                ? "Validating the configuration and looking for installed JDKs…"
-                : selected == null ? "Select a check to see its full value" : selected.value();
-        return column(
-                        table,
-                        clickTarget(
-                                DOCTOR,
-                                panel(" Details ", text(details).overflow(Overflow.WRAP_WORD))
-                                        .rounded()
-                                        .borderColor(Color.DARK_GRAY)
-                                        .length(4)))
-                .fill();
     }
 
     private String doctorTitle(List<DoctorCheck> checks) {
@@ -572,20 +671,55 @@ public class InteractiveApp extends ToolkitApp {
 
     private Element logsPane() {
         Task task = selectedTask();
-        List<String> lines =
-                task == null ? queue.globalLogs().snapshot() : task.logs().snapshot();
+        List<String> lines = shownLogs();
         if (task != null && !task.hasStarted() && lines.isEmpty()) {
             String waiting = queue.running()
                     .map(running -> "Queued, starts after #%d %s".formatted(running.id(), running.name()))
                     .orElse("Queued");
             logsList.elements(text(waiting).fg(Color.GRAY));
         } else {
-            logsList.elements(lines.stream().map(InteractiveApp::logLine).toArray(StyledElement[]::new));
+            logLines.clear();
+            for (String line : lines) {
+                logLines.add(Map.entry(line, logLine(line)));
+            }
+            logsList.elements(logLines.stream().map(Map.Entry::getValue).toArray(StyledElement[]::new));
         }
         String title = task == null ? " Logs " : " Logs · #%d %s ".formatted(task.id(), task.name());
+        String button = " ⧉ copy logs (y) ";
+        Element toolbar = row(
+                        spacer(),
+                        clickTarget(
+                                COPY_LOGS,
+                                text(button).fg(Color.WHITE).bg(KEY_BLUE).bold().length(button.length())))
+                .length(1);
         return clickTarget(
                 LOGS,
-                panel(title, logsList).rounded().borderColor(borderColor(LOGS)).fill());
+                panel(title, toolbar, logsList.fill())
+                        .rounded()
+                        .borderColor(borderColor(LOGS))
+                        .fill());
+    }
+
+    /**
+     * The lines shown in the logs pane: the selected task, or the global logs without tasks
+     */
+    private List<String> shownLogs() {
+        Task task = selectedTask();
+        return task == null ? queue.globalLogs().snapshot() : task.logs().snapshot();
+    }
+
+    private void copyLogs() {
+        List<String> lines = shownLogs();
+        if (lines.isEmpty()) {
+            notify("No logs to copy", Color.GRAY);
+            return;
+        }
+        try {
+            String via = clipboard.copy(String.join(System.lineSeparator(), lines) + System.lineSeparator());
+            notify("Copied %d log lines to the clipboard (%s)".formatted(lines.size(), via), Color.GREEN);
+        } catch (IOException e) {
+            notify("Cannot copy the logs: " + e.getMessage(), Color.RED);
+        }
     }
 
     private Element statusLine(Action action) {
@@ -613,13 +747,24 @@ public class InteractiveApp extends ToolkitApp {
                 .length(1);
     }
 
+    /**
+     * Two lines of keys: those of the focused pane, then the global ones on a navy band that sets them apart
+     */
     private Element keyBar() {
-        List<Element> parts = new ArrayList<>();
-        for (String[] hint : hints()) {
-            parts.add(keyHint(hint[0], hint[1]));
+        List<Element> lines = new ArrayList<>();
+        for (List<String[]> group : hints()) {
+            boolean band = !lines.isEmpty();
+            List<Element> parts = new ArrayList<>();
+            if (band) {
+                parts.add(text(" ").bg(NAVY).length(1));
+            }
+            for (String[] hint : group) {
+                parts.add(keyHint(hint[0], hint[1], band));
+            }
+            parts.add(band ? text("").bg(NAVY).fill() : spacer());
+            lines.add(row(parts.toArray(Element[]::new)).length(1));
         }
-        parts.add(spacer());
-        return row(parts.toArray(Element[]::new)).length(1);
+        return column(lines.toArray(Element[]::new)).length(lines.size());
     }
 
     private static Row taskRow(Task task) {
@@ -654,14 +799,66 @@ public class InteractiveApp extends ToolkitApp {
         };
     }
 
-    private static TextElement logLine(String line) {
+    /**
+     * A log line colored by level, with its links underlined
+     */
+    private static StyledElement<?> logLine(String line) {
+        Style base = Style.EMPTY;
         if (line.startsWith("ERROR") || line.startsWith("SEVERE") || line.startsWith("[ERROR]")) {
-            return text(line).fg(Color.RED);
+            base = base.fg(Color.RED);
+        } else if (line.startsWith("WARN") || line.startsWith("[WARNING]")) {
+            base = base.fg(Color.YELLOW);
         }
-        if (line.startsWith("WARN") || line.startsWith("[WARNING]")) {
-            return text(line).fg(Color.YELLOW);
+        List<Links.Link> links = Links.find(line);
+        if (links.isEmpty()) {
+            return text(line).style(base);
         }
-        return text(line);
+        List<Span> spans = new ArrayList<>();
+        int position = 0;
+        for (Links.Link link : links) {
+            spans.add(Span.styled(line.substring(position, link.start()), base));
+            spans.add(Span.styled(link.url(), Style.EMPTY.fg(LIGHT_BLUE).underlined()));
+            position = link.end();
+        }
+        spans.add(Span.styled(line.substring(position), base));
+        return richText(Text.from(Line.from(spans)));
+    }
+
+    /**
+     * Open the link under a click in the logs
+     */
+    private void openLinkAt(int x, int y) {
+        for (Map.Entry<String, StyledElement<?>> line : logLines) {
+            Rect area = line.getValue().renderedArea();
+            if (area != null && area.contains(x, y)) {
+                int column = x - area.left();
+                Links.find(line.getKey()).stream()
+                        .filter(link -> link.contains(column))
+                        .findFirst()
+                        .ifPresent(link -> openLink(link.url()));
+                return;
+            }
+        }
+    }
+
+    private void openLink(String url) {
+        try {
+            notify("Opening %s with %s".formatted(url, browser.open(url)), SKY);
+        } catch (IOException e) {
+            notify("Cannot open the link: " + e.getMessage(), Color.RED);
+        }
+    }
+
+    /**
+     * Open the last link of the logs shown, like the pull request a run opened
+     */
+    private void openLastLink() {
+        String url = Links.last(shownLogs());
+        if (url == null) {
+            notify("No link in these logs", Color.GRAY);
+        } else {
+            openLink(url);
+        }
     }
 
     // Events
@@ -669,6 +866,15 @@ public class InteractiveApp extends ToolkitApp {
     private EventResult onGlobalEvent(Event event) {
         if (event instanceof PasteEvent paste) {
             return onPaste(paste);
+        }
+        if (confirmQuit) {
+            // Keys go to the dialog, which has the focus. Drop the rest, clicks included.
+            return EventResult.HANDLED;
+        }
+        // q is a letter in the apply dialog, only Ctrl-C quits from there
+        if (event instanceof KeyEvent key && (key.isCtrlC() || (key.isQuit() && applyRecipe == null))) {
+            requestQuit();
+            return EventResult.HANDLED;
         }
         if (applyRecipe != null) {
             return onDialogEvent(event);
@@ -691,6 +897,14 @@ public class InteractiveApp extends ToolkitApp {
         }
         if (key.isChar('v')) {
             toggleTextSelection();
+            return EventResult.HANDLED;
+        }
+        if (key.isChar('y')) {
+            copyLogs();
+            return EventResult.HANDLED;
+        }
+        if (key.isChar('o') && (LOGS.equals(focusedId()) || TASKS.equals(focusedId()))) {
+            openLastLink();
             return EventResult.HANDLED;
         }
         if (key.isChar(':')) {
@@ -782,9 +996,6 @@ public class InteractiveApp extends ToolkitApp {
             return EventResult.HANDLED;
         }
         if (event instanceof KeyEvent key) {
-            if (key.isCtrlC()) {
-                return EventResult.UNHANDLED;
-            }
             if (key.isCancel()) {
                 closeApply();
             }
@@ -833,6 +1044,10 @@ public class InteractiveApp extends ToolkitApp {
         }
         if (task == null) {
             return EventResult.UNHANDLED;
+        }
+        if (event.isChar('r')) {
+            runForReal(task);
+            return EventResult.HANDLED;
         }
         if (event.isChar('s')) {
             if (queue.cancel(task)) {
@@ -901,10 +1116,6 @@ public class InteractiveApp extends ToolkitApp {
         });
     }
 
-    private DoctorCheck selectedDoctorCheck() {
-        return doctorRows.isEmpty() ? null : doctorRows.get(Math.min(doctorTable.selected(), doctorRows.size() - 1));
-    }
-
     private void openApply(RecipeInfo recipe, String plugins, boolean dryRun) {
         applyRecipe = recipe;
         applyDryRun = dryRun;
@@ -938,6 +1149,39 @@ public class InteractiveApp extends ToolkitApp {
         closeApply();
         queueRecipe(recipe.name(), plugins, dryRun);
         focus(TASKS);
+    }
+
+    /**
+     * @return the recipe run of a dry-run task that succeeded, null otherwise
+     */
+    private RecipeRun succeededDryRun(Task task) {
+        RecipeRun run = task == null ? null : recipeRuns.get(task);
+        return run != null && run.dryRun() && task.status() == TaskStatus.SUCCEEDED ? run : null;
+    }
+
+    /**
+     * Open the apply dialog to run the recipe of a successful dry-run without dry-run. The plugins are those of the
+     * successful dry-runs of the same batch, so a dry-run on a list of plugins becomes a run on the plugins that passed.
+     */
+    private void runForReal(Task task) {
+        RecipeRun dryRun = succeededDryRun(task);
+        if (dryRun == null) {
+            notify("Only a successful dry-run can be run for real", Color.GRAY);
+            return;
+        }
+        RecipeInfo recipe = recipes().stream()
+                .filter(candidate -> candidate.name().equals(dryRun.recipe()))
+                .findFirst()
+                .orElse(new RecipeInfo(dryRun.recipe(), ""));
+        String plugins = queue.tasks().stream()
+                .filter(other -> {
+                    RecipeRun run = succeededDryRun(other);
+                    return run != null && run.batch() == dryRun.batch();
+                })
+                .map(other -> recipeRuns.get(other).plugin())
+                .distinct()
+                .collect(Collectors.joining(" "));
+        openApply(recipe, plugins, false);
     }
 
     private void openPrompt(Prompt kind, String text) {
@@ -982,7 +1226,7 @@ public class InteractiveApp extends ToolkitApp {
         String command = parts[0];
         String argument = parts.length > 1 ? parts[1].strip() : "";
         switch (command) {
-            case "q", "quit", "exit" -> quit();
+            case "q", "quit", "exit" -> requestQuit();
             case "t", "tasks" -> focus(TASKS);
             case "l", "logs" -> focus(LOGS);
             case "a", "actions" -> focus(ACTIONS);
@@ -1088,11 +1332,13 @@ public class InteractiveApp extends ToolkitApp {
 
     private void queueRecipe(String recipe, List<String> plugins, boolean dryRun) {
         String mode = dryRun ? "dry-run" : "run";
+        int batch = ++batches;
         Task first = null;
         for (String plugin : plugins) {
             Task task = queue.submit(
                     "%s %s %s".formatted(mode, recipe, displayName(plugin)),
                     () -> backend.applyRecipe(recipe, plugin, dryRun));
+            recipeRuns.put(task, new RecipeRun(recipe, plugin, dryRun, batch));
             first = first == null ? task : first;
         }
         selectBatch(first);
@@ -1124,6 +1370,7 @@ public class InteractiveApp extends ToolkitApp {
     private void notifyFinishedTasks() {
         List<Task> tasks = queue.tasks();
         lastStatus.keySet().retainAll(tasks);
+        recipeRuns.keySet().retainAll(tasks);
         for (Task task : tasks) {
             TaskStatus status = task.status();
             TaskStatus previous = lastStatus.put(task, status);
@@ -1155,7 +1402,14 @@ public class InteractiveApp extends ToolkitApp {
         for (Map.Entry<String, StyledElement<?>> target : clickTargets) {
             Rect area = target.getValue().renderedArea();
             if (area != null && area.contains(event.x(), event.y())) {
+                if (target.getKey().equals(COPY_LOGS)) {
+                    copyLogs();
+                    break;
+                }
                 focus(target.getKey());
+                if (target.getKey().equals(LOGS)) {
+                    openLinkAt(event.x(), event.y());
+                }
                 for (TableView table : List.of(actionsTable, recipesTable, tasksTable, doctorTable)) {
                     if (table.id().equals(target.getKey())) {
                         table.click(event.y());
