@@ -25,12 +25,14 @@ import dev.tamboui.tui.TuiConfig;
 import dev.tamboui.tui.event.Event;
 import dev.tamboui.tui.event.KeyEvent;
 import dev.tamboui.tui.event.MouseEvent;
+import dev.tamboui.tui.event.PasteEvent;
 import dev.tamboui.widgets.input.TextInputState;
 import dev.tamboui.widgets.table.Cell;
 import dev.tamboui.widgets.table.Row;
 import io.jenkins.tools.pluginmodernizer.tui.task.Task;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskQueue;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskStatus;
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -113,6 +115,8 @@ public class InteractiveApp extends ToolkitApp {
     private String flash;
     private Color flashColor;
     private Instant flashUntil = Instant.MIN;
+    /** Mouse capture is off so the terminal can select text */
+    private boolean selectingText;
 
     public InteractiveApp(ModernizerBackend backend, TaskQueue queue) {
         this.backend = backend;
@@ -127,7 +131,7 @@ public class InteractiveApp extends ToolkitApp {
 
     @Override
     protected TuiConfig configure() {
-        return TuiConfig.builder().mouseCapture(true).build();
+        return TuiConfig.builder().mouseCapture(true).bracketedPaste(true).build();
     }
 
     @Override
@@ -265,6 +269,7 @@ public class InteractiveApp extends ToolkitApp {
             if (!RECIPES.equals(focused)) {
                 hints.add(new String[] {"/", "filter recipes"});
             }
+            hints.add(new String[] {"v", selectingText ? "end selection" : "select text"});
         }
         if (applyRecipe == null && !PROMPT.equals(focused)) {
             hints.add(new String[] {"tab", "next pane"});
@@ -662,6 +667,9 @@ public class InteractiveApp extends ToolkitApp {
     // Events
 
     private EventResult onGlobalEvent(Event event) {
+        if (event instanceof PasteEvent paste) {
+            return onPaste(paste);
+        }
         if (applyRecipe != null) {
             return onDialogEvent(event);
         }
@@ -681,6 +689,10 @@ public class InteractiveApp extends ToolkitApp {
             }
             return EventResult.HANDLED;
         }
+        if (key.isChar('v')) {
+            toggleTextSelection();
+            return EventResult.HANDLED;
+        }
         if (key.isChar(':')) {
             openPrompt(Prompt.COMMAND, "");
             return EventResult.HANDLED;
@@ -692,6 +704,43 @@ public class InteractiveApp extends ToolkitApp {
             return EventResult.HANDLED;
         }
         return EventResult.UNHANDLED;
+    }
+
+    /**
+     * Insert pasted text in the focused input. Line breaks become spaces, inputs are single line.
+     */
+    private EventResult onPaste(PasteEvent event) {
+        TextInputState input =
+                switch (focusedId() == null ? "" : focusedId()) {
+                    case PLUGIN -> pluginInput;
+                    case PROMPT -> promptInput;
+                    case APPLY_PLUGINS -> applyPlugins;
+                    default -> null;
+                };
+        if (input == null) {
+            return EventResult.UNHANDLED;
+        }
+        input.insert(event.text().strip().replaceAll("\\s*\\R\\s*", " "));
+        return EventResult.HANDLED;
+    }
+
+    /**
+     * Release the mouse so the terminal can select and copy text, or capture it again for clicks and scrolling
+     */
+    private void toggleTextSelection() {
+        try {
+            if (selectingText) {
+                runner().tuiRunner().backend().enableMouseCapture();
+                notify("Mouse captured again", SKY);
+            } else {
+                runner().tuiRunner().backend().disableMouseCapture();
+                notify("Select text with the mouse to copy it, press v when done", SKY);
+            }
+            runner().tuiRunner().backend().flush();
+            selectingText = !selectingText;
+        } catch (IOException e) {
+            notify("Cannot change mouse capture: " + e.getMessage(), Color.RED);
+        }
     }
 
     private EventResult onActionsKey(KeyEvent event) {

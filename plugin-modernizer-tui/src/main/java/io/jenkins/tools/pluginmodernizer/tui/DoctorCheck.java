@@ -9,6 +9,11 @@ package io.jenkins.tools.pluginmodernizer.tui;
  */
 public record DoctorCheck(String section, String name, String value, Level level) {
 
+    public DoctorCheck {
+        // A null value, such as java.home in a native image, would crash the table rendering
+        value = value == null ? "not set" : value;
+    }
+
     public enum Level {
         OK,
         INFO,

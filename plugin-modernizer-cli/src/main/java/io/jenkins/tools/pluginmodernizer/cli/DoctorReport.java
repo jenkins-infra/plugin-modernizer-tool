@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -49,7 +50,8 @@ public final class DoctorReport {
                 JAVA,
                 "Runtime",
                 "%s (%s)".formatted(System.getProperty("java.version"), System.getProperty("java.vendor"))));
-        checks.add(DoctorCheck.info(JAVA, "Home", System.getProperty("java.home")));
+        checks.add(DoctorCheck.info(
+                JAVA, "Home", Objects.requireNonNullElse(System.getProperty("java.home"), "none (native image)")));
 
         checks.add(directory(MAVEN, "Home", modernizer::getMavenHome));
         checks.add(mavenVersion(modernizer));
