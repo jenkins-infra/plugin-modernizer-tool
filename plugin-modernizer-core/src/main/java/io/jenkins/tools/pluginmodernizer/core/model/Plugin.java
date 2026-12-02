@@ -803,7 +803,7 @@ public class Plugin {
         PluginMetadata pluginMetadata = new PluginMetadata();
         pluginMetadata.setCacheManager(buildPluginTargetDirectoryCacheManager());
         pluginMetadata.setErrors(Arrays.stream(PreconditionError.values())
-                .filter(error -> error.isApplicable(document, xpath))
+                .filter(error -> error.isApplicable(this, document, xpath))
                 .collect(Collectors.toSet()));
 
         if (!pluginMetadata.getErrors().isEmpty()) {
