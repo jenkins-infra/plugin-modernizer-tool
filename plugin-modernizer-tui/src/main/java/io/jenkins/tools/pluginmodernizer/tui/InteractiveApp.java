@@ -52,6 +52,7 @@ public class InteractiveApp extends ToolkitApp {
     private static final String ACTIONS = "actions";
     private static final String PLUGIN = "plugin";
     private static final String RECIPES = "recipes";
+    private static final String DOCTOR = "doctor";
     private static final String TASKS = "tasks";
     private static final String LOGS = "logs";
     private static final String PROMPT = "prompt";
@@ -89,12 +90,19 @@ public class InteractiveApp extends ToolkitApp {
     private final TableView actionsTable = new TableView(ACTIONS, this::onActionsKey);
     private final TableView recipesTable = new TableView(RECIPES, this::onRecipesKey);
     private final TableView tasksTable = new TableView(TASKS, this::onTasksKey);
+    private final TableView doctorTable = new TableView(DOCTOR, this::onDoctorKey);
     private final ListElement<?> logsList;
     private final Map<Task, TaskStatus> lastStatus = new HashMap<>();
     private final List<Map.Entry<String, StyledElement<?>>> clickTargets = new ArrayList<>();
 
     private List<RecipeInfo> recipes;
     private List<RecipeInfo> shownRecipes = List.of();
+    private volatile List<DoctorCheck> doctorChecks;
+    private volatile boolean doctorRunning;
+    private volatile Instant doctorCheckedAt;
+    /** Check shown on each row of the doctor table, null for section titles */
+    private List<DoctorCheck> doctorRows = List.of();
+
     private String lastPlugins = "";
     private RecipeInfo applyRecipe;
     private boolean applyDryRun = true;
@@ -143,6 +151,7 @@ public class InteractiveApp extends ToolkitApp {
                         switch (action) {
                             case FETCH_METADATA -> fetchMetadataPane();
                             case RECIPES -> recipesPane();
+                            case DOCTOR -> doctorPane();
                         })
                 .fill());
         rows.add(row(tasksPane().length(62), logsPane()).fill());
@@ -223,6 +232,11 @@ public class InteractiveApp extends ToolkitApp {
                 hints.add(new String[] {"esc", filter.isEmpty() ? "back" : "clear filter"});
                 hints.add(new String[] {"g/G", "top/bottom"});
             }
+            case DOCTOR -> {
+                hints.add(new String[] {"r", "check again"});
+                hints.add(new String[] {"↑↓", "select"});
+                hints.add(new String[] {"esc", "back"});
+            }
             case TASKS -> {
                 hints.add(new String[] {"s", "skip/stop"});
                 hints.add(new String[] {"d", "delete"});
@@ -282,7 +296,7 @@ public class InteractiveApp extends ToolkitApp {
         String placeholder =
                 switch (prompt) {
                     case COMMAND ->
-                        "fetch-metadata <plugins> | dry-run|run <recipe> [plugins] | recipes [filter] | tasks | logs | quit";
+                        "fetch-metadata <plugins> | dry-run|run <recipe> [plugins] | recipes [filter] | doctor | tasks | logs | quit";
                     default -> "name or description";
                 };
         Color color = ORANGE;
@@ -376,7 +390,7 @@ public class InteractiveApp extends ToolkitApp {
         return clickTarget(
                 ACTIONS,
                 actionsTable.render(
-                        " Actions ", borderColor(ACTIONS), null, rows, Constraint.fill(), Constraint.length(2)));
+                        " Actions ", borderColor(ACTIONS), null, rows, Constraint.fill(), Constraint.length(3)));
     }
 
     private Element fetchMetadataPane() {
@@ -452,6 +466,89 @@ public class InteractiveApp extends ToolkitApp {
                 .fill();
     }
 
+    private Element doctorPane() {
+        if (doctorChecks == null) {
+            refreshDoctor();
+        }
+        List<DoctorCheck> checks = doctorChecks == null ? List.of() : doctorChecks;
+        List<Row> rows = new ArrayList<>();
+        List<DoctorCheck> shown = new ArrayList<>();
+        String section = null;
+        for (DoctorCheck check : checks) {
+            if (!check.section().equals(section)) {
+                section = check.section();
+                rows.add(Row.from(
+                        Cell.from(section).style(Style.EMPTY.fg(LIGHT_BLUE).bold()), Cell.from("")));
+                shown.add(null);
+            }
+            rows.add(Row.from(
+                    Cell.from(doctorSymbol(check.level()) + " " + check.name())
+                            .style(Style.EMPTY.fg(doctorColor(check.level()))),
+                    Cell.from(check.value()).style(Style.EMPTY.fg(Color.WHITE))));
+            shown.add(check);
+        }
+        doctorRows = shown;
+        Element table = clickTarget(
+                DOCTOR,
+                doctorTable
+                        .render(
+                                doctorTitle(checks),
+                                borderColor(DOCTOR),
+                                null,
+                                rows,
+                                Constraint.length(24),
+                                Constraint.fill())
+                        .fill());
+        DoctorCheck selected = selectedDoctorCheck();
+        String details = doctorChecks == null
+                ? "Validating the configuration and looking for installed JDKs…"
+                : selected == null ? "Select a check to see its full value" : selected.value();
+        return column(
+                        table,
+                        clickTarget(
+                                DOCTOR,
+                                panel(" Details ", text(details).overflow(Overflow.WRAP_WORD))
+                                        .rounded()
+                                        .borderColor(Color.DARK_GRAY)
+                                        .length(4)))
+                .fill();
+    }
+
+    private String doctorTitle(List<DoctorCheck> checks) {
+        if (doctorChecks == null || doctorRunning) {
+            return " Doctor · checking… ";
+        }
+        long errors = checks.stream()
+                .filter(check -> check.level() == DoctorCheck.Level.ERROR)
+                .count();
+        long warnings = checks.stream()
+                .filter(check -> check.level() == DoctorCheck.Level.WARNING)
+                .count();
+        String summary = errors == 0 && warnings == 0
+                ? "all good"
+                : "%d error%s · %d warning%s"
+                        .formatted(errors, errors == 1 ? "" : "s", warnings, warnings == 1 ? "" : "s");
+        return " Doctor · %s · checked at %tT ".formatted(summary, doctorCheckedAt.toEpochMilli());
+    }
+
+    private static String doctorSymbol(DoctorCheck.Level level) {
+        return switch (level) {
+            case OK -> "✓";
+            case INFO -> "·";
+            case WARNING -> "!";
+            case ERROR -> "✗";
+        };
+    }
+
+    private static Color doctorColor(DoctorCheck.Level level) {
+        return switch (level) {
+            case OK -> Color.GREEN;
+            case INFO -> Color.GRAY;
+            case WARNING -> Color.YELLOW;
+            case ERROR -> Color.RED;
+        };
+    }
+
     private StyledElement<?> tasksPane() {
         List<Task> tasks = queue.tasks();
         List<Row> rows = tasks.stream().map(InteractiveApp::taskRow).toList();
@@ -482,7 +579,11 @@ public class InteractiveApp extends ToolkitApp {
     private Element statusLine(Action action) {
         String focused = focusedId();
         String path = " " + action.label();
-        if (focused != null && !focused.equals(ACTIONS) && !focused.equals(PLUGIN) && !focused.equals(RECIPES)) {
+        if (focused != null
+                && !focused.equals(ACTIONS)
+                && !focused.equals(PLUGIN)
+                && !focused.equals(RECIPES)
+                && !focused.equals(DOCTOR)) {
             path += " › "
                     + switch (focused) {
                         case PROMPT -> prompt.name().toLowerCase(Locale.ROOT).replace('_', '-');
@@ -660,6 +761,14 @@ public class InteractiveApp extends ToolkitApp {
         return EventResult.HANDLED;
     }
 
+    private EventResult onDoctorKey(KeyEvent event) {
+        if (event.isChar('r')) {
+            refreshDoctor();
+            return EventResult.HANDLED;
+        }
+        return EventResult.UNHANDLED;
+    }
+
     private EventResult onTasksKey(KeyEvent event) {
         Task task = selectedTask();
         if (event.isChar('c')) {
@@ -704,7 +813,40 @@ public class InteractiveApp extends ToolkitApp {
 
     private void openAction(Action action) {
         actionsTable.select(actions.indexOf(action));
-        focus(action == Action.FETCH_METADATA ? PLUGIN : RECIPES);
+        focus(
+                switch (action) {
+                    case FETCH_METADATA -> PLUGIN;
+                    case RECIPES -> RECIPES;
+                    case DOCTOR -> DOCTOR;
+                });
+        if (action == Action.DOCTOR) {
+            refreshDoctor();
+        }
+    }
+
+    /**
+     * Run the doctor checks in the background: they call Maven and GitHub
+     */
+    private void refreshDoctor() {
+        if (doctorRunning) {
+            return;
+        }
+        doctorRunning = true;
+        Thread.ofPlatform().daemon().name("doctor").start(() -> {
+            List<DoctorCheck> checks;
+            try {
+                checks = List.copyOf(backend.doctor());
+            } catch (RuntimeException e) {
+                checks = List.of(DoctorCheck.error("Doctor", "Checks failed", String.valueOf(e.getMessage())));
+            }
+            doctorCheckedAt = Instant.now();
+            doctorChecks = checks;
+            doctorRunning = false;
+        });
+    }
+
+    private DoctorCheck selectedDoctorCheck() {
+        return doctorRows.isEmpty() ? null : doctorRows.get(Math.min(doctorTable.selected(), doctorRows.size() - 1));
     }
 
     private void openApply(RecipeInfo recipe, String plugins, boolean dryRun) {
@@ -948,7 +1090,7 @@ public class InteractiveApp extends ToolkitApp {
             Rect area = target.getValue().renderedArea();
             if (area != null && area.contains(event.x(), event.y())) {
                 focus(target.getKey());
-                for (TableView table : List.of(actionsTable, recipesTable, tasksTable)) {
+                for (TableView table : List.of(actionsTable, recipesTable, tasksTable, doctorTable)) {
                     if (table.id().equals(target.getKey())) {
                         table.click(event.y());
                     }

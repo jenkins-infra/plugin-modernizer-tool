@@ -45,6 +45,13 @@ public interface ModernizerBackend {
     boolean applyRecipe(String recipe, String plugin, boolean dryRun) throws Exception;
 
     /**
+     * Validate the configuration and describe the environment: Java, Maven, GitHub, cache and installed JDKs.
+     * Called from a background thread.
+     * @return the checks, grouped by section in display order
+     */
+    List<DoctorCheck> doctor();
+
+    /**
      * @return true if pull requests are opened as drafts
      */
     boolean draft();

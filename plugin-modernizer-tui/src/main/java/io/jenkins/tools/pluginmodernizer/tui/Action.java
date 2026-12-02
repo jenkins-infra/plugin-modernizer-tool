@@ -8,7 +8,8 @@ import java.util.Optional;
  */
 public enum Action {
     FETCH_METADATA("fetch-metadata", "fm", "Build local metadata of a plugin"),
-    RECIPES("recipes", "r", "Available recipes");
+    RECIPES("recipes", "r", "Available recipes"),
+    DOCTOR("doctor", "doc", "Check the environment and the installed JDKs");
 
     private final String label;
     private final String alias;

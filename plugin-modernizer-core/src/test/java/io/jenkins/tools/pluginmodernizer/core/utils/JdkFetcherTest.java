@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Optional;
 import java.util.Set;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -77,6 +78,15 @@ public class JdkFetcherTest {
         Path jdkDir = tempDir.resolve("plugin-modernizer-jdk-8");
         Files.createDirectories(jdkDir);
         assertNull(fetcher.resolveJdkHome(jdkDir));
+    }
+
+    @Test
+    void findCachedJdkDoesNotDownload() throws IOException {
+        JdkFetcher fetcher = new JdkFetcher(tempDir);
+        assertEquals(Optional.empty(), fetcher.findCachedJdk(21));
+        Path jdkDir = tempDir.resolve(".jdks").resolve("plugin-modernizer-jdk-21");
+        Files.createDirectories(jdkDir.resolve("bin"));
+        assertEquals(Optional.of(jdkDir), fetcher.findCachedJdk(21));
     }
 
     @Test

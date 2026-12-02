@@ -133,7 +133,7 @@ public enum JDK {
      * @throws InterruptedException If an error occurs
      */
     public Path getHome(JdkFetcher jdkFetcher) throws IOException, InterruptedException {
-        return Files.isDirectory(getDefaultSdkMan()) ? getDefaultSdkMan() : jdkFetcher.getJdkPath(major);
+        return Files.isDirectory(getSdkManHome()) ? getSdkManHome() : jdkFetcher.getJdkPath(major);
     }
 
     /**
@@ -202,10 +202,10 @@ public enum JDK {
     }
 
     /**
-     * Get the JDK home for SDK man
-     * @return The JDK home
+     * Get the expected SDKMAN home of this JDK, which is used instead of a downloaded JDK when it exists
+     * @return The JDK home, which may not exist
      */
-    private Path getDefaultSdkMan() {
+    public Path getSdkManHome() {
         return Settings.getDefaultSdkManJava(this.name() + "_HOME");
     }
 
