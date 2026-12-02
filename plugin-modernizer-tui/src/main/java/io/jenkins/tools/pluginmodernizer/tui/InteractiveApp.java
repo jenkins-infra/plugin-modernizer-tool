@@ -569,7 +569,14 @@ public class InteractiveApp extends ToolkitApp {
         Task task = selectedTask();
         List<String> lines =
                 task == null ? queue.globalLogs().snapshot() : task.logs().snapshot();
-        logsList.elements(lines.stream().map(InteractiveApp::logLine).toArray(StyledElement[]::new));
+        if (task != null && !task.hasStarted() && lines.isEmpty()) {
+            String waiting = queue.running()
+                    .map(running -> "Queued, starts after #%d %s".formatted(running.id(), running.name()))
+                    .orElse("Queued");
+            logsList.elements(text(waiting).fg(Color.GRAY));
+        } else {
+            logsList.elements(lines.stream().map(InteractiveApp::logLine).toArray(StyledElement[]::new));
+        }
         String title = task == null ? " Logs " : " Logs · #%d %s ".formatted(task.id(), task.name());
         return clickTarget(
                 LOGS,
@@ -991,12 +998,14 @@ public class InteractiveApp extends ToolkitApp {
             return;
         }
         pluginInput.clear();
+        Task first = null;
         Task last = null;
         for (String plugin : plugins) {
             last = queue.submit(
                     Action.FETCH_METADATA.label() + " " + displayName(plugin), () -> backend.fetchMetadata(plugin));
+            first = first == null ? last : first;
         }
-        tasksTable.select(queue.tasks().indexOf(last));
+        selectBatch(first);
         notify(
                 plugins.size() == 1
                         ? "Queued #%d %s".formatted(last.id(), last.name())
@@ -1030,16 +1039,24 @@ public class InteractiveApp extends ToolkitApp {
 
     private void queueRecipe(String recipe, List<String> plugins, boolean dryRun) {
         String mode = dryRun ? "dry-run" : "run";
-        Task last = null;
+        Task first = null;
         for (String plugin : plugins) {
-            last = queue.submit(
+            Task task = queue.submit(
                     "%s %s %s".formatted(mode, recipe, displayName(plugin)),
                     () -> backend.applyRecipe(recipe, plugin, dryRun));
+            first = first == null ? task : first;
         }
-        tasksTable.select(queue.tasks().indexOf(last));
+        selectBatch(first);
         notify(
                 "Queued %d %s task%s for %s".formatted(plugins.size(), mode, plugins.size() > 1 ? "s" : "", recipe),
                 dryRun ? SKY : ORANGE);
+    }
+
+    /**
+     * Select the first task of a batch: it runs first, so its logs show up while the others wait
+     */
+    private void selectBatch(Task first) {
+        tasksTable.select(queue.tasks().indexOf(first));
     }
 
     private List<RecipeInfo> recipes() {
