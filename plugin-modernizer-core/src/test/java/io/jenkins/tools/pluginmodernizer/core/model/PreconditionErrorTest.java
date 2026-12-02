@@ -43,9 +43,9 @@ public class PreconditionErrorTest {
                 DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(pom.toFile());
         var xpath = XPathFactory.newInstance().newXPath();
 
-        assertTrue(PreconditionError.PARENT_POM_1X.isApplicable(document, xpath));
-
         Plugin plugin = Plugin.build("AnchorChain", tempDir);
+        assertTrue(PreconditionError.PARENT_POM_1X.isApplicable(plugin, document, xpath));
+
         assertTrue(PreconditionError.PARENT_POM_1X.remediate(plugin));
 
         String updated = Files.readString(pom);
@@ -81,10 +81,49 @@ public class PreconditionErrorTest {
                 DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(pom.toFile());
         var xpath = XPathFactory.newInstance().newXPath();
 
-        assertTrue(PreconditionError.MAVEN_REPOSITORIES_HTTP.isApplicable(document, xpath));
-
         Plugin plugin = Plugin.build("example", tempDir);
+        assertTrue(PreconditionError.MAVEN_REPOSITORIES_HTTP.isApplicable(plugin, document, xpath));
         assertTrue(PreconditionError.MAVEN_REPOSITORIES_HTTP.remediate(plugin));
         assertTrue(Files.readString(pom).contains("<url>https://repo.jenkins-ci.org/public/</url>"));
+    }
+
+    @Test
+    void detectAndRemediateMissingMavenConfig() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <artifactId>example</artifactId>
+                </project>
+                """);
+
+        Document document =
+                DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(pom.toFile());
+        var xpath = XPathFactory.newInstance().newXPath();
+        Plugin plugin = Plugin.build("example", tempDir);
+
+        assertTrue(PreconditionError.MISSING_MAVEN_CONFIG.isApplicable(plugin, document, xpath));
+        assertTrue(PreconditionError.MISSING_MAVEN_CONFIG.remediate(plugin));
+
+        Path mavenConfig = tempDir.resolve(".mvn/maven.config");
+        assertTrue(Files.isRegularFile(mavenConfig));
+        assertTrue(Files.readString(mavenConfig).isEmpty());
+        assertFalse(PreconditionError.MISSING_MAVEN_CONFIG.isApplicable(plugin, document, xpath));
+    }
+
+    @Test
+    void existingMavenConfigIsNotAPreconditionError() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, "<project><modelVersion>4.0.0</modelVersion></project>");
+        Files.createDirectories(tempDir.resolve(".mvn"));
+        Files.writeString(tempDir.resolve(".mvn/maven.config"), "-Pconsume-incrementals\n");
+
+        Document document =
+                DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(pom.toFile());
+        var xpath = XPathFactory.newInstance().newXPath();
+        Plugin plugin = Plugin.build("example", tempDir);
+
+        assertFalse(PreconditionError.MISSING_MAVEN_CONFIG.isApplicable(plugin, document, xpath));
     }
 }
