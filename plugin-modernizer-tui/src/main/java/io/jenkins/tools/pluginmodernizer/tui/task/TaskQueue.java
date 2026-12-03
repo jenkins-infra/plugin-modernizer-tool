@@ -46,6 +46,18 @@ public final class TaskQueue implements AutoCloseable {
     }
 
     /**
+     * Queue a finished task again as a new task with the same name and work
+     * @param task the finished task
+     * @return the new task, or empty if the task is queued or running
+     */
+    public synchronized Optional<Task> restart(Task task) {
+        if (!task.status().isDone()) {
+            return Optional.empty();
+        }
+        return Optional.of(submit(task.name(), task.work()));
+    }
+
+    /**
      * Append a log line to the running task, or to the global logs when the queue is idle
      * @param line the formatted line
      */
