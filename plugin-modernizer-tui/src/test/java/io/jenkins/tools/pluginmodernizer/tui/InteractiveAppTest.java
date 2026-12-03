@@ -20,4 +20,14 @@ class InteractiveAppTest {
     void splitsWordsLongerThanTheWidth() {
         assertEquals(3, InteractiveApp.wrappedLines("io.jenkins.tools.pluginmodernizer.Upgrade", 16));
     }
+
+    @Test
+    void keepsShortPaths() {
+        assertEquals("/cache/git/sources", InteractiveApp.shortenLeft("/cache/git/sources", 20));
+    }
+
+    @Test
+    void shortensLongPathsFromTheLeft() {
+        assertEquals("…he/git/sources", InteractiveApp.shortenLeft("/home/user/.cache/git/sources", 15));
+    }
 }

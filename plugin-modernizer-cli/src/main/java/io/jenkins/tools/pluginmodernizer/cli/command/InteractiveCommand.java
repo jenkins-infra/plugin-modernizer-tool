@@ -152,6 +152,15 @@ public class InteractiveCommand implements ICommand {
             }
 
             @Override
+            public Path sources(String value) {
+                Path path = Path.of(value);
+                if (Files.isDirectory(path)) {
+                    return path.toAbsolutePath().normalize();
+                }
+                return Path.of(modernizer.getCachePath()).resolve(value).resolve("sources");
+            }
+
+            @Override
             public List<DoctorCheck> doctor() {
                 return DoctorReport.collect(modernizer);
             }
