@@ -74,20 +74,21 @@ public class InteractiveCommand implements ICommand {
 
     @Override
     public Integer call() throws Exception {
-        PluginModernizer modernizer = getModernizer();
-        try {
-            modernizer.validate();
-        } catch (ModernizerException e) {
-            LOG.error("Validation error");
-            LOG.error(e.getMessage());
-            return 1;
-        }
         TaskQueue queue = new TaskQueue();
         TuiLogHandler handler = new TuiLogHandler(queue::log);
         java.util.logging.Logger root = java.util.logging.Logger.getLogger("");
-        ConsoleLogFilter.mute(true);
         root.addHandler(handler);
+        ConsoleLogFilter.mute(true);
         try {
+            PluginModernizer modernizer = getModernizer();
+            try {
+                modernizer.validate();
+            } catch (ModernizerException e) {
+                ConsoleLogFilter.mute(false);
+                LOG.error("Validation error");
+                LOG.error(e.getMessage());
+                return 1;
+            }
             new InteractiveApp(backend(modernizer, draft), queue).run();
         } finally {
             // Keep the console quiet while interrupted tasks wind down
