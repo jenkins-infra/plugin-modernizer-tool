@@ -38,6 +38,8 @@ import io.jenkins.tools.pluginmodernizer.tui.task.Task;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskQueue;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskStatus;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -125,6 +127,8 @@ public class InteractiveApp extends ToolkitApp {
     private final Map<Task, TaskStatus> lastStatus = new HashMap<>();
     /** Recipe, plugin and batch of the tasks that apply a recipe */
     private final Map<Task, RecipeRun> recipeRuns = new HashMap<>();
+    /** Plugin name or local path of the tasks that process a plugin */
+    private final Map<Task, String> taskPlugins = new HashMap<>();
 
     private int batches;
     private final List<Map.Entry<String, StyledElement<?>>> clickTargets = new ArrayList<>();
@@ -507,6 +511,9 @@ public class InteractiveApp extends ToolkitApp {
         if (Links.last(detailsTask.logs().snapshot()) != null) {
             hints.add(new String[] {"o", "open last link"});
         }
+        if (taskPlugins.containsKey(detailsTask)) {
+            hints.add(new String[] {"p", "copy path"});
+        }
         hints.add(new String[] {"y", "copy logs"});
         hints.add(new String[] {"esc", "close"});
         return hints;
@@ -532,10 +539,16 @@ public class InteractiveApp extends ToolkitApp {
         if (run == null) {
             parts.add(detailField("Name", task.name(), Color.WHITE));
             height++;
+            if (taskPlugins.containsKey(task)) {
+                parts.add(sourcesField(task, textWidth));
+                height++;
+            }
         } else {
             parts.add(detailField(
                     "Mode", run.dryRun() ? "dry-run, nothing is pushed" : "run", run.dryRun() ? SKY : ORANGE));
             parts.add(detailField("Plugin", run.plugin(), Color.WHITE));
+            parts.add(sourcesField(task, textWidth));
+            height++;
             parts.add(spacer(1));
             parts.add(text("Recipe").fg(Color.GRAY).length(1));
             int nameLines = wrappedLines(run.recipe(), textWidth);
@@ -556,9 +569,20 @@ public class InteractiveApp extends ToolkitApp {
             }
         }
         parts.add(spacer(1));
+        // Wrap the key hints so none is cut when they all apply
         List<Element> keys = new ArrayList<>();
+        int used = 0;
         for (String[] hint : detailsHints()) {
+            int hintWidth = hint[0].length() + hint[1].length() + 5;
+            if (used > 0 && used + hintWidth > textWidth) {
+                keys.add(spacer());
+                parts.add(row(keys.toArray(Element[]::new)).length(1));
+                height++;
+                keys = new ArrayList<>();
+                used = 0;
+            }
             keys.add(keyHint(hint[0], hint[1]));
+            used += hintWidth;
         }
         keys.add(spacer());
         parts.add(row(keys.toArray(Element[]::new)).length(1));
@@ -567,6 +591,43 @@ public class InteractiveApp extends ToolkitApp {
                 .borderColor(color)
                 .width(DETAILS_WIDTH)
                 .length(height + 4);
+    }
+
+    /**
+     * Where the sources of the task plugin are, shortened from the left so the end of the path stays visible
+     */
+    private RichTextElement sourcesField(Task task, int width) {
+        Path sources = backend.sources(taskPlugins.get(task));
+        boolean cloned = Files.isDirectory(sources);
+        String suffix = cloned ? "" : " (not cloned yet)";
+        String path = shortenLeft(sources.toString(), width - 8 - suffix.length());
+        return richText(Text.from(Line.from(
+                        Span.styled("%-8s".formatted("Sources"), Style.EMPTY.fg(Color.GRAY)),
+                        Span.styled(path, Style.EMPTY.fg(cloned ? LIGHT_BLUE : Color.GRAY)),
+                        Span.styled(suffix, Style.EMPTY.fg(Color.DARK_GRAY)))))
+                .length(1);
+    }
+
+    static String shortenLeft(String value, int width) {
+        if (value.length() <= width) {
+            return value;
+        }
+        return "…" + value.substring(value.length() - Math.max(width - 1, 0));
+    }
+
+    private void copySourcesPath(Task task) {
+        String plugin = taskPlugins.get(task);
+        if (plugin == null) {
+            notify("This task has no plugin sources", Color.GRAY);
+            return;
+        }
+        String path = backend.sources(plugin).toString();
+        try {
+            String via = clipboard.copy(path);
+            notify("Copied %s to the clipboard (%s)".formatted(path, via), Color.GREEN);
+        } catch (IOException e) {
+            notify("Cannot copy the path: " + e.getMessage(), Color.RED);
+        }
     }
 
     private static RichTextElement detailField(String label, String value, Color color) {
@@ -637,6 +698,8 @@ public class InteractiveApp extends ToolkitApp {
             openLastLink();
         } else if (event.isChar('y')) {
             copyLogs();
+        } else if (event.isChar('p')) {
+            copySourcesPath(detailsTask);
         }
         return EventResult.HANDLED;
     }
@@ -1513,6 +1576,10 @@ public class InteractiveApp extends ToolkitApp {
                             if (run != null) {
                                 recipeRuns.put(again, run);
                             }
+                            String plugin = taskPlugins.get(task);
+                            if (plugin != null) {
+                                taskPlugins.put(again, plugin);
+                            }
                             selectBatch(again);
                             focus(TASKS);
                             notify("Queued #%d %s".formatted(again.id(), again.name()), SKY);
@@ -1635,6 +1702,7 @@ public class InteractiveApp extends ToolkitApp {
         for (String plugin : plugins) {
             last = queue.submit(
                     Action.FETCH_METADATA.label() + " " + displayName(plugin), () -> backend.fetchMetadata(plugin));
+            taskPlugins.put(last, plugin);
             first = first == null ? last : first;
         }
         selectBatch(first);
@@ -1678,6 +1746,7 @@ public class InteractiveApp extends ToolkitApp {
                     "%s %s %s".formatted(mode, recipe, displayName(plugin)),
                     () -> backend.applyRecipe(recipe, plugin, dryRun));
             recipeRuns.put(task, new RecipeRun(recipe, plugin, dryRun, batch));
+            taskPlugins.put(task, plugin);
             first = first == null ? task : first;
         }
         selectBatch(first);
