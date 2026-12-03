@@ -23,6 +23,7 @@ import dev.tamboui.toolkit.app.ToolkitApp;
 import dev.tamboui.toolkit.element.Element;
 import dev.tamboui.toolkit.element.StyledElement;
 import dev.tamboui.toolkit.elements.ListElement;
+import dev.tamboui.toolkit.elements.RichTextElement;
 import dev.tamboui.toolkit.elements.TextElement;
 import dev.tamboui.toolkit.event.EventResult;
 import dev.tamboui.tui.TuiConfig;
@@ -67,6 +68,8 @@ public class InteractiveApp extends ToolkitApp {
     private static final String APPLY_PLUGINS = "apply-plugins";
     private static final String APPLY_DRY_RUN = "apply-dry-run";
     private static final String CONFIRM_QUIT = "confirm-quit";
+    private static final String TASK_DETAILS = "task-details";
+    private static final int DETAILS_WIDTH = 86;
 
     static final Color NAVY = Color.rgb(51, 80, 97);
     static final Color SKY = Color.rgb(129, 176, 196);
@@ -142,8 +145,11 @@ public class InteractiveApp extends ToolkitApp {
     private boolean selectingText;
     /** Quit was asked while tasks are running or queued, and waits for a confirmation */
     private boolean confirmQuit;
+    /** Task shown in the details dialog, null when it is closed */
+    private Task detailsTask;
 
     private String focusBeforeQuit;
+    private String focusBeforeDetails;
 
     public InteractiveApp(ModernizerBackend backend, TaskQueue queue) {
         this.backend = backend;
@@ -185,12 +191,15 @@ public class InteractiveApp extends ToolkitApp {
                             case DOCTOR -> doctorPane();
                         })
                 .fill(2));
-        rows.add(row(tasksPane().length(62), logsPane()).fill(3));
+        rows.add(row(tasksPane().length(44), logsPane()).fill(3));
         rows.add(statusLine(action));
         rows.add(keyBar());
         Element screen = column(rows.toArray(Element[]::new));
         if (applyRecipe != null) {
             screen = stack(screen, applyDialog());
+        }
+        if (detailsTask != null) {
+            screen = stack(screen, taskDialog());
         }
         return confirmQuit ? stack(screen, quitDialog()) : screen;
     }
@@ -256,6 +265,9 @@ public class InteractiveApp extends ToolkitApp {
         if (confirmQuit) {
             return List.of(List.of(new String[] {"y", "quit"}, new String[] {"n", "keep working"}), List.of());
         }
+        if (detailsTask != null) {
+            return List.of(detailsHints(), List.<String[]>of(new String[] {"ctrl-c", "quit"}));
+        }
         List<String[]> hints = new ArrayList<>();
         String focused = focusedId();
         switch (focused == null ? "" : focused) {
@@ -286,6 +298,9 @@ public class InteractiveApp extends ToolkitApp {
                 hints.add(new String[] {"esc", "back"});
             }
             case TASKS -> {
+                if (selectedTask() != null) {
+                    hints.add(new String[] {"enter", "details"});
+                }
                 if (succeededDryRun(selectedTask()) != null) {
                     hints.add(new String[] {"r", "run for real"});
                 }
@@ -445,6 +460,142 @@ public class InteractiveApp extends ToolkitApp {
             confirmQuit = false;
             focus(focusBeforeQuit == null ? ACTIONS : focusBeforeQuit);
             focusBeforeQuit = null;
+        }
+        return EventResult.HANDLED;
+    }
+
+    private List<String[]> detailsHints() {
+        List<String[]> hints = new ArrayList<>();
+        if (succeededDryRun(detailsTask) != null) {
+            hints.add(new String[] {"r", "run for real"});
+        }
+        if (Links.last(detailsTask.logs().snapshot()) != null) {
+            hints.add(new String[] {"o", "open last link"});
+        }
+        hints.add(new String[] {"y", "copy logs"});
+        hints.add(new String[] {"esc", "close"});
+        return hints;
+    }
+
+    /**
+     * What a task does, with the full recipe name and description the tasks table has no room for
+     */
+    private Element taskDialog() {
+        Task task = detailsTask;
+        RecipeRun run = recipeRuns.get(task);
+        Color color = statusColor(task.status());
+        int textWidth = DETAILS_WIDTH - 4;
+        List<Element> parts = new ArrayList<>();
+        parts.add(clickTarget(
+                TASK_DETAILS,
+                detailField("Status", statusLabel(task), color)
+                        .id(TASK_DETAILS)
+                        .focusable()
+                        .onKeyEvent(this::onTaskDetailsKey)));
+        parts.add(detailField("Time", elapsed(task), Color.WHITE));
+        int height = 2;
+        if (run == null) {
+            parts.add(detailField("Name", task.name(), Color.WHITE));
+            height++;
+        } else {
+            parts.add(detailField(
+                    "Mode", run.dryRun() ? "dry-run, nothing is pushed" : "run", run.dryRun() ? SKY : ORANGE));
+            parts.add(detailField("Plugin", run.plugin(), Color.WHITE));
+            parts.add(spacer(1));
+            parts.add(text("Recipe").fg(Color.GRAY).length(1));
+            int nameLines = wrappedLines(run.recipe(), textWidth);
+            parts.add(text(run.recipe())
+                    .fg(Color.WHITE)
+                    .bold()
+                    .overflow(Overflow.WRAP_WORD)
+                    .length(nameLines));
+            height += 4 + nameLines;
+            String description = recipeDescription(run.recipe());
+            if (!description.isBlank()) {
+                int descriptionLines = Math.min(wrappedLines(description, textWidth), 8);
+                parts.add(text(description)
+                        .fg(Color.GRAY)
+                        .overflow(Overflow.WRAP_WORD)
+                        .length(descriptionLines));
+                height += descriptionLines;
+            }
+        }
+        parts.add(spacer(1));
+        List<Element> keys = new ArrayList<>();
+        for (String[] hint : detailsHints()) {
+            keys.add(keyHint(hint[0], hint[1]));
+        }
+        keys.add(spacer());
+        parts.add(row(keys.toArray(Element[]::new)).length(1));
+        return dialog(" Task #%d ".formatted(task.id()), parts.toArray(Element[]::new))
+                .rounded()
+                .borderColor(color)
+                .width(DETAILS_WIDTH)
+                .length(height + 4);
+    }
+
+    private static RichTextElement detailField(String label, String value, Color color) {
+        return richText(Text.from(Line.from(
+                        Span.styled("%-8s".formatted(label), Style.EMPTY.fg(Color.GRAY)),
+                        Span.styled(value, Style.EMPTY.fg(color)))))
+                .length(1);
+    }
+
+    private String recipeDescription(String recipe) {
+        return recipes().stream()
+                .filter(candidate -> candidate.name().equals(recipe))
+                .map(RecipeInfo::description)
+                .findFirst()
+                .orElse("");
+    }
+
+    /**
+     * Lines a text takes once wrapped on words, to size the dialog
+     */
+    static int wrappedLines(String text, int width) {
+        int lines = 1;
+        int used = 0;
+        for (String word : text.strip().split("\\s+")) {
+            int length = word.length();
+            if (used > 0 && used + 1 + length > width) {
+                lines++;
+                used = 0;
+            }
+            used += (used > 0 ? 1 : 0) + length;
+            while (used > width) {
+                lines++;
+                used -= width;
+            }
+        }
+        return lines;
+    }
+
+    private void openDetails(Task task) {
+        detailsTask = task;
+        focusBeforeDetails = focusedId();
+        focus(TASK_DETAILS);
+    }
+
+    private void closeDetails() {
+        detailsTask = null;
+        focus(focusBeforeDetails == null ? TASKS : focusBeforeDetails);
+        focusBeforeDetails = null;
+    }
+
+    /**
+     * The details dialog is modal: Esc, Enter or q close it, other keys act on its task or are dropped
+     */
+    private EventResult onTaskDetailsKey(KeyEvent event) {
+        if (event.isCancel() || event.isConfirm() || event.isChar('q')) {
+            closeDetails();
+        } else if (event.isChar('r')) {
+            Task task = detailsTask;
+            closeDetails();
+            runForReal(task);
+        } else if (event.isChar('o')) {
+            openLastLink();
+        } else if (event.isChar('y')) {
+            copyLogs();
         }
         return EventResult.HANDLED;
     }
@@ -661,10 +812,10 @@ public class InteractiveApp extends ToolkitApp {
                 tasksTable.render(
                         " Tasks · %d ".formatted(tasks.size()),
                         borderColor(TASKS),
-                        new String[] {"ID", "STATUS", "NAME", "TIME"},
+                        new String[] {"ID", "", "NAME", "TIME"},
                         rows,
                         Constraint.length(4),
-                        Constraint.length(11),
+                        Constraint.length(1),
                         Constraint.fill(),
                         Constraint.length(6)));
     }
@@ -768,24 +919,38 @@ public class InteractiveApp extends ToolkitApp {
     }
 
     private static Row taskRow(Task task) {
+        return Row.from("#" + task.id(), statusIcon(task), task.name(), elapsed(task))
+                .style(Style.EMPTY.fg(statusColor(task.status())));
+    }
+
+    private static String elapsed(Task task) {
         Duration time = task.elapsed();
-        String elapsed = !task.hasStarted()
+        return !task.hasStarted()
                 ? "-"
                 : time.toMinutes() > 0
                         ? "%dm%02ds".formatted(time.toMinutes(), time.toSecondsPart())
                         : "%ds".formatted(time.toSeconds());
-        return Row.from("#" + task.id(), statusLabel(task), task.name(), elapsed)
-                .style(Style.EMPTY.fg(statusColor(task.status())));
     }
 
     private static String statusLabel(Task task) {
+        return statusIcon(task) + " "
+                + switch (task.status()) {
+                    case QUEUED -> "queued";
+                    case RUNNING -> "running";
+                    case CANCELLING -> "stopping";
+                    case SUCCEEDED -> "done";
+                    case FAILED -> "failed";
+                    case CANCELLED -> task.hasStarted() ? "stopped" : "skipped";
+                };
+    }
+
+    private static String statusIcon(Task task) {
         return switch (task.status()) {
-            case QUEUED -> "… queued";
-            case RUNNING -> "⟳ running";
-            case CANCELLING -> "⟳ stopping";
-            case SUCCEEDED -> "✓ done";
-            case FAILED -> "✗ failed";
-            case CANCELLED -> task.hasStarted() ? "■ stopped" : "- skipped";
+            case QUEUED -> "…";
+            case RUNNING, CANCELLING -> "⟳";
+            case SUCCEEDED -> "✓";
+            case FAILED -> "✗";
+            case CANCELLED -> task.hasStarted() ? "■" : "-";
         };
     }
 
@@ -868,6 +1033,13 @@ public class InteractiveApp extends ToolkitApp {
             return onPaste(paste);
         }
         if (confirmQuit) {
+            // Keys go to the dialog, which has the focus. Drop the rest, clicks included.
+            return EventResult.HANDLED;
+        }
+        if (detailsTask != null) {
+            if (event instanceof KeyEvent key && key.isCtrlC()) {
+                requestQuit();
+            }
             // Keys go to the dialog, which has the focus. Drop the rest, clicks included.
             return EventResult.HANDLED;
         }
@@ -1044,6 +1216,10 @@ public class InteractiveApp extends ToolkitApp {
         }
         if (task == null) {
             return EventResult.UNHANDLED;
+        }
+        if (event.isConfirm()) {
+            openDetails(task);
+            return EventResult.HANDLED;
         }
         if (event.isChar('r')) {
             runForReal(task);
