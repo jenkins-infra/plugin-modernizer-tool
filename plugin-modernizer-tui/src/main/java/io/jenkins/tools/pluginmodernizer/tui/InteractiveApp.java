@@ -67,6 +67,7 @@ public class InteractiveApp extends ToolkitApp {
     private static final String TASKS = "tasks";
     private static final String LOGS = "logs";
     private static final String COPY_LOGS = "copy-logs";
+    private static final String CLEAR_LOGS = "clear-logs";
     private static final String PROMPT = "prompt";
     private static final String APPLY_PLUGINS = "apply-plugins";
     private static final String APPLY_DRY_RUN = "apply-dry-run";
@@ -370,6 +371,7 @@ public class InteractiveApp extends ToolkitApp {
             } else if (!RECIPES.equals(focused)) {
                 global.add(new String[] {"/", "filter recipes"});
             }
+            global.add(new String[] {"x", "clear logs"});
             global.add(new String[] {"y", "copy logs"});
             global.add(new String[] {"v", selectingText ? "end selection" : "select text"});
         }
@@ -945,12 +947,25 @@ public class InteractiveApp extends ToolkitApp {
         if (!query.isEmpty()) {
             title += "· search \"%s\" %s ".formatted(query, searchPosition(task, lines, query));
         }
-        String button = " ⧉ copy logs (y) ";
+        String clearButton = " ✕ clear logs (x) ";
+        String copyButton = " ⧉ copy logs (y) ";
         Element toolbar = row(
                         spacer(),
                         clickTarget(
+                                CLEAR_LOGS,
+                                text(clearButton)
+                                        .fg(Color.WHITE)
+                                        .bg(KEY_BLUE)
+                                        .bold()
+                                        .length(clearButton.length())),
+                        text(" ").length(1),
+                        clickTarget(
                                 COPY_LOGS,
-                                text(button).fg(Color.WHITE).bg(KEY_BLUE).bold().length(button.length())))
+                                text(copyButton)
+                                        .fg(Color.WHITE)
+                                        .bg(KEY_BLUE)
+                                        .bold()
+                                        .length(copyButton.length())))
                 .length(1);
         return clickTarget(
                 LOGS,
@@ -1051,6 +1066,20 @@ public class InteractiveApp extends ToolkitApp {
         } catch (IOException e) {
             notify("Cannot copy the logs: " + e.getMessage(), Color.RED);
         }
+    }
+
+    /**
+     * Empty the logs shown: the selected task, or the global logs. New lines are shown as they come.
+     */
+    private void clearLogs() {
+        List<String> lines = shownLogs();
+        if (lines.isEmpty()) {
+            notify("No logs to clear", Color.GRAY);
+            return;
+        }
+        Task task = selectedTask();
+        (task == null ? queue.globalLogs() : task.logs()).clear();
+        notify("Cleared %d log lines".formatted(lines.size()), Color.GREEN);
     }
 
     private Element statusLine(Action action) {
@@ -1264,6 +1293,10 @@ public class InteractiveApp extends ToolkitApp {
         }
         if (key.isChar('y')) {
             copyLogs();
+            return EventResult.HANDLED;
+        }
+        if (key.isChar('x')) {
+            clearLogs();
             return EventResult.HANDLED;
         }
         if (key.isChar('o') && (LOGS.equals(focusedId()) || TASKS.equals(focusedId()))) {
@@ -1636,7 +1669,13 @@ public class InteractiveApp extends ToolkitApp {
             case "l", "logs" -> focus(LOGS);
             case "s", "search" -> searchLogs(argument);
             case "a", "actions" -> focus(ACTIONS);
-            case "clear" -> notify("Cleared %d finished tasks".formatted(queue.clearFinished()), Color.GREEN);
+            case "clear" -> {
+                if (argument.equals("logs")) {
+                    clearLogs();
+                } else {
+                    notify("Cleared %d finished tasks".formatted(queue.clearFinished()), Color.GREEN);
+                }
+            }
             case "dry-run", "dr", "run" -> {
                 if (!openRecipeCommand(argument, !command.equals("run"))) {
                     String recipe = argument.split("\\s+", 2)[0];
@@ -1812,6 +1851,10 @@ public class InteractiveApp extends ToolkitApp {
             if (area != null && area.contains(event.x(), event.y())) {
                 if (target.getKey().equals(COPY_LOGS)) {
                     copyLogs();
+                    break;
+                }
+                if (target.getKey().equals(CLEAR_LOGS)) {
+                    clearLogs();
                     break;
                 }
                 focus(target.getKey());
