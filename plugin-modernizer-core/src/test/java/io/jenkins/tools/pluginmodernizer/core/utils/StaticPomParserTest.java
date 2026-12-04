@@ -2,7 +2,9 @@ package io.jenkins.tools.pluginmodernizer.core.utils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -54,5 +56,78 @@ public class StaticPomParserTest {
                 </project>
                 """);
         assertFalse(new StaticPomParser(pom.toString()).hasPluginParentBelow3());
+    }
+
+    @Test
+    void shouldParseAllSupportedElements() throws Exception {
+        // language=xml
+        String pom = """
+                <project>
+                    <artifactId>my-plugin</artifactId>
+                    <packaging>hpi</packaging>
+                    <scm>
+                        <connection>scm:git:https://github.com/jenkinsci/my-plugin.git</connection>
+                    </scm>
+                    <properties>
+                        <jenkins.version>2.479.1</jenkins.version>
+                        <jenkins.baseline>2.479</jenkins.baseline>
+                        <gitHubRepo>jenkinsci/my-plugin</gitHubRepo>
+                    </properties>
+                </project>
+                """;
+        Path pomPath = tempDir.resolve("pom.xml");
+        Files.writeString(pomPath, pom);
+
+        StaticPomParser parser = new StaticPomParser(pomPath.toString());
+        assertEquals("my-plugin", parser.getArtifactId());
+        assertEquals("hpi", parser.getPackaging());
+        assertEquals("scm:git:https://github.com/jenkinsci/my-plugin.git", parser.getScmConnectionProperty());
+        assertEquals("2.479.1", parser.getJenkinsVersion());
+        assertEquals("2.479", parser.getBaseline());
+        assertEquals("jenkinsci/my-plugin", parser.getGithubRepoProperty());
+    }
+
+    @Test
+    void shouldNotMatchScmConnectionUnderProperties() throws Exception {
+        // language=xml
+        String pom = """
+                <project>
+                    <properties>
+                        <scm>
+                            <connection>scm:git:https://github.com/jenkinsci/wrong-location.git</connection>
+                        </scm>
+                    </properties>
+                </project>
+                """;
+        Path pomPath = tempDir.resolve("pom.xml");
+        Files.writeString(pomPath, pom);
+
+        StaticPomParser parser = new StaticPomParser(pomPath.toString());
+        assertEquals("", parser.getScmConnectionProperty());
+    }
+
+    @Test
+    void shouldReturnEmptyStringWhenElementsMissing() throws Exception {
+        // language=xml
+        String pom = """
+                <project>
+                </project>
+                """;
+        Path pomPath = tempDir.resolve("pom.xml");
+        Files.writeString(pomPath, pom);
+
+        StaticPomParser parser = new StaticPomParser(pomPath.toString());
+        assertEquals("", parser.getArtifactId());
+        assertEquals("", parser.getPackaging());
+        assertEquals("", parser.getScmConnectionProperty());
+        assertEquals("", parser.getJenkinsVersion());
+        assertEquals("", parser.getBaseline());
+        assertEquals("", parser.getGithubRepoProperty());
+    }
+
+    @Test
+    void shouldThrowWhenPomFileDoesNotExist() {
+        Path missing = tempDir.resolve("missing-pom.xml");
+        assertThrows(ModernizerException.class, () -> new StaticPomParser(missing.toString()));
     }
 }

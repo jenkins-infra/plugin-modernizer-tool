@@ -117,7 +117,7 @@ public class StaticPomParser {
     public String getScmConnectionProperty() {
         XPath xPath = XPathFactory.newInstance().newXPath();
         try {
-            return xPath.compile("/project/properties/scm/connection").evaluate(document);
+            return xPath.compile("/project/scm/connection").evaluate(document);
         } catch (Exception e) {
             LOG.warn("Error getting scm connection: {}", e.getMessage());
             return null;
