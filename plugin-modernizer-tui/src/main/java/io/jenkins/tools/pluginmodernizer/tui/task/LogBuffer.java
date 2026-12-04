@@ -24,6 +24,13 @@ public final class LogBuffer {
         lines.addLast(line);
     }
 
+    /**
+     * Remove all the lines, new lines are kept from then on
+     */
+    public synchronized void clear() {
+        lines.clear();
+    }
+
     public synchronized List<String> snapshot() {
         return List.copyOf(lines);
     }
