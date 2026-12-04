@@ -783,6 +783,12 @@ public class Plugin {
         this.metadata.save();
     }
 
+    private boolean legacyGroovyCompilation;
+
+    public boolean needsLegacyGroovyCompilation() {
+        return legacyGroovyCompilation;
+    }
+
     /**
      * Static parse of the pom file and check for patterns preventing a minimal build
      * @return The precondition errors applicable to the current working tree
@@ -790,6 +796,8 @@ public class Plugin {
     public Set<PreconditionError> findPreconditionErrors() {
         XPath xpath = XPathFactory.newInstance().newXPath();
         Document document = staticPomParse(getLocalRepository().resolve("pom.xml"));
+        Path modulePom = getMavenPomDirectory().resolve("pom.xml");
+        legacyGroovyCompilation = new StaticPomParser(modulePom.toString()).needsLegacyGroovyCompilation();
         return Arrays.stream(PreconditionError.values())
                 .filter(error -> error.isApplicable(this, document, xpath))
                 .collect(Collectors.toSet());

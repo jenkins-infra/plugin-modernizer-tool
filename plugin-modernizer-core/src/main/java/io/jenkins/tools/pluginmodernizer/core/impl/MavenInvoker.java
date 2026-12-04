@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.maven.artifact.versioning.ComparableVersion;
@@ -105,7 +104,7 @@ public class MavenInvoker {
      */
     public void collectMetadata(Plugin plugin) {
         LOG.info("Collecting metadata for plugin {}... Please be patient", plugin);
-        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false));
+        runRecipe(plugin, getMavenPomFile(plugin), Settings.FETCH_METADATA_RECIPE, false);
         LOG.info("Done");
     }
 
@@ -123,10 +122,7 @@ public class MavenInvoker {
         Set<Path> previousDatatables = findDatatableDirectories(plugin);
         boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(config.getRecipe().getName());
         try {
-            invokeGoals(
-                    plugin,
-                    getRewritePomFile(plugin, config.getRecipe()),
-                    getSingleRecipeArgs(plugin, config.getRecipe(), true));
+            runRecipe(plugin, getRewritePomFile(plugin, config.getRecipe()), config.getRecipe(), true);
         } finally {
             if (addCodeOwner) {
                 removeAddCodeOwnerRewriteConfig(plugin);
@@ -136,6 +132,19 @@ public class MavenInvoker {
             collectAppliedRecipes(plugin, previousDatatables);
         }
         LOG.info("Done");
+    }
+
+    private void runRecipe(Plugin plugin, File pom, Recipe recipe, boolean exportDatatables) {
+        String[] args = getSingleRecipeArgs(plugin, recipe, exportDatatables);
+        if (plugin.needsLegacyGroovyCompilation() && !recipe.isSkipVerification()) {
+            String[] compileArgs = args.clone();
+            compileArgs[0] = "process-test-classes";
+            invokeGoals(plugin, pom, JDK.JAVA_8, compileArgs);
+            if (plugin.hasErrors()) {
+                return;
+            }
+        }
+        invokeGoals(plugin, pom, args);
     }
 
     private static final String ADD_CODE_OWNER_RECIPE = "io.jenkins.tools.pluginmodernizer.AddCodeOwner";
@@ -151,7 +160,7 @@ public class MavenInvoker {
      */
     private String[] getSingleRecipeArgs(Plugin plugin, Recipe recipe, boolean exportDatatables) {
         List<String> goals = new ArrayList<>();
-        String goal = recipe.isSkipVerification() ? "runNoFork" : "run";
+        String goal = (recipe.isSkipVerification() || plugin.needsLegacyGroovyCompilation()) ? "runNoFork" : "run";
         goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":" + goal);
         goals.add("-Denforcer.skip=true");
         goals.add("-Dhpi.validate.skip=true");
@@ -277,35 +286,8 @@ public class MavenInvoker {
             request.setErrorHandler((message) -> {
                 LOG.error(plugin.getMarker(), String.format("Something went wrong when running maven: %s", message));
             });
-            AtomicBoolean groovyGoalFailed = new AtomicBoolean();
-            AtomicBoolean unsupportedBytecode = new AtomicBoolean();
-            request.setOutputHandler((message) -> {
-                if (message.contains("[ERROR] Failed to execute goal org.codehaus.gmavenplus:gmavenplus-plugin:")) {
-                    groovyGoalFailed.set(true);
-                }
-                if (message.contains("General error during conversion: Unsupported class file major version")) {
-                    unsupportedBytecode.set(true);
-                }
-                LOG.info(plugin.getMarker(), message);
-            });
-            InvocationResult result = invoker.execute(request);
-            if (result.getExitCode() != 0
-                    && goals.length > 0
-                    && goals[0].startsWith("org.openrewrite.maven:rewrite-maven-plugin:")
-                    && goals[0].endsWith(":run")
-                    && groovyGoalFailed.get()
-                    && unsupportedBytecode.get()) {
-                LOG.info("Retrying Rewrite for {} with classes built on JDK 8", plugin);
-                String[] compileArgs = goals.clone();
-                compileArgs[0] = "process-test-classes";
-                invokeGoals(plugin, pomFile, JDK.JAVA_8, compileArgs);
-                if (!plugin.hasErrors()) {
-                    goals[0] += "NoFork";
-                    invokeGoals(plugin, pomFile, goals);
-                }
-            } else {
-                handleInvocationResult(plugin, result);
-            }
+            request.setOutputHandler(message -> LOG.info(plugin.getMarker(), message));
+            handleInvocationResult(plugin, invoker.execute(request));
         } catch (MavenInvocationException | InterruptedException | IOException e) {
             plugin.addError("Maven invocation failed", e);
         }
