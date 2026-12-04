@@ -90,11 +90,9 @@ class PluginServiceTest {
         // language=xml
         String pom = """
                     <project>
-                        <properties>
-                            <scm>
-                               <connection>scm:git:https://github.com/jenkinsci/FOO_Bar-plugin.git</connection>
-                            </scm>
-                        </properties>
+                        <scm>
+                           <connection>scm:git:https://github.com/jenkinsci/FOO_Bar-plugin.git</connection>
+                        </scm>
                     </project>
                     """;
 
