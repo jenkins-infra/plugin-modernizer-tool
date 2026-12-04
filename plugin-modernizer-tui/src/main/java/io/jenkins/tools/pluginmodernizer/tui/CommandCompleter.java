@@ -40,7 +40,7 @@ final class CommandCompleter implements InputCompletion.Source {
             new Command("logs", "l", "go to the logs", false, false),
             new Command("search", "s", "search the logs, without text to clear it", false, false),
             new Command("actions", "a", "go to the actions", false, false),
-            new Command("clear", null, "remove finished tasks", false, false),
+            new Command("clear", null, "remove finished tasks, or 'clear logs' to empty the logs", false, false),
             new Command("quit", "q", "quit", false, false));
 
     private enum Kind {
