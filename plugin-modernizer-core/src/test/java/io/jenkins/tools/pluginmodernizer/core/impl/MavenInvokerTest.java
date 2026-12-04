@@ -106,41 +106,36 @@ public class MavenInvokerTest {
     }
 
     @Test
-    void usesRunForRecipeWithoutSkipVerification() throws MavenInvocationException {
+    void rewriteUsesItsOwnJdkAfterCompilation() throws Exception {
+        Plugin local = Plugin.build("example", sources).withConfig(config).withJDK(JDK.JAVA_8);
         when(config.getRecipe()).thenReturn(recipe("io.jenkins.tools.pluginmodernizer.UpgradeBomVersion", "chore"));
-
-        mavenInvoker.invokeRewrite(plugin);
-
-        assertThat(capturedRewriteGoal()).endsWith(":run");
-    }
-
-    @Test
-    void metadataCollectionKeepsForking() throws MavenInvocationException {
-        mavenInvoker.collectMetadata(plugin);
-
-        assertThat(Settings.FETCH_METADATA_RECIPE.isSkipVerification()).isFalse();
-        assertThat(capturedRewriteGoal()).endsWith(":run");
-        assertThat(capturedRewriteArgs()).contains("-Dmaven.javadoc.skip=true");
-    }
-
-    @Test
-    void precompilesLegacyGroovyBeforeCollectingMetadata() throws Exception {
-        when(plugin.needsLegacyGroovyCompilation()).thenReturn(true);
-        when(plugin.getJDK()).thenReturn(JDK.JAVA_25);
         lenient().when(jdkFetcher.getJdkPath(8)).thenReturn(tempDir.resolve("jdk8"));
         lenient().when(jdkFetcher.getJdkPath(25)).thenReturn(tempDir.resolve("jdk25"));
-        mavenInvoker.collectMetadata(plugin);
+
+        local.compile(mavenInvoker);
+        local.runOpenRewrite(mavenInvoker);
 
         ArgumentCaptor<InvocationRequest> requests = ArgumentCaptor.forClass(InvocationRequest.class);
         verify(invoker, times(2)).execute(requests.capture());
-        assertThat(requests.getAllValues().getFirst().getJavaHome())
+        InvocationRequest compile = requests.getAllValues().getFirst();
+        assertThat(compile.getJavaHome())
                 .isEqualTo(JDK.JAVA_8.getHome(jdkFetcher).toFile());
-        assertThat(requests.getAllValues().getLast().getJavaHome())
+        assertThat(compile.getArgs()).contains("process-test-classes");
+        InvocationRequest rewrite = requests.getAllValues().getLast();
+        assertThat(rewrite.getJavaHome())
                 .isEqualTo(JDK.JAVA_25.getHome(jdkFetcher).toFile());
-        assertThat(requests.getAllValues().getFirst().getArgs()).contains("process-test-classes");
-        assertThat(requests.getAllValues().getLast().getArgs())
+        assertThat(rewrite.getArgs())
                 .contains("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION
                         + ":runNoFork");
+    }
+
+    @Test
+    void metadataCollectionDoesNotCompileBeforeJdkDetection() throws MavenInvocationException {
+        mavenInvoker.collectMetadata(plugin);
+
+        assertThat(Settings.FETCH_METADATA_RECIPE.isSkipVerification()).isFalse();
+        assertThat(capturedRewriteGoal()).endsWith(":runNoFork");
+        assertThat(capturedRewriteArgs()).contains("-Dmaven.javadoc.skip=true");
     }
 
     @Test

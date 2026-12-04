@@ -1,7 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.utils;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import io.jenkins.tools.pluginmodernizer.core.model.JDK;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import java.io.File;
 import java.nio.file.Files;
@@ -52,22 +51,6 @@ public class StaticPomParser {
             document.getDocumentElement().normalize();
         } catch (Exception e) {
             throw new ModernizerException("Error parsing POM file: " + e.getMessage(), e);
-        }
-    }
-
-    public boolean needsLegacyGroovyCompilation() {
-        String version = getJenkinsVersion();
-        if (version == null || !version.matches("[0-9]+(?:\\.[0-9]+)+") || !JDK.JAVA_8.supported(version)) {
-            return false;
-        }
-        String condition = "/project/build/plugins/plugin[groupId='org.codehaus.gmavenplus' and "
-                + "artifactId='gmavenplus-plugin']/executions/execution/goals/goal[.='compileTests' or .='generateTestStubs']"
-                + " and /project/dependencies/dependency[groupId='org.codehaus.groovy' and "
-                + "(artifactId='groovy' or artifactId='groovy-all') and starts-with(version,'2.5.')]";
-        try {
-            return XPathFactory.newInstance().newXPath().evaluateExpression(condition, document, Boolean.class);
-        } catch (javax.xml.xpath.XPathExpressionException e) {
-            throw new ModernizerException("Error checking Groovy compilation in POM", e);
         }
     }
 

@@ -197,6 +197,13 @@ public class PluginMetadata extends CacheEntry<PluginMetadata> {
         this.commonFiles = commonFiles;
     }
 
+    public boolean needsJdkFallback() {
+        return platforms == null
+                || platforms.stream()
+                        .noneMatch(platform -> platform.jdk() != null
+                                && (!platform.implicit() || platform.jdk() != JDK.getImplicit()));
+    }
+
     public Set<JDK> getJdks() {
         if (platforms == null) {
             platforms = new LinkedList<>();

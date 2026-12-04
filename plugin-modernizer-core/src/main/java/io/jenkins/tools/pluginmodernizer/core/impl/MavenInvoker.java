@@ -104,7 +104,7 @@ public class MavenInvoker {
      */
     public void collectMetadata(Plugin plugin) {
         LOG.info("Collecting metadata for plugin {}... Please be patient", plugin);
-        runRecipe(plugin, getMavenPomFile(plugin), Settings.FETCH_METADATA_RECIPE, false);
+        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false));
         LOG.info("Done");
     }
 
@@ -122,7 +122,10 @@ public class MavenInvoker {
         Set<Path> previousDatatables = findDatatableDirectories(plugin);
         boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(config.getRecipe().getName());
         try {
-            runRecipe(plugin, getRewritePomFile(plugin, config.getRecipe()), config.getRecipe(), true);
+            invokeGoals(
+                    plugin,
+                    getRewritePomFile(plugin, config.getRecipe()),
+                    getSingleRecipeArgs(plugin, config.getRecipe(), true));
         } finally {
             if (addCodeOwner) {
                 removeAddCodeOwnerRewriteConfig(plugin);
@@ -132,19 +135,6 @@ public class MavenInvoker {
             collectAppliedRecipes(plugin, previousDatatables);
         }
         LOG.info("Done");
-    }
-
-    private void runRecipe(Plugin plugin, File pom, Recipe recipe, boolean exportDatatables) {
-        String[] args = getSingleRecipeArgs(plugin, recipe, exportDatatables);
-        if (plugin.needsLegacyGroovyCompilation() && !recipe.isSkipVerification()) {
-            String[] compileArgs = args.clone();
-            compileArgs[0] = "process-test-classes";
-            invokeGoals(plugin, pom, JDK.JAVA_8, compileArgs);
-            if (plugin.hasErrors()) {
-                return;
-            }
-        }
-        invokeGoals(plugin, pom, args);
     }
 
     private static final String ADD_CODE_OWNER_RECIPE = "io.jenkins.tools.pluginmodernizer.AddCodeOwner";
@@ -160,8 +150,7 @@ public class MavenInvoker {
      */
     private String[] getSingleRecipeArgs(Plugin plugin, Recipe recipe, boolean exportDatatables) {
         List<String> goals = new ArrayList<>();
-        String goal = (recipe.isSkipVerification() || plugin.needsLegacyGroovyCompilation()) ? "runNoFork" : "run";
-        goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":" + goal);
+        goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":runNoFork");
         goals.add("-Denforcer.skip=true");
         goals.add("-Dhpi.validate.skip=true");
         goals.add("-Dmaven.antrun.skip=true");
@@ -256,10 +245,6 @@ public class MavenInvoker {
     }
 
     private void invokeGoals(Plugin plugin, File pomFile, String... goals) {
-        invokeGoals(plugin, pomFile, plugin.getJDK(), goals);
-    }
-
-    private void invokeGoals(Plugin plugin, File pomFile, JDK jdk, String... goals) {
         validatePom(plugin, pomFile);
         try {
             InvocationRequest request = createInvocationRequest(pomFile, goals);
@@ -269,6 +254,7 @@ public class MavenInvoker {
                 LOG.debug("Forcing java.level=8 for plugin {} using a plugin parent below 3.x", plugin);
                 request.addArg("-Djava.level=8");
             }
+            JDK jdk = plugin.getJDK();
             if (jdk != null) {
                 Path jdkPath = jdk.getHome(jdkFetcher);
                 request.setJavaHome(jdkPath.toFile());
@@ -286,8 +272,11 @@ public class MavenInvoker {
             request.setErrorHandler((message) -> {
                 LOG.error(plugin.getMarker(), String.format("Something went wrong when running maven: %s", message));
             });
-            request.setOutputHandler(message -> LOG.info(plugin.getMarker(), message));
-            handleInvocationResult(plugin, invoker.execute(request));
+            request.setOutputHandler((message) -> {
+                LOG.info(plugin.getMarker(), message);
+            });
+            InvocationResult result = invoker.execute(request);
+            handleInvocationResult(plugin, result);
         } catch (MavenInvocationException | InterruptedException | IOException e) {
             plugin.addError("Maven invocation failed", e);
         }

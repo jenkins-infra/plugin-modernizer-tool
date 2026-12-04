@@ -112,7 +112,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                 for (PlatformConfig pc : platforms) {
                     if (!pc.name().equals(Platform.UNKNOWN)) {
                         if (platforms.stream().allMatch(p -> p.jdk() == null)) {
-                            newPlatforms.add(new PlatformConfig(pc.name(), JDK.getImplicit(), null, false));
+                            newPlatforms.add(new PlatformConfig(pc.name(), JDK.getImplicit(), null, true));
                             continue;
                         }
                         for (PlatformConfig pc2 : platforms) {
