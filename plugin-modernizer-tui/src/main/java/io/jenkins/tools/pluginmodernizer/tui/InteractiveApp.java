@@ -38,9 +38,12 @@ import io.jenkins.tools.pluginmodernizer.tui.task.Task;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskQueue;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskStatus;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -64,6 +67,7 @@ public class InteractiveApp extends ToolkitApp {
     private static final String TASKS = "tasks";
     private static final String LOGS = "logs";
     private static final String COPY_LOGS = "copy-logs";
+    private static final String CLEAR_LOGS = "clear-logs";
     private static final String PROMPT = "prompt";
     private static final String APPLY_PLUGINS = "apply-plugins";
     private static final String APPLY_DRY_RUN = "apply-dry-run";
@@ -78,6 +82,10 @@ public class InteractiveApp extends ToolkitApp {
     private static final Color JENKINS_RED = Color.rgb(210, 73, 57);
     private static final Color ACCENT = SKY;
     /** Background of the key chips, darker than the selection so white text stands out */
+    private static final Style LINK_STYLE = Style.EMPTY.fg(LIGHT_BLUE).underlined();
+
+    private static final Style MATCH_STYLE =
+            Style.EMPTY.fg(Color.BLACK).bg(ORANGE).bold();
     private static final Color KEY_BLUE = Color.rgb(45, 105, 160);
 
     private static final Duration FLASH_DURATION = Duration.ofSeconds(6);
@@ -114,9 +122,14 @@ public class InteractiveApp extends ToolkitApp {
     private final TableView tasksTable = new TableView(TASKS, this::onTasksKey);
     private final TableView doctorTable = new TableView(DOCTOR, this::onDoctorKey);
     private final ListElement<?> logsList;
+    /** Logs pane while searching: it scrolls to its selected line, the current match, instead of the end */
+    private final ListElement<?> searchList;
+
     private final Map<Task, TaskStatus> lastStatus = new HashMap<>();
     /** Recipe, plugin and batch of the tasks that apply a recipe */
     private final Map<Task, RecipeRun> recipeRuns = new HashMap<>();
+    /** Plugin name or local path of the tasks that process a plugin */
+    private final Map<Task, String> taskPlugins = new HashMap<>();
 
     private int batches;
     private final List<Map.Entry<String, StyledElement<?>>> clickTargets = new ArrayList<>();
@@ -147,6 +160,12 @@ public class InteractiveApp extends ToolkitApp {
     private boolean confirmQuit;
     /** Task shown in the details dialog, null when it is closed */
     private Task detailsTask;
+    /** Text searched in the logs, empty without search */
+    private String logSearch = "";
+    /** Task whose logs the cursor is on, to go back to the first match when another task is selected */
+    private Task searchTask;
+    /** Move the cursor to the first match on the next frame */
+    private boolean searchJump;
 
     private String focusBeforeQuit;
     private String focusBeforeDetails;
@@ -158,6 +177,13 @@ public class InteractiveApp extends ToolkitApp {
                 .focusable()
                 .highlightSymbol("")
                 .stickyScroll()
+                .scrollbar()
+                .scrollbarThumbColor(ACCENT);
+        this.searchList = list().id(LOGS)
+                .focusable()
+                .highlightSymbol("")
+                .highlightStyle(Style.EMPTY.bg(NAVY))
+                .autoScroll()
                 .scrollbar()
                 .scrollbarThumbColor(ACCENT);
     }
@@ -304,6 +330,9 @@ public class InteractiveApp extends ToolkitApp {
                 if (succeededDryRun(selectedTask()) != null) {
                     hints.add(new String[] {"r", "run for real"});
                 }
+                if (selectedTask() != null && selectedTask().status().isDone()) {
+                    hints.add(new String[] {"R", "restart"});
+                }
                 addOpenLinkHint(hints);
                 hints.add(new String[] {"s", "skip/stop"});
                 hints.add(new String[] {"d", "delete"});
@@ -312,8 +341,14 @@ public class InteractiveApp extends ToolkitApp {
             }
             case LOGS -> {
                 addOpenLinkHint(hints);
-                hints.add(new String[] {"↑↓", "scroll"});
-                hints.add(new String[] {"end", "follow"});
+                if (logSearch.isEmpty()) {
+                    hints.add(new String[] {"↑↓", "scroll"});
+                    hints.add(new String[] {"end", "follow"});
+                } else {
+                    hints.add(new String[] {"n/N", "next/previous match"});
+                    hints.add(new String[] {"↑↓", "move"});
+                    hints.add(new String[] {"esc", "clear search"});
+                }
             }
             case PROMPT -> {
                 if (prompt == Prompt.COMMAND && promptCompletion.active()) {
@@ -331,9 +366,12 @@ public class InteractiveApp extends ToolkitApp {
         boolean typing = PLUGIN.equals(focused) || PROMPT.equals(focused) || applyRecipe != null;
         if (!typing) {
             global.add(new String[] {":", "command"});
-            if (!RECIPES.equals(focused)) {
+            if (LOGS.equals(focused)) {
+                global.add(new String[] {"/", "search logs"});
+            } else if (!RECIPES.equals(focused)) {
                 global.add(new String[] {"/", "filter recipes"});
             }
+            global.add(new String[] {"x", "clear logs"});
             global.add(new String[] {"y", "copy logs"});
             global.add(new String[] {"v", selectingText ? "end selection" : "select text"});
         }
@@ -373,7 +411,7 @@ public class InteractiveApp extends ToolkitApp {
         String placeholder =
                 switch (prompt) {
                     case COMMAND ->
-                        "fetch-metadata <plugins> | dry-run|run <recipe> [plugins] | recipes [filter] | doctor | tasks | logs | quit";
+                        "fetch-metadata <plugins> | dry-run|run <recipe> [plugins] | recipes [filter] | search [text] | doctor | quit";
                     default -> "name or description";
                 };
         Color color = ORANGE;
@@ -469,8 +507,14 @@ public class InteractiveApp extends ToolkitApp {
         if (succeededDryRun(detailsTask) != null) {
             hints.add(new String[] {"r", "run for real"});
         }
+        if (detailsTask.status().isDone()) {
+            hints.add(new String[] {"R", "restart"});
+        }
         if (Links.last(detailsTask.logs().snapshot()) != null) {
             hints.add(new String[] {"o", "open last link"});
+        }
+        if (taskPlugins.containsKey(detailsTask)) {
+            hints.add(new String[] {"p", "copy path"});
         }
         hints.add(new String[] {"y", "copy logs"});
         hints.add(new String[] {"esc", "close"});
@@ -497,10 +541,16 @@ public class InteractiveApp extends ToolkitApp {
         if (run == null) {
             parts.add(detailField("Name", task.name(), Color.WHITE));
             height++;
+            if (taskPlugins.containsKey(task)) {
+                parts.add(sourcesField(task, textWidth));
+                height++;
+            }
         } else {
             parts.add(detailField(
                     "Mode", run.dryRun() ? "dry-run, nothing is pushed" : "run", run.dryRun() ? SKY : ORANGE));
             parts.add(detailField("Plugin", run.plugin(), Color.WHITE));
+            parts.add(sourcesField(task, textWidth));
+            height++;
             parts.add(spacer(1));
             parts.add(text("Recipe").fg(Color.GRAY).length(1));
             int nameLines = wrappedLines(run.recipe(), textWidth);
@@ -521,9 +571,20 @@ public class InteractiveApp extends ToolkitApp {
             }
         }
         parts.add(spacer(1));
+        // Wrap the key hints so none is cut when they all apply
         List<Element> keys = new ArrayList<>();
+        int used = 0;
         for (String[] hint : detailsHints()) {
+            int hintWidth = hint[0].length() + hint[1].length() + 5;
+            if (used > 0 && used + hintWidth > textWidth) {
+                keys.add(spacer());
+                parts.add(row(keys.toArray(Element[]::new)).length(1));
+                height++;
+                keys = new ArrayList<>();
+                used = 0;
+            }
             keys.add(keyHint(hint[0], hint[1]));
+            used += hintWidth;
         }
         keys.add(spacer());
         parts.add(row(keys.toArray(Element[]::new)).length(1));
@@ -532,6 +593,43 @@ public class InteractiveApp extends ToolkitApp {
                 .borderColor(color)
                 .width(DETAILS_WIDTH)
                 .length(height + 4);
+    }
+
+    /**
+     * Where the sources of the task plugin are, shortened from the left so the end of the path stays visible
+     */
+    private RichTextElement sourcesField(Task task, int width) {
+        Path sources = backend.sources(taskPlugins.get(task));
+        boolean cloned = Files.isDirectory(sources);
+        String suffix = cloned ? "" : " (not cloned yet)";
+        String path = shortenLeft(sources.toString(), width - 8 - suffix.length());
+        return richText(Text.from(Line.from(
+                        Span.styled("%-8s".formatted("Sources"), Style.EMPTY.fg(Color.GRAY)),
+                        Span.styled(path, Style.EMPTY.fg(cloned ? LIGHT_BLUE : Color.GRAY)),
+                        Span.styled(suffix, Style.EMPTY.fg(Color.DARK_GRAY)))))
+                .length(1);
+    }
+
+    static String shortenLeft(String value, int width) {
+        if (value.length() <= width) {
+            return value;
+        }
+        return "…" + value.substring(value.length() - Math.max(width - 1, 0));
+    }
+
+    private void copySourcesPath(Task task) {
+        String plugin = taskPlugins.get(task);
+        if (plugin == null) {
+            notify("This task has no plugin sources", Color.GRAY);
+            return;
+        }
+        String path = backend.sources(plugin).toString();
+        try {
+            String via = clipboard.copy(path);
+            notify("Copied %s to the clipboard (%s)".formatted(path, via), Color.GREEN);
+        } catch (IOException e) {
+            notify("Cannot copy the path: " + e.getMessage(), Color.RED);
+        }
     }
 
     private static RichTextElement detailField(String label, String value, Color color) {
@@ -592,10 +690,18 @@ public class InteractiveApp extends ToolkitApp {
             Task task = detailsTask;
             closeDetails();
             runForReal(task);
+        } else if (event.isChar('R')) {
+            if (detailsTask.status().isDone()) {
+                Task task = detailsTask;
+                closeDetails();
+                restart(task);
+            }
         } else if (event.isChar('o')) {
             openLastLink();
         } else if (event.isChar('y')) {
             copyLogs();
+        } else if (event.isChar('p')) {
+            copySourcesPath(detailsTask);
         }
         return EventResult.HANDLED;
     }
@@ -823,32 +929,121 @@ public class InteractiveApp extends ToolkitApp {
     private Element logsPane() {
         Task task = selectedTask();
         List<String> lines = shownLogs();
+        String query = activeSearch();
+        ListElement<?> list = query.isEmpty() ? logsList : searchList;
         if (task != null && !task.hasStarted() && lines.isEmpty()) {
             String waiting = queue.running()
                     .map(running -> "Queued, starts after #%d %s".formatted(running.id(), running.name()))
                     .orElse("Queued");
-            logsList.elements(text(waiting).fg(Color.GRAY));
+            list.elements(text(waiting).fg(Color.GRAY));
         } else {
             logLines.clear();
             for (String line : lines) {
-                logLines.add(Map.entry(line, logLine(line)));
+                logLines.add(Map.entry(line, logLine(line, query)));
             }
-            logsList.elements(logLines.stream().map(Map.Entry::getValue).toArray(StyledElement[]::new));
+            list.elements(logLines.stream().map(Map.Entry::getValue).toArray(StyledElement[]::new));
         }
         String title = task == null ? " Logs " : " Logs · #%d %s ".formatted(task.id(), task.name());
-        String button = " ⧉ copy logs (y) ";
+        if (!query.isEmpty()) {
+            title += "· search \"%s\" %s ".formatted(query, searchPosition(task, lines, query));
+        }
+        String clearButton = " ✕ clear logs (x) ";
+        String copyButton = " ⧉ copy logs (y) ";
         Element toolbar = row(
                         spacer(),
                         clickTarget(
+                                CLEAR_LOGS,
+                                text(clearButton)
+                                        .fg(Color.WHITE)
+                                        .bg(KEY_BLUE)
+                                        .bold()
+                                        .length(clearButton.length())),
+                        text(" ").length(1),
+                        clickTarget(
                                 COPY_LOGS,
-                                text(button).fg(Color.WHITE).bg(KEY_BLUE).bold().length(button.length())))
+                                text(copyButton)
+                                        .fg(Color.WHITE)
+                                        .bg(KEY_BLUE)
+                                        .bold()
+                                        .length(copyButton.length())))
                 .length(1);
         return clickTarget(
                 LOGS,
-                panel(title, toolbar, logsList.fill())
+                panel(title, toolbar, list.fill())
                         .rounded()
                         .borderColor(borderColor(LOGS))
                         .fill());
+    }
+
+    /**
+     * The text searched in the logs, or the one being typed in a {@code :search} command
+     */
+    private String activeSearch() {
+        if (prompt == Prompt.COMMAND) {
+            String[] parts = promptInput.text().stripLeading().split("\\s+", 2);
+            if (parts.length == 2 && !parts[1].isBlank() && isSearchCommand(parts[0])) {
+                return parts[1];
+            }
+        }
+        return logSearch;
+    }
+
+    private static boolean isSearchCommand(String word) {
+        return CommandCompleter.find(word)
+                .filter(command -> command.name().equals("search"))
+                .isPresent();
+    }
+
+    /**
+     * Search a text in the logs and put the cursor on the first match, or clear the search without text
+     */
+    private void searchLogs(String text) {
+        logSearch = text.isBlank() ? "" : text;
+        searchJump = true;
+        focus(LOGS);
+        if (!logSearch.isEmpty()
+                && LogSearch.matchingLines(shownLogs(), logSearch).isEmpty()) {
+            notify("No match for " + logSearch, Color.GRAY);
+        }
+    }
+
+    /**
+     * Put the cursor on the first match when the search or the task changes
+     * @return where the cursor is among the matches
+     */
+    private String searchPosition(Task task, List<String> lines, String query) {
+        List<Integer> matches = LogSearch.matchingLines(lines, query);
+        if (task != searchTask) {
+            searchTask = task;
+            searchJump = true;
+        }
+        boolean typing = prompt == Prompt.COMMAND && !query.equals(logSearch);
+        if ((searchJump || typing) && !matches.isEmpty()) {
+            searchList.selected(matches.getFirst());
+            searchJump = false;
+        }
+        if (matches.isEmpty()) {
+            return "no match";
+        }
+        int index = matches.indexOf(searchList.selected());
+        return index < 0 ? "%d matches".formatted(matches.size()) : "%d/%d".formatted(index + 1, matches.size());
+    }
+
+    /**
+     * Move the cursor to the next or previous line matching the search, wrapping at the end of the logs
+     */
+    private void jumpToMatch(boolean forward) {
+        List<Integer> matches = LogSearch.matchingLines(shownLogs(), logSearch);
+        int current = searchList.selected();
+        int line = forward ? LogSearch.next(matches, current) : LogSearch.previous(matches, current);
+        if (line < 0) {
+            notify("No match for " + logSearch, Color.GRAY);
+            return;
+        }
+        if (forward ? line <= current : line >= current) {
+            notify(forward ? "Search wrapped to the top" : "Search wrapped to the bottom", Color.GRAY);
+        }
+        searchList.selected(line);
     }
 
     /**
@@ -871,6 +1066,20 @@ public class InteractiveApp extends ToolkitApp {
         } catch (IOException e) {
             notify("Cannot copy the logs: " + e.getMessage(), Color.RED);
         }
+    }
+
+    /**
+     * Empty the logs shown: the selected task, or the global logs. New lines are shown as they come.
+     */
+    private void clearLogs() {
+        List<String> lines = shownLogs();
+        if (lines.isEmpty()) {
+            notify("No logs to clear", Color.GRAY);
+            return;
+        }
+        Task task = selectedTask();
+        (task == null ? queue.globalLogs() : task.logs()).clear();
+        notify("Cleared %d log lines".formatted(lines.size()), Color.GREEN);
     }
 
     private Element statusLine(Action action) {
@@ -965,9 +1174,9 @@ public class InteractiveApp extends ToolkitApp {
     }
 
     /**
-     * A log line colored by level, with its links underlined
+     * A log line colored by level, with its links underlined and the matches of the search highlighted
      */
-    private static StyledElement<?> logLine(String line) {
+    private static StyledElement<?> logLine(String line, String query) {
         Style base = Style.EMPTY;
         if (line.startsWith("ERROR") || line.startsWith("SEVERE") || line.startsWith("[ERROR]")) {
             base = base.fg(Color.RED);
@@ -975,17 +1184,26 @@ public class InteractiveApp extends ToolkitApp {
             base = base.fg(Color.YELLOW);
         }
         List<Links.Link> links = Links.find(line);
-        if (links.isEmpty()) {
+        List<LogSearch.Range> matches = LogSearch.find(line, query);
+        if (links.isEmpty() && matches.isEmpty()) {
             return text(line).style(base);
         }
-        List<Span> spans = new ArrayList<>();
-        int position = 0;
+        Style[] styles = new Style[line.length()];
+        Arrays.fill(styles, base);
         for (Links.Link link : links) {
-            spans.add(Span.styled(line.substring(position, link.start()), base));
-            spans.add(Span.styled(link.url(), Style.EMPTY.fg(LIGHT_BLUE).underlined()));
-            position = link.end();
+            Arrays.fill(styles, link.start(), link.end(), LINK_STYLE);
         }
-        spans.add(Span.styled(line.substring(position), base));
+        for (LogSearch.Range match : matches) {
+            Arrays.fill(styles, match.start(), match.end(), MATCH_STYLE);
+        }
+        List<Span> spans = new ArrayList<>();
+        int start = 0;
+        for (int i = 1; i <= line.length(); i++) {
+            if (i == line.length() || !styles[i].equals(styles[start])) {
+                spans.add(Span.styled(line.substring(start, i), styles[start]));
+                start = i;
+            }
+        }
         return richText(Text.from(Line.from(spans)));
     }
 
@@ -1062,6 +1280,8 @@ public class InteractiveApp extends ToolkitApp {
                 closePrompt();
             } else if (RECIPES.equals(focusedId()) && !filter.isEmpty()) {
                 filter = "";
+            } else if (LOGS.equals(focusedId()) && !logSearch.isEmpty()) {
+                logSearch = "";
             } else {
                 focus(ACTIONS);
             }
@@ -1075,12 +1295,25 @@ public class InteractiveApp extends ToolkitApp {
             copyLogs();
             return EventResult.HANDLED;
         }
+        if (key.isChar('x')) {
+            clearLogs();
+            return EventResult.HANDLED;
+        }
         if (key.isChar('o') && (LOGS.equals(focusedId()) || TASKS.equals(focusedId()))) {
             openLastLink();
             return EventResult.HANDLED;
         }
         if (key.isChar(':')) {
             openPrompt(Prompt.COMMAND, "");
+            return EventResult.HANDLED;
+        }
+        if (LOGS.equals(focusedId()) && !logSearch.isEmpty() && (key.isChar('n') || key.isChar('N'))) {
+            jumpToMatch(key.isChar('n'));
+            return EventResult.HANDLED;
+        }
+        if (key.isChar('/') && LOGS.equals(focusedId())) {
+            // Same as typing :search, the logs are searched while typing
+            openPrompt(Prompt.COMMAND, "search " + logSearch);
             return EventResult.HANDLED;
         }
         if (key.isChar('/')) {
@@ -1225,6 +1458,10 @@ public class InteractiveApp extends ToolkitApp {
             runForReal(task);
             return EventResult.HANDLED;
         }
+        if (event.isChar('R')) {
+            restart(task);
+            return EventResult.HANDLED;
+        }
         if (event.isChar('s')) {
             if (queue.cancel(task)) {
                 notify(
@@ -1360,6 +1597,31 @@ public class InteractiveApp extends ToolkitApp {
         openApply(recipe, plugins, false);
     }
 
+    /**
+     * Queue a finished task again with the same settings. A recipe run keeps its batch, so a dry-run that passes on
+     * restart joins the plugins of its batch when run for real.
+     */
+    private void restart(Task task) {
+        queue.restart(task)
+                .ifPresentOrElse(
+                        again -> {
+                            RecipeRun run = recipeRuns.get(task);
+                            if (run != null) {
+                                recipeRuns.put(again, run);
+                            }
+                            String plugin = taskPlugins.get(task);
+                            if (plugin != null) {
+                                taskPlugins.put(again, plugin);
+                            }
+                            selectBatch(again);
+                            focus(TASKS);
+                            notify("Queued #%d %s".formatted(again.id(), again.name()), SKY);
+                        },
+                        () -> notify(
+                                "#%d is not finished, only finished tasks can be restarted".formatted(task.id()),
+                                Color.GRAY));
+    }
+
     private void openPrompt(Prompt kind, String text) {
         if (prompt == Prompt.NONE && focusBeforePrompt == null) {
             focusBeforePrompt = focusedId();
@@ -1405,8 +1667,15 @@ public class InteractiveApp extends ToolkitApp {
             case "q", "quit", "exit" -> requestQuit();
             case "t", "tasks" -> focus(TASKS);
             case "l", "logs" -> focus(LOGS);
+            case "s", "search" -> searchLogs(argument);
             case "a", "actions" -> focus(ACTIONS);
-            case "clear" -> notify("Cleared %d finished tasks".formatted(queue.clearFinished()), Color.GREEN);
+            case "clear" -> {
+                if (argument.equals("logs")) {
+                    clearLogs();
+                } else {
+                    notify("Cleared %d finished tasks".formatted(queue.clearFinished()), Color.GREEN);
+                }
+            }
             case "dry-run", "dr", "run" -> {
                 if (!openRecipeCommand(argument, !command.equals("run"))) {
                     String recipe = argument.split("\\s+", 2)[0];
@@ -1472,6 +1741,7 @@ public class InteractiveApp extends ToolkitApp {
         for (String plugin : plugins) {
             last = queue.submit(
                     Action.FETCH_METADATA.label() + " " + displayName(plugin), () -> backend.fetchMetadata(plugin));
+            taskPlugins.put(last, plugin);
             first = first == null ? last : first;
         }
         selectBatch(first);
@@ -1515,6 +1785,7 @@ public class InteractiveApp extends ToolkitApp {
                     "%s %s %s".formatted(mode, recipe, displayName(plugin)),
                     () -> backend.applyRecipe(recipe, plugin, dryRun));
             recipeRuns.put(task, new RecipeRun(recipe, plugin, dryRun, batch));
+            taskPlugins.put(task, plugin);
             first = first == null ? task : first;
         }
         selectBatch(first);
@@ -1580,6 +1851,10 @@ public class InteractiveApp extends ToolkitApp {
             if (area != null && area.contains(event.x(), event.y())) {
                 if (target.getKey().equals(COPY_LOGS)) {
                     copyLogs();
+                    break;
+                }
+                if (target.getKey().equals(CLEAR_LOGS)) {
+                    clearLogs();
                     break;
                 }
                 focus(target.getKey());

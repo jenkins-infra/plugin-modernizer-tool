@@ -294,6 +294,8 @@ public class PluginModernizer {
 
             // Set the metadata from cache if available
             plugin.loadMetadata(cacheManager);
+            discardPreconditionOnlyMetadata(plugin);
+
             plugin.checkoutBranch(ghService);
 
             // Checkout of an existing branch hard resets the pom remediations
@@ -605,6 +607,22 @@ public class PluginModernizer {
             LOG.info("Plugin {} modernization metadata is valid.", plugin.getName());
         } else {
             throw new ModernizerException("Plugin " + plugin.getName() + " has invalid modernization metadata.");
+        }
+    }
+
+    /**
+     * Metadata cached with precondition errors was saved before running Maven, so it only lists the errors
+     * found on that tree and holds no plugin data. Reusing it would remediate only those errors and skip the
+     * other ones of the fresh checkout, so it is discarded to collect the metadata again.
+     * @param plugin The plugin
+     */
+    private void discardPreconditionOnlyMetadata(Plugin plugin) {
+        if (plugin.hasPreconditionErrors()) {
+            LOG.debug(
+                    "Discarding cached metadata of plugin {} with precondition errors {}",
+                    plugin.getName(),
+                    plugin.getPreconditionErrors());
+            plugin.setMetadata(null);
         }
     }
 

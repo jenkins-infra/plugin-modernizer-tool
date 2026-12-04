@@ -441,7 +441,7 @@ public class MavenInvoker {
 
         Path detected = detectMavenHome();
         if (detected != null && isValidMavenHome(detected)) {
-            LOG.info("Detected Maven home from PATH: " + sanitize(detected.toString()));
+            LOG.debug("Detected Maven home from PATH: " + sanitize(detected.toString()));
             config.setMavenHome(detected);
             return detected;
         }

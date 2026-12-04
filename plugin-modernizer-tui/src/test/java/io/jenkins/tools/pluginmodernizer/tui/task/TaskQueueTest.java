@@ -52,6 +52,30 @@ class TaskQueueTest {
     }
 
     @Test
+    void restartsFinishedTaskOnly() throws Exception {
+        try (TaskQueue queue = new TaskQueue()) {
+            CountDownLatch release = new CountDownLatch(1);
+            List<String> runs = new CopyOnWriteArrayList<>();
+            Task task = queue.submit("task", () -> runs.add("run"));
+            awaitDone(task);
+            Task blocker = awaitRunning(queue.submit("blocker", () -> release.await(5, TimeUnit.SECONDS)));
+            Task queued = queue.submit("queued", () -> true);
+
+            assertTrue(queue.restart(blocker).isEmpty());
+            assertTrue(queue.restart(queued).isEmpty());
+            Task again = queue.restart(task).orElseThrow();
+            release.countDown();
+            awaitDone(again);
+
+            assertEquals("task", again.name());
+            assertTrue(again.id() > task.id());
+            assertEquals(TaskStatus.SUCCEEDED, again.status());
+            assertEquals(List.of("run", "run"), runs);
+            assertEquals(List.of(task, blocker, queued, again), queue.tasks());
+        }
+    }
+
+    @Test
     void skipsRemovesAndReordersQueuedTasks() throws Exception {
         try (TaskQueue queue = new TaskQueue()) {
             CountDownLatch release = new CountDownLatch(1);

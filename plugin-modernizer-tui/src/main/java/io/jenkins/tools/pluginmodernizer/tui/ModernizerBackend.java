@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.tui;
 
+import java.nio.file.Path;
 import java.util.List;
 
 /**
@@ -43,6 +44,14 @@ public interface ModernizerBackend {
      * @throws Exception if the plugin cannot be processed
      */
     boolean applyRecipe(String recipe, String plugin, boolean dryRun) throws Exception;
+
+    /**
+     * Directory holding the sources of a plugin: the directory itself for a local plugin, its clone in the cache
+     * otherwise. A remote plugin is only cloned once a task processes it.
+     * @param plugin plugin name or local plugin path
+     * @return the absolute path of the sources, which may not exist yet
+     */
+    Path sources(String plugin);
 
     /**
      * Validate the configuration and describe the environment: Java, Maven, GitHub, cache and installed JDKs.

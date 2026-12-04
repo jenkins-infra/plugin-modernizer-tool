@@ -1,6 +1,8 @@
 package io.jenkins.tools.pluginmodernizer.core.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -15,6 +17,7 @@ import io.jenkins.tools.pluginmodernizer.core.github.GHService;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
+import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import java.net.URL;
@@ -261,6 +264,29 @@ class PluginModernizerTest {
         order.verify(config).reconfigure(recipe, false);
         order.verify(ghService).validate();
         order.verify(cacheManager).init();
+    }
+
+    @Test
+    void testDiscardPreconditionOnlyMetadata() throws Exception {
+        java.lang.reflect.Method discard =
+                PluginModernizer.class.getDeclaredMethod("discardPreconditionOnlyMetadata", Plugin.class);
+        discard.setAccessible(true);
+
+        // Saved before running Maven: only lists the precondition errors of that tree
+        Plugin stubPlugin = Plugin.build("stub-plugin");
+        PluginMetadata stub = new PluginMetadata();
+        stub.setErrors(Set.of(PreconditionError.MISSING_MAVEN_CONFIG));
+        stubPlugin.setMetadata(stub);
+        discard.invoke(pluginModernizer, stubPlugin);
+        assertNull(stubPlugin.getMetadata());
+
+        // Collected by Maven: kept
+        Plugin collectedPlugin = Plugin.build("collected-plugin");
+        PluginMetadata collected = new PluginMetadata();
+        collected.setErrors(Set.of());
+        collectedPlugin.setMetadata(collected);
+        discard.invoke(pluginModernizer, collectedPlugin);
+        assertSame(collected, collectedPlugin.getMetadata());
     }
 
     @Test

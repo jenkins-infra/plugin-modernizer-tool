@@ -77,6 +77,11 @@ public class PluginService {
             return null;
         }
         String scmUrl = updateCenterPlugin.scm();
+        if (scmUrl == null || scmUrl.isBlank()) {
+            plugin.addError("Plugin has no SCM URL in the update center");
+            plugin.raiseLastError();
+            return null;
+        }
         int lastSlashIndex = scmUrl.lastIndexOf('/');
         if (lastSlashIndex != -1 && lastSlashIndex < scmUrl.length() - 1) {
             return scmUrl.substring(lastSlashIndex + 1).replaceAll(".git$", "");

@@ -90,11 +90,9 @@ class PluginServiceTest {
         // language=xml
         String pom = """
                     <project>
-                        <properties>
-                            <scm>
-                               <connection>scm:git:https://github.com/jenkinsci/FOO_Bar-plugin.git</connection>
-                            </scm>
-                        </properties>
+                        <scm>
+                           <connection>scm:git:https://github.com/jenkinsci/FOO_Bar-plugin.git</connection>
+                        </scm>
                     </project>
                     """;
 
@@ -219,6 +217,24 @@ class PluginServiceTest {
     }
 
     @Test
+    public void shouldFailIfSCMIsMissing() throws Exception {
+
+        CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Path cacheRoot = Mockito.mock(Path.class);
+        Config config = Mockito.mock(Config.class);
+        UpdateCenterData updateCenterData =
+                setup(config, cacheManager, cacheRoot).getLeft();
+
+        setupUpdateCenterMocks(updateCenterData, cacheManager, cacheRoot);
+
+        PluginService service = getService(config, cacheManager);
+        Exception exception = assertThrows(ModernizerException.class, () -> {
+            service.extractRepoName(Plugin.build("no-scm-plugin").withConfig(config));
+        });
+        assertEquals("Plugin has no SCM URL in the update center", exception.getMessage());
+    }
+
+    @Test
     public void shouldDownloadPluginVersionDataPluginHealthScore() throws Exception {
 
         WireMockServer server = new WireMockServer();
@@ -331,6 +347,9 @@ class PluginServiceTest {
         updateCenterPlugins.put(
                 "invalid-plugin-2",
                 new UpdateCenterData.UpdateCenterPlugin("invalid-plugin-2", "1.0", "/", "main", "gav", null));
+        updateCenterPlugins.put(
+                "no-scm-plugin",
+                new UpdateCenterData.UpdateCenterPlugin("no-scm-plugin", "1.0", null, "main", "gav", null));
 
         // Add health plugin
         Map<String, HealthScoreData.HealthScorePlugin> healthPlugins = new HashMap<>();
