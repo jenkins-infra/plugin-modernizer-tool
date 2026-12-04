@@ -3,6 +3,8 @@ package io.jenkins.tools.pluginmodernizer.core.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -10,6 +12,7 @@ import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
+import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +50,9 @@ public class MavenInvokerTest {
 
     @Mock
     private Plugin plugin;
+
+    @Mock
+    private JdkFetcher jdkFetcher;
 
     @InjectMocks
     private MavenInvoker mavenInvoker;
@@ -115,6 +121,60 @@ public class MavenInvokerTest {
         assertThat(Settings.FETCH_METADATA_RECIPE.isSkipVerification()).isFalse();
         assertThat(capturedRewriteGoal()).endsWith(":run");
         assertThat(capturedRewriteArgs()).contains("-Dmaven.javadoc.skip=true");
+    }
+
+    private void failGroovyCompilation() throws Exception {
+        lenient().when(jdkFetcher.getJdkPath(8)).thenReturn(tempDir);
+        InvocationResult failure = mock(InvocationResult.class);
+        when(failure.getExitCode()).thenReturn(1);
+        when(invoker.execute(any()))
+                .thenAnswer(call -> {
+                    InvocationRequest request = call.getArgument(0);
+                    request.getOutputHandler(null)
+                            .consumeLine(
+                                    "[ERROR] Failed to execute goal org.codehaus.gmavenplus:gmavenplus-plugin:2.1.0:generateTestStubs");
+                    request.getOutputHandler(null)
+                            .consumeLine(
+                                    "[ERROR] General error during conversion: Unsupported class file major version 69");
+                    return failure;
+                })
+                .thenReturn(invocationResult);
+    }
+
+    @Test
+    void reusesLegacyBuildForRewriteAfterGroovyRejectsBytecode() throws Exception {
+        failGroovyCompilation();
+
+        mavenInvoker.collectMetadata(plugin);
+
+        ArgumentCaptor<InvocationRequest> requests = ArgumentCaptor.forClass(InvocationRequest.class);
+        verify(invoker, times(3)).execute(requests.capture());
+        assertThat(requests.getAllValues().get(1).getArgs()).contains("process-test-classes");
+        assertThat(requests.getAllValues().get(2).getArgs())
+                .contains("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION
+                        + ":runNoFork");
+    }
+
+    @Test
+    void stopsIfLegacyBuildFails() throws Exception {
+        failGroovyCompilation();
+        when(invocationResult.getExitCode()).thenReturn(1);
+        when(plugin.hasErrors()).thenReturn(true);
+
+        mavenInvoker.collectMetadata(plugin);
+
+        verify(plugin).addError(any(String.class));
+        verify(invoker, times(2)).execute(any());
+    }
+
+    @Test
+    void unrelatedRewriteFailureIsReported() throws MavenInvocationException {
+        when(invocationResult.getExitCode()).thenReturn(1);
+
+        mavenInvoker.collectMetadata(plugin);
+
+        verify(plugin).addError(any(String.class));
+        verify(invoker).execute(any());
     }
 
     @Test

@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.maven.artifact.versioning.ComparableVersion;
@@ -246,6 +247,10 @@ public class MavenInvoker {
     }
 
     private void invokeGoals(Plugin plugin, File pomFile, String... goals) {
+        invokeGoals(plugin, pomFile, plugin.getJDK(), goals);
+    }
+
+    private void invokeGoals(Plugin plugin, File pomFile, JDK jdk, String... goals) {
         validatePom(plugin, pomFile);
         try {
             InvocationRequest request = createInvocationRequest(pomFile, goals);
@@ -255,7 +260,6 @@ public class MavenInvoker {
                 LOG.debug("Forcing java.level=8 for plugin {} using a plugin parent below 3.x", plugin);
                 request.addArg("-Djava.level=8");
             }
-            JDK jdk = plugin.getJDK();
             if (jdk != null) {
                 Path jdkPath = jdk.getHome(jdkFetcher);
                 request.setJavaHome(jdkPath.toFile());
@@ -273,11 +277,35 @@ public class MavenInvoker {
             request.setErrorHandler((message) -> {
                 LOG.error(plugin.getMarker(), String.format("Something went wrong when running maven: %s", message));
             });
+            AtomicBoolean groovyGoalFailed = new AtomicBoolean();
+            AtomicBoolean unsupportedBytecode = new AtomicBoolean();
             request.setOutputHandler((message) -> {
+                if (message.contains("[ERROR] Failed to execute goal org.codehaus.gmavenplus:gmavenplus-plugin:")) {
+                    groovyGoalFailed.set(true);
+                }
+                if (message.contains("General error during conversion: Unsupported class file major version")) {
+                    unsupportedBytecode.set(true);
+                }
                 LOG.info(plugin.getMarker(), message);
             });
             InvocationResult result = invoker.execute(request);
-            handleInvocationResult(plugin, result);
+            if (result.getExitCode() != 0
+                    && goals.length > 0
+                    && goals[0].startsWith("org.openrewrite.maven:rewrite-maven-plugin:")
+                    && goals[0].endsWith(":run")
+                    && groovyGoalFailed.get()
+                    && unsupportedBytecode.get()) {
+                LOG.info("Retrying Rewrite for {} with classes built on JDK 8", plugin);
+                String[] compileArgs = goals.clone();
+                compileArgs[0] = "process-test-classes";
+                invokeGoals(plugin, pomFile, JDK.JAVA_8, compileArgs);
+                if (!plugin.hasErrors()) {
+                    goals[0] += "NoFork";
+                    invokeGoals(plugin, pomFile, goals);
+                }
+            } else {
+                handleInvocationResult(plugin, result);
+            }
         } catch (MavenInvocationException | InterruptedException | IOException e) {
             plugin.addError("Maven invocation failed", e);
         }
