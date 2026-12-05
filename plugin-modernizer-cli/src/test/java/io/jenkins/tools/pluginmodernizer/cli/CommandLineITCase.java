@@ -795,6 +795,62 @@ public class CommandLineITCase {
         }
     }
 
+    @Test
+    @Tag("CI")
+    public void testSkipVerificationWithBrokenTestSource(WireMockRuntimeInfo wm) throws Exception {
+        String plugin = "empty";
+        Path sources = copyLocalPlugin(plugin);
+        // Only the recipe invocation should see the broken test. Metadata collection can compile separately.
+        Path pom = sources.resolve("pom.xml");
+        Files.writeString(pom, Files.readString(pom).replace("</project>", """
+                <build>
+                  <testSourceDirectory>src/test/${rewrite.activeRecipes}</testSourceDirectory>
+                </build>
+                </project>"""));
+        Path tests = Files.createDirectories(
+                sources.resolve("src/test/io.jenkins.tools.pluginmodernizer.SetupSecurityScan"));
+        Files.writeString(tests.resolve("Broken.java"), "class Broken extends MissingType {}");
+
+        Path workflow = sources.resolve(ArchetypeCommonFile.WORKFLOW_SECURITY.getPath());
+        assertFalse(Files.exists(workflow));
+        runLegacyCommand(wm, plugin, sources, "dry-run --recipe SetupSecurityScan");
+        assertTrue(Files.exists(workflow));
+    }
+
+    @Test
+    @Tag("CI")
+    public void testCompileWithoutJenkinsfile(WireMockRuntimeInfo wm) throws Exception {
+        String plugin = "jenkins-1.5";
+        Path sources = copyLocalPlugin(plugin);
+        Path tests = Files.createDirectories(sources.resolve("src/test/java"));
+        Files.writeString(tests.resolve("Legacy.java"), "class Legacy {}");
+
+        Path log = runLegacyCommand(wm, plugin, sources, "build-metadata");
+        assertTrue(Files.readString(log).contains("Found jenkins version 1.532.3 from pom which support Java 8"));
+        assertTrue(Files.exists(sources.resolve("target/test-classes/Legacy.class")));
+    }
+
+    private Path copyLocalPlugin(String plugin) throws Exception {
+        Path sources = cachePath
+                .resolve("jenkins-plugin-modernizer-cli")
+                .resolve(plugin)
+                .resolve("sources");
+        FileUtils.copyDirectory(Path.of("src/test/resources", plugin).toFile(), sources.toFile());
+        Git.init().setDirectory(sources.toFile()).call().close();
+        return sources;
+    }
+
+    private Path runLegacyCommand(WireMockRuntimeInfo wm, String plugin, Path sources, String command)
+            throws Exception {
+        Path log = setupLogs("legacy-" + plugin);
+        try (GitHubServerContainer remote = new GitHubServerContainer(wm, keysPath, plugin, "main")) {
+            remote.start();
+            String args = command + " " + getRunArgs(wm, Plugin.build(plugin, sources));
+            assertEquals(0, buildInvoker().execute(buildRequest(args, log)).getExitCode(), log.toString());
+        }
+        return log;
+    }
+
     /**
      * Build the invoker
      * @return the invoker
