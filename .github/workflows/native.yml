@@ -42,7 +42,7 @@ jobs:
         uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           distribution: mandrel
-          version: 25.2.4
+          version: mandrel-25.0.5.1-Final
           java-version: "25"
           cache: maven
           github-token: ${{ secrets.GITHUB_TOKEN }}
