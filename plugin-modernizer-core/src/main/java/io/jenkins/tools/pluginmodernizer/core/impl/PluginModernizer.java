@@ -295,22 +295,6 @@ public class PluginModernizer {
             // Set the metadata from cache if available
             plugin.loadMetadata(cacheManager);
             discardPreconditionOnlyMetadata(plugin);
-            remediateCachedPreconditions(plugin);
-
-            // Compile only if we are able to find metadata
-            // For the moment it's local cache only but later will fetch on remote storage
-            if (!config.isFetchMetadataOnly() && !config.isSkipVerification()) {
-                if (plugin.getMetadata() != null && !plugin.hasPreconditionErrors()) {
-                    JDK jdk = compilePlugin(plugin);
-                    if (!plugin.hasErrors()) {
-                        LOG.debug("Plugin {} compiled successfully with JDK {}", plugin.getName(), jdk.getMajor());
-                    }
-                } else {
-                    LOG.debug(
-                            "No metadata or precondition errors found for plugin {}. Skipping initial compilation.",
-                            plugin.getName());
-                }
-            }
 
             plugin.checkoutBranch(ghService);
 
@@ -351,7 +335,7 @@ public class PluginModernizer {
             }
 
             // Handle outdated plugin or unparsable Jenkinsfile
-            if (plugin.getMetadata().getJdks().stream().allMatch(jdk -> jdk.equals(JDK.getImplicit()))) {
+            if (plugin.getMetadata().needsJdkFallback()) {
                 LOG.info(
                         "Plugin look outdated or without Jenkinsfile. Or fail it's parsing, falling back to jenkins.version");
                 StaticPomParser parser = new StaticPomParser(
@@ -399,6 +383,13 @@ public class PluginModernizer {
                 plugin.setEffectiveBaseline(jenkinsVersion.replaceAll("(\\d+\\.\\d+)\\.\\d+", "$1"));
             } else {
                 LOG.warn("Jenkins version is null for plugin {}, skipping effective baseline", plugin.getName());
+            }
+
+            if (!config.isFetchMetadataOnly() && !config.isSkipVerification()) {
+                compilePlugin(plugin);
+                if (plugin.hasErrors()) {
+                    return;
+                }
             }
 
             // Run OpenRewrite
@@ -683,13 +674,14 @@ public class PluginModernizer {
      * Compile a plugin
      * @param plugin The plugin to compile
      */
-    private JDK compilePlugin(Plugin plugin) {
+    private void compilePlugin(Plugin plugin) {
         PluginMetadata metadata = plugin.getMetadata();
         JDK jdk = JDK.min(metadata.getJdks(), metadata.getJenkinsVersion());
         plugin.withJDK(jdk);
         plugin.clean(mavenInvoker);
-        plugin.compile(mavenInvoker);
-        return jdk;
+        if (!plugin.hasErrors()) {
+            plugin.compile(mavenInvoker);
+        }
     }
 
     /**

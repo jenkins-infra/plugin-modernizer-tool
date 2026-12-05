@@ -134,14 +134,17 @@ public class PluginTest {
         plugin.withConfig(config);
         doReturn(false).when(config).isFetchMetadataOnly();
         plugin.withJDK(JDK.JAVA_21);
+        doReturn(Path.of("repo")).when(config).getMavenLocalRepo();
         plugin.compile(mavenInvoker);
         verify(mavenInvoker)
                 .invokeGoal(
                         plugin,
-                        "compile",
+                        "process-test-classes",
+                        "-Denforcer.skip=true",
                         "-Dhpi.validate.skip=true",
                         "-Dmaven.antrun.skip=true",
-                        "-Dmaven.javadoc.skip=true");
+                        "-Dmaven.javadoc.skip=true",
+                        "-Dmaven.repo.local=repo");
         verifyNoMoreInteractions(mavenInvoker);
     }
 
