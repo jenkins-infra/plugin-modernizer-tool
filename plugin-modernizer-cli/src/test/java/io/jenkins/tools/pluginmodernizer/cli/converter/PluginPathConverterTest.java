@@ -254,4 +254,58 @@ class PluginPathConverterTest {
         assertEquals("my-plugin", plugin.getName());
         assertTrue(plugin.isLocal());
     }
+
+    @Test
+    void testSingleModuleWithMissingOrEmptyArtifactId(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <packaging>hpi</packaging>
+            </project>
+            """);
+
+        PluginPathConverter converter = new PluginPathConverter();
+        Exception exception = assertThrows(IllegalArgumentException.class, () -> converter.convert(tempDir.toString()));
+        assertTrue(exception.getMessage().contains("Path does not contain a valid Jenkins plugin"));
+
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <artifactId>   </artifactId>
+                <packaging>hpi</packaging>
+            </project>
+            """);
+
+        Exception blankException =
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(tempDir.toString()));
+        assertTrue(blankException.getMessage().contains("Path does not contain a valid Jenkins plugin"));
+    }
+
+    @Test
+    void testMultiModuleWithMissingArtifactId(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <artifactId>parent</artifactId>
+                <packaging>pom</packaging>
+            </project>
+            """);
+
+        Path pluginDir = tempDir.resolve("plugin-module");
+        Files.createDirectories(pluginDir);
+        Files.writeString(pluginDir.resolve("pom.xml"), """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <packaging>hpi</packaging>
+            </project>
+            """);
+
+        PluginPathConverter converter = new PluginPathConverter();
+        Exception exception = assertThrows(IllegalArgumentException.class, () -> converter.convert(tempDir.toString()));
+        assertTrue(exception.getMessage().contains("Plugin module does not contain valid artifactId"));
+    }
 }

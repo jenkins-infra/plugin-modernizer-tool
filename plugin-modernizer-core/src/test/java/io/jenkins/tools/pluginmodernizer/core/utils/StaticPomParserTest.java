@@ -2,6 +2,7 @@ package io.jenkins.tools.pluginmodernizer.core.utils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
@@ -103,11 +104,11 @@ public class StaticPomParserTest {
         Files.writeString(pomPath, pom);
 
         StaticPomParser parser = new StaticPomParser(pomPath.toString());
-        assertEquals("", parser.getScmConnectionProperty());
+        assertNull(parser.getScmConnectionProperty());
     }
 
     @Test
-    void shouldReturnEmptyStringWhenElementsMissing() throws Exception {
+    void shouldReturnNullWhenElementsMissing() throws Exception {
         // language=xml
         String pom = """
                 <project>
@@ -117,12 +118,41 @@ public class StaticPomParserTest {
         Files.writeString(pomPath, pom);
 
         StaticPomParser parser = new StaticPomParser(pomPath.toString());
-        assertEquals("", parser.getArtifactId());
-        assertEquals("", parser.getPackaging());
-        assertEquals("", parser.getScmConnectionProperty());
-        assertEquals("", parser.getJenkinsVersion());
-        assertEquals("", parser.getBaseline());
-        assertEquals("", parser.getGithubRepoProperty());
+        assertNull(parser.getArtifactId());
+        assertNull(parser.getPackaging());
+        assertNull(parser.getScmConnectionProperty());
+        assertNull(parser.getJenkinsVersion());
+        assertNull(parser.getBaseline());
+        assertNull(parser.getGithubRepoProperty());
+    }
+
+    @Test
+    void shouldReturnNullWhenElementsAreEmptyOrBlank() throws Exception {
+        // language=xml
+        String pom = """
+                <project>
+                    <artifactId>   </artifactId>
+                    <packaging></packaging>
+                    <scm>
+                        <connection>  </connection>
+                    </scm>
+                    <properties>
+                        <jenkins.version></jenkins.version>
+                        <jenkins.baseline>   </jenkins.baseline>
+                        <gitHubRepo></gitHubRepo>
+                    </properties>
+                </project>
+                """;
+        Path pomPath = tempDir.resolve("pom.xml");
+        Files.writeString(pomPath, pom);
+
+        StaticPomParser parser = new StaticPomParser(pomPath.toString());
+        assertNull(parser.getArtifactId());
+        assertNull(parser.getPackaging());
+        assertNull(parser.getScmConnectionProperty());
+        assertNull(parser.getJenkinsVersion());
+        assertNull(parser.getBaseline());
+        assertNull(parser.getGithubRepoProperty());
     }
 
     @Test
