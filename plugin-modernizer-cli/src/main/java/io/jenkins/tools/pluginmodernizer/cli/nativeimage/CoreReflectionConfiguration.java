@@ -15,6 +15,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.Platform;
 import io.jenkins.tools.pluginmodernizer.core.model.PlatformConfig;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginInstallationStatsData;
+import io.jenkins.tools.pluginmodernizer.core.model.PluginStatus;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
 import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
@@ -42,6 +43,7 @@ import org.openrewrite.table.SourcesFileResults;
             PlatformConfig.class,
             Plugin.class,
             PluginInstallationStatsData.class,
+            PluginStatus.class,
             PluginMetadata.class,
             PluginVersionData.class,
             PreconditionError.class,

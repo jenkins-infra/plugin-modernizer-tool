@@ -8,8 +8,11 @@ import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import java.lang.reflect.Field;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.platform.commons.util.ReflectionUtils;
 
+// Mutates the GlobalOptions singleton that the commands parsed by concurrent tests share
+@Isolated
 public class GlobalOptionsTest {
 
     @BeforeEach

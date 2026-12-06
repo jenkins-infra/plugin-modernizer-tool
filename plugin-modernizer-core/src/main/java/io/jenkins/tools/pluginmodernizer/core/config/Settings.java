@@ -35,6 +35,11 @@ public class Settings {
 
     public static final URL DEFAULT_HEALTH_SCORE_URL;
 
+    /**
+     * Permissions of GitHub users on the jenkinsci repositories
+     */
+    public static final URL DEFAULT_GITHUB_PERMISSIONS_REPORT_URL;
+
     public static final URL OPT_OUT_PLUGINS_URL;
 
     public static final URL GITHUB_API_URL;
@@ -53,6 +58,11 @@ public class Settings {
     public static final Path SSH_PRIVATE_KEY;
 
     public static final String GITHUB_OWNER;
+
+    /**
+     * Jenkins account ID of the maintainer, from PLUGIN_MODERNIZER_MAINTAINER
+     */
+    public static final String PLUGIN_MAINTAINER;
 
     public static final Path GITHUB_APP_PRIVATE_KEY_FILE;
 
@@ -107,6 +117,7 @@ public class Settings {
 
         GITHUB_TOKEN = getGithubToken();
         GITHUB_OWNER = getGithubOwner();
+        PLUGIN_MAINTAINER = System.getenv("PLUGIN_MODERNIZER_MAINTAINER");
         GITHUB_APP_PRIVATE_KEY_FILE = getGithubAppPrivateKeyFile();
         try {
             DEFAULT_UPDATE_CENTER_URL = getUpdateCenterUrl();
@@ -120,6 +131,7 @@ public class Settings {
         }
         try {
             DEFAULT_HEALTH_SCORE_URL = getHealthScoreUrl();
+            DEFAULT_GITHUB_PERMISSIONS_REPORT_URL = getGithubPermissionsReportUrl();
         } catch (MalformedURLException e) {
             throw new ModernizerException("Invalid URL format", e);
         }
@@ -309,6 +321,14 @@ public class Settings {
 
     private static @NotNull String getRemediationPluginParentVersion() {
         return readProperty("remediation.jenkins.plugin.parent.version", "versions.properties");
+    }
+
+    private static URL getGithubPermissionsReportUrl() throws MalformedURLException {
+        String url = System.getenv("GITHUB_PERMISSIONS_REPORT_URL");
+        if (url != null) {
+            return new URL(url);
+        }
+        return new URL(readProperty("github.permissions.report.url", "urls.properties"));
     }
 
     private static URL getHealthScoreUrl() throws MalformedURLException {
