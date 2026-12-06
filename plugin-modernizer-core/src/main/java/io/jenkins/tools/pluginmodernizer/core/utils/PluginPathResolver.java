@@ -4,6 +4,8 @@ import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,7 +60,7 @@ public class PluginPathResolver {
                 return Plugin.build(artifactId, pluginPath);
             }
             throw new IllegalArgumentException(
-                    "Multi-module project detected but no module with packaging 'hpi' found" + path);
+                    "Multi-module project detected but no module with packaging 'hpi' found: " + path);
         }
 
         throw new IllegalArgumentException(
@@ -73,10 +75,12 @@ public class PluginPathResolver {
      * @param rootPath The root path of the multi-module project
      * @return The path to the plugin module, or null if not found
      * @throws IOException if an I/O error occurs
+     * @throws IllegalArgumentException if more than one module with packaging 'hpi' is found
      */
     private Path findJenkinsPluginModule(Path rootPath) throws IOException {
+        List<Path> modules;
         try (Stream<Path> paths = Files.walk(rootPath, 2)) { // Search up to 2 levels deep
-            return paths.filter(Files::isDirectory)
+            modules = paths.filter(Files::isDirectory)
                     .filter(dir -> !dir.equals(rootPath)) // Skip root directory
                     .filter(dir -> Files.exists(dir.resolve("pom.xml")))
                     .filter(dir -> {
@@ -90,8 +94,19 @@ public class PluginPathResolver {
                             return false;
                         }
                     })
-                    .findFirst()
-                    .orElse(null);
+                    .sorted()
+                    .toList();
         }
+        if (modules.size() > 1) {
+            throw new IllegalArgumentException(
+                    "Multi-module project contains several modules with packaging 'hpi' (%s). Point to the intended plugin module directly: %s"
+                            .formatted(
+                                    modules.stream()
+                                            .map(module ->
+                                                    rootPath.relativize(module).toString())
+                                            .collect(Collectors.joining(", ")),
+                                    rootPath));
+        }
+        return modules.isEmpty() ? null : modules.get(0);
     }
 }

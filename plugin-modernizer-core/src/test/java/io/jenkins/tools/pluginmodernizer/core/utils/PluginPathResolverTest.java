@@ -61,6 +61,37 @@ class PluginPathResolverTest {
     }
 
     @Test
+    void shouldRejectMultiModuleProjectWithSeveralPluginModules() throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>test</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                  <packaging>pom</packaging>
+                </project>
+                """);
+        for (String name : new String[] {"plugin-a", "plugin-b"}) {
+            Path sub = tempDir.resolve(name);
+            Files.createDirectories(sub);
+            Files.writeString(sub.resolve("pom.xml"), """
+                    <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>test</groupId>
+                      <artifactId>%s</artifactId>
+                      <version>1.0</version>
+                      <packaging>hpi</packaging>
+                    </project>
+                    """.formatted(name));
+        }
+
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> resolver.resolve(tempDir));
+        assertTrue(exception.getMessage().contains("plugin-a"));
+        assertTrue(exception.getMessage().contains("plugin-b"));
+    }
+
+    @Test
     void shouldThrowForNonExistentDirectory() {
         assertThrows(IllegalArgumentException.class, () -> resolver.resolve(tempDir.resolve("missing")));
     }
