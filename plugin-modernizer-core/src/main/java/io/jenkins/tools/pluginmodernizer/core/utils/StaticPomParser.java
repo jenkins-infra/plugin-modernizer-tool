@@ -55,17 +55,29 @@ public class StaticPomParser {
     }
 
     /**
+     * Evaluate an XPath expression against the POM document.
+     *
+     * @param expression the XPath expression to evaluate
+     * @param elementName the element name for error logging
+     * @return the evaluated value, or null if missing, blank, or an error occurs
+     */
+    private String evaluateXPath(String expression, String elementName) {
+        XPath xPath = XPathFactory.newInstance().newXPath();
+        try {
+            String value = xPath.compile(expression).evaluate(document);
+            return value == null || value.isBlank() ? null : value;
+        } catch (Exception e) {
+            LOG.warn("Error getting {}: {}", elementName, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Return the packaging type of the POM file.
      * @return the packaging type or null if not found
      */
     public String getPackaging() {
-        XPath xPath = XPathFactory.newInstance().newXPath();
-        try {
-            return xPath.compile("/project/packaging").evaluate(document);
-        } catch (Exception e) {
-            LOG.warn("Error getting packaging: {}", e.getMessage());
-            return null;
-        }
+        return evaluateXPath("/project/packaging", "packaging");
     }
 
     /**
@@ -73,13 +85,7 @@ public class StaticPomParser {
      * @return the Jenkins version or null if not found
      */
     public String getJenkinsVersion() {
-        XPath xPath = XPathFactory.newInstance().newXPath();
-        try {
-            return xPath.compile("/project/properties/jenkins.version").evaluate(document);
-        } catch (Exception e) {
-            LOG.warn("Error getting jenkins.version: {}", e.getMessage());
-            return null;
-        }
+        return evaluateXPath("/project/properties/jenkins.version", "jenkins.version");
     }
 
     /**
@@ -87,13 +93,7 @@ public class StaticPomParser {
      * @return the Jenkins baseline or null if not found
      */
     public String getBaseline() {
-        XPath xPath = XPathFactory.newInstance().newXPath();
-        try {
-            return xPath.compile("/project/properties/jenkins.baseline").evaluate(document);
-        } catch (Exception e) {
-            LOG.warn("Error getting baseline: {}", e.getMessage());
-            return null;
-        }
+        return evaluateXPath("/project/properties/jenkins.baseline", "baseline");
     }
 
     /**
@@ -101,13 +101,7 @@ public class StaticPomParser {
      * @return the gitHubRepo property or null if not found
      */
     public String getGithubRepoProperty() {
-        XPath xPath = XPathFactory.newInstance().newXPath();
-        try {
-            return xPath.compile("/project/properties/gitHubRepo").evaluate(document);
-        } catch (Exception e) {
-            LOG.warn("Error getting github.repo: {}", e.getMessage());
-            return null;
-        }
+        return evaluateXPath("/project/properties/gitHubRepo", "github.repo");
     }
 
     /**
@@ -115,13 +109,7 @@ public class StaticPomParser {
      * @return the scm connection property or null if not found
      */
     public String getScmConnectionProperty() {
-        XPath xPath = XPathFactory.newInstance().newXPath();
-        try {
-            return xPath.compile("/project/scm/connection").evaluate(document);
-        } catch (Exception e) {
-            LOG.warn("Error getting scm connection: {}", e.getMessage());
-            return null;
-        }
+        return evaluateXPath("/project/scm/connection", "scm connection");
     }
 
     /**
@@ -129,13 +117,7 @@ public class StaticPomParser {
      * @return the groupId or null if not found
      */
     public String getArtifactId() {
-        XPath xPath = XPathFactory.newInstance().newXPath();
-        try {
-            return xPath.compile("/project/artifactId").evaluate(document);
-        } catch (Exception e) {
-            LOG.warn("Error getting artifactId: {}", e.getMessage());
-            return null;
-        }
+        return evaluateXPath("/project/artifactId", "artifactId");
     }
 
     /**

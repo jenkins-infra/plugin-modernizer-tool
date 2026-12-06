@@ -35,7 +35,7 @@ public class PluginPathConverter implements CommandLine.ITypeConverter<Plugin> {
         // Check if this is a single-module Jenkins plugin
         if ("hpi".equals(packaging)) {
             String artifactId = rootPomParser.getArtifactId();
-            if (artifactId == null) {
+            if (artifactId == null || artifactId.isBlank()) {
                 throw new IllegalArgumentException("Path does not contain a valid Jenkins plugin: " + path);
             }
             LOG.info("Found single-module plugin '{}' at root level", artifactId);
@@ -50,7 +50,7 @@ public class PluginPathConverter implements CommandLine.ITypeConverter<Plugin> {
                 StaticPomParser pluginPomParser =
                         new StaticPomParser(pluginPath.resolve("pom.xml").toString());
                 String artifactId = pluginPomParser.getArtifactId();
-                if (artifactId == null) {
+                if (artifactId == null || artifactId.isBlank()) {
                     throw new IllegalArgumentException(
                             "Plugin module does not contain valid artifactId: " + pluginPath);
                 }
