@@ -60,12 +60,10 @@ public class CampaignCommand implements ICommand {
                     report.getReportJson());
             return report.getFailedStages() > 0 ? 1 : 0;
         } catch (ModernizerException e) {
-            LOG.error("Campaign validation error");
-            LOG.error(e.getMessage());
+            LOG.error("Campaign validation error: {}", e.getMessage(), e);
             return 1;
         } catch (RuntimeException e) {
-            LOG.error("Campaign execution failed");
-            LOG.error(e.getMessage() != null ? e.getMessage() : e.getClass().getName());
+            LOG.error("Campaign execution failed", e);
             return 1;
         }
     }
