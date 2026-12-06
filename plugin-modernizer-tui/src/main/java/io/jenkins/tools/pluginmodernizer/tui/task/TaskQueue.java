@@ -222,8 +222,9 @@ public final class TaskQueue implements AutoCloseable {
             task.ended(task.work().call() ? TaskStatus.SUCCEEDED : TaskStatus.FAILED);
         } catch (InterruptedException e) {
             task.ended(TaskStatus.CANCELLED);
-        } catch (Exception e) {
-            task.logs().add("ERROR " + e.getMessage());
+        } catch (Exception | LinkageError | StackOverflowError | AssertionError e) {
+            // Errors such as a class missing from the native image must not kill the worker and stall the queue
+            task.logs().add("ERROR " + (e.getMessage() == null ? e.getClass().getName() : e.getMessage()));
             task.ended(TaskStatus.FAILED);
         }
     }

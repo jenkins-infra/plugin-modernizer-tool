@@ -31,6 +31,9 @@ final class CommandCompleter implements InputCompletion.Source {
     }
 
     static final List<Command> COMMANDS = List.of(
+            new Command(
+                    "my-plugins", "mp", "plugins you maintain, or those with a label like api-plugin", false, false),
+            new Command("status", "st", "health score and open pull requests of a plugin", false, true),
             new Command("fetch-metadata", "fm", "queue fetch-metadata for plugins", false, true),
             new Command("recipes", "r", "filter recipes, or open one for plugins", true, true),
             new Command("dry-run", "dr", "apply a recipe locally", true, true),

@@ -1,10 +1,14 @@
 package io.jenkins.tools.pluginmodernizer.core.utils;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.impl.CacheManager;
 import io.jenkins.tools.pluginmodernizer.core.model.HealthScoreData;
+import io.jenkins.tools.pluginmodernizer.core.model.HealthScoreDetails;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.OptOutPluginsData;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
@@ -14,9 +18,16 @@ import io.jenkins.tools.pluginmodernizer.core.model.UpdateCenterData;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,6 +38,18 @@ import org.slf4j.LoggerFactory;
 public class PluginService {
 
     private static final Logger LOG = LoggerFactory.getLogger(PluginService.class);
+
+    /**
+     * How long the detailed health scores are kept in memory before being downloaded again
+     */
+    private static final Duration HEALTH_SCORE_DETAILS_TTL = Duration.ofMinutes(15);
+
+    /**
+     * Detailed health scores of all plugins, kept in memory only: the payload is large and changes daily
+     */
+    private record HealthScores(JsonObject plugins, Instant fetchedAt) {}
+
+    private volatile HealthScores healthScores;
 
     @Inject
     private Config config;
@@ -136,6 +159,22 @@ public class PluginService {
     }
 
     /**
+     * Labels of a plugin in the update center, from the topics of its repository
+     * @param plugin Plugin
+     * @return the labels, empty for a local plugin or a plugin not in the update center
+     */
+    public List<String> getLabels(Plugin plugin) {
+        if (plugin.isLocal()) {
+            return List.of();
+        }
+        UpdateCenterData.UpdateCenterPlugin updateCenterPlugin =
+                getUpdateCenterData().getPlugins().get(plugin.getName());
+        return updateCenterPlugin == null || updateCenterPlugin.labels() == null
+                ? List.of()
+                : updateCenterPlugin.labels();
+    }
+
+    /**
      * Check if a plugin is an API plugin
      * @param plugin Plugin
      * @return True if API plugin
@@ -207,6 +246,29 @@ public class PluginService {
     }
 
     /**
+     * Get the up-to-date health score of a plugin with the details of each category.
+     * The scores of all plugins are downloaded once and kept in memory for a few minutes.
+     * @param plugin Plugin
+     * @return the health score, empty for a local plugin or a plugin without score
+     */
+    public Optional<HealthScoreDetails> getHealthScoreDetails(Plugin plugin) {
+        if (plugin.isLocal()) {
+            return Optional.empty();
+        }
+        HealthScores scores = healthScores;
+        if (scores == null || scores.fetchedAt().plus(HEALTH_SCORE_DETAILS_TTL).isBefore(Instant.now())) {
+            JsonObject data = JsonUtils.fromUrl(config.getPluginHealthScore(), JsonObject.class);
+            JsonElement plugins = data == null ? null : data.get("plugins");
+            if (plugins == null || !plugins.isJsonObject()) {
+                throw new ModernizerException("No plugins in the health score data");
+            }
+            scores = new HealthScores(plugins.getAsJsonObject(), Instant.now());
+            healthScores = scores;
+        }
+        return HealthScoreDetails.from(scores.plugins(), plugin.getName());
+    }
+
+    /**
      * Retrieve opt out plugins data from the given URL or from cache if it exists
      * @return Opt out plugins data
      */
@@ -273,6 +335,98 @@ public class PluginService {
                 .limit(n)
                 .map(entry -> Plugin.build(entry.getKey()))
                 .toList();
+    }
+
+    /**
+     * Find the plugins a maintainer has permissions on, from the developers listed in the update center
+     * @param developerId Jenkins account ID of the maintainer, matched ignoring case
+     * @return the plugins, sorted by name
+     */
+    public List<Plugin> getMaintainedPlugins(String developerId) {
+        if (developerId == null || developerId.isBlank()) {
+            throw new IllegalArgumentException("A maintainer is required");
+        }
+        return getUpdateCenterData().getPlugins().entrySet().stream()
+                .filter(entry -> entry.getValue().developers() != null
+                        && entry.getValue().developers().stream()
+                                .anyMatch(developer -> developerId.strip().equalsIgnoreCase(developer.developerId())))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .map(Plugin::build)
+                .toList();
+    }
+
+    /**
+     * Permissions on a repository that make a GitHub user one of its maintainers
+     */
+    private static final Set<String> MAINTAINER_PERMISSIONS = Set.of("ADMIN", "MAINTAIN", "WRITE");
+
+    /**
+     * Find the plugins whose repository a GitHub user can push to, from the permissions report of the jenkinsci
+     * organization. Unlike the developers of the update center, this matches the GitHub login, which can differ from
+     * the Jenkins account ID.
+     * @param login GitHub login, matched ignoring case
+     * @return the plugins built from these repositories, sorted by name
+     */
+    public List<Plugin> getPluginsWithGithubPermission(String login) {
+        if (login == null || login.isBlank()) {
+            throw new IllegalArgumentException("A GitHub login is required");
+        }
+        JsonArray rows = JsonUtils.fromUrl(config.getGithubPermissionsReport(), JsonArray.class);
+        if (rows == null) {
+            throw new ModernizerException("Empty GitHub permissions report");
+        }
+        return getPluginsInRepositories(repositoriesWithPermission(rows, login));
+    }
+
+    /**
+     * @param rows rows of the permissions report: repository, login, permission
+     * @param login GitHub login, matched ignoring case
+     * @return the repositories the user can push to, in lower case
+     */
+    static Set<String> repositoriesWithPermission(JsonArray rows, String login) {
+        Set<String> repositories = new HashSet<>();
+        for (JsonElement row : rows) {
+            if (row.isJsonArray() && row.getAsJsonArray().size() >= 3) {
+                JsonArray values = row.getAsJsonArray();
+                if (login.strip().equalsIgnoreCase(values.get(1).getAsString())
+                        && MAINTAINER_PERMISSIONS.contains(
+                                values.get(2).getAsString().toUpperCase(Locale.ROOT))) {
+                    repositories.add(values.get(0).getAsString().toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        return repositories;
+    }
+
+    /**
+     * @param repositories repository names in lower case
+     * @return the plugins of the update center built from these repositories, sorted by name
+     */
+    List<Plugin> getPluginsInRepositories(Set<String> repositories) {
+        return getUpdateCenterData().getPlugins().entrySet().stream()
+                .filter(entry -> {
+                    String repository = repositoryName(entry.getValue().scm());
+                    return repository != null && repositories.contains(repository.toLowerCase(Locale.ROOT));
+                })
+                .map(Map.Entry::getKey)
+                .sorted()
+                .map(Plugin::build)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * @param scm SCM URL from the update center
+     * @return the repository name, null if the URL has none
+     */
+    static String repositoryName(String scm) {
+        if (scm == null || scm.isBlank()) {
+            return null;
+        }
+        String trimmed = scm.strip().replaceAll("/+$", "");
+        int slash = trimmed.lastIndexOf('/');
+        String name = trimmed.substring(slash + 1).replaceAll("\\.git$", "");
+        return name.isEmpty() ? null : name;
     }
 
     /**

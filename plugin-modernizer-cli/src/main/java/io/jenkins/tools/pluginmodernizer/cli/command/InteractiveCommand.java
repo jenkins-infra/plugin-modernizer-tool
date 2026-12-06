@@ -2,6 +2,7 @@ package io.jenkins.tools.pluginmodernizer.cli.command;
 
 import io.jenkins.tools.pluginmodernizer.cli.ConsoleLogFilter;
 import io.jenkins.tools.pluginmodernizer.cli.DoctorReport;
+import io.jenkins.tools.pluginmodernizer.cli.StatusReport;
 import io.jenkins.tools.pluginmodernizer.cli.TuiLogHandler;
 import io.jenkins.tools.pluginmodernizer.cli.VersionProvider;
 import io.jenkins.tools.pluginmodernizer.cli.converter.PluginConverter;
@@ -16,15 +17,21 @@ import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.impl.PluginModernizer;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
+import io.jenkins.tools.pluginmodernizer.core.model.PluginStatus;
 import io.jenkins.tools.pluginmodernizer.tui.DoctorCheck;
 import io.jenkins.tools.pluginmodernizer.tui.InteractiveApp;
 import io.jenkins.tools.pluginmodernizer.tui.ModernizerBackend;
+import io.jenkins.tools.pluginmodernizer.tui.PluginStatusInfo;
 import io.jenkins.tools.pluginmodernizer.tui.RecipeInfo;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskQueue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
@@ -42,6 +49,8 @@ public class InteractiveCommand implements ICommand {
     private static final Logger LOG = LoggerFactory.getLogger(InteractiveCommand.class);
 
     private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(10);
+
+    private static final Pattern URL = Pattern.compile("https?://\\S+");
 
     @CommandLine.Option(
             names = {"--draft"},
@@ -166,10 +175,67 @@ public class InteractiveCommand implements ICommand {
             }
 
             @Override
+            public PluginStatusInfo status(String value) {
+                return toInfo(modernizer.getStatus(toPlugin(value)), Instant.now());
+            }
+
+            @Override
+            public List<PluginStatusInfo> maintainedPlugins() {
+                Instant now = Instant.now();
+                return modernizer.getMaintainedPlugins().stream()
+                        .map(plugin -> toInfo(modernizer.getStatus(plugin, false), now))
+                        .toList();
+            }
+
+            @Override
             public boolean draft() {
                 return draft;
             }
         };
+    }
+
+    static PluginStatusInfo toInfo(PluginStatus status, Instant now) {
+        List<String> flags = new ArrayList<>();
+        if (status.deprecated()) {
+            flags.add("deprecated");
+        }
+        if (status.forAdoption()) {
+            flags.add("up for adoption");
+        }
+        return new PluginStatusInfo(
+                status.name(),
+                status.version(),
+                status.installations(),
+                status.healthScore(),
+                status.healthScoreUrl(),
+                status.repositoryUrl(),
+                flags,
+                status.health().stream()
+                        .map(category -> new PluginStatusInfo.Category(
+                                category.name(),
+                                category.value(),
+                                category.reasons().isEmpty()
+                                        ? ""
+                                        : category.reasons().getFirst(),
+                                category.resolutions().stream()
+                                        .map(URL::matcher)
+                                        .filter(Matcher::find)
+                                        .map(Matcher::group)
+                                        .findFirst()
+                                        .orElse(null)))
+                        .toList(),
+                status.pullRequests().stream()
+                        .map(pr -> new PluginStatusInfo.PullRequest(
+                                pr.number(),
+                                pr.title(),
+                                pr.author() == null ? "?" : pr.author(),
+                                pr.url(),
+                                pr.draft(),
+                                StatusReport.age(pr.createdAt(), now),
+                                pr.fromModernizer()))
+                        .toList(),
+                status.errors(),
+                status.labels());
     }
 
     private static Plugin toPlugin(String value) {

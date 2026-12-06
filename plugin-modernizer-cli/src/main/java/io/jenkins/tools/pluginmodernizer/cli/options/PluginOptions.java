@@ -61,8 +61,47 @@ public final class PluginOptions implements IOption {
             defaultValue = "0")
     private int topPluginsCount = 0;
 
+    /**
+     * Plugins of a maintainer, from the developers listed in the update center
+     */
+    @CommandLine.Option(
+            names = {"--maintained-by"},
+            arity = "0..1",
+            fallbackValue = "",
+            paramLabel = "<jenkins-id>",
+            description =
+                    "Process the plugins of a maintainer. With a Jenkins account ID, or PLUGIN_MODERNIZER_MAINTAINER, the plugins listing it as developer in the update center. Otherwise the plugins whose repository the user of the GitHub token can push to.")
+    private String maintainedBy;
+
+    /**
+     * Keep only the plugins with one of these labels
+     */
+    @CommandLine.Option(
+            names = {"--label"},
+            split = ",",
+            paramLabel = "<label>",
+            description =
+                    "Keep only the plugins with one of these labels in the update center, like api-plugin. The labels come from the topics of the repositories.")
+    private List<String> labels;
+
     @Override
     public void config(Config.Builder builder) {
+        builder.withPluginLabels(
+                labels == null ? List.of() : labels.stream().map(String::strip).toList());
+        if (maintainedBy != null) {
+            if (topPluginsCount > 0
+                    || (plugins != null && !plugins.isEmpty())
+                    || (pluginsFromFile != null && !pluginsFromFile.isEmpty())
+                    || pluginPath != null) {
+                throw new ModernizerException(
+                        "--maintained-by cannot be combined with --plugins, --plugin-file, --plugin-path or --top-plugins");
+            }
+            builder.withMaintainedPlugins(true).withPlugins(List.of());
+            if (!maintainedBy.isBlank()) {
+                builder.withMaintainer(maintainedBy.strip());
+            }
+            return;
+        }
         if (topPluginsCount > 0
                 && ((plugins != null && !plugins.isEmpty())
                         || (pluginsFromFile != null && !pluginsFromFile.isEmpty())
