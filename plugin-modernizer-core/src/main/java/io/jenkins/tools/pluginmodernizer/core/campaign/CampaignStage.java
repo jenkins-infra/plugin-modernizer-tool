@@ -1,11 +1,8 @@
 package io.jenkins.tools.pluginmodernizer.core.campaign;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-
 /**
  * A single campaign stage mapped to one modernization recipe.
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
 public class CampaignStage {
 
     private String name;

@@ -1,12 +1,10 @@
 package io.jenkins.tools.pluginmodernizer.core.campaign;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.List;
 
 /**
  * Plugin selection inputs for a campaign.
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
 public class CampaignPluginSource {
 
     private List<String> names;

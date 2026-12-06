@@ -1,11 +1,8 @@
 package io.jenkins.tools.pluginmodernizer.core.campaign;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-
 /**
  * Optional filters applied to remote plugin selections.
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
 public class CampaignFilters {
 
     private Integer minInstallations;

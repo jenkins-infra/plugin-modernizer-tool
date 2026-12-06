@@ -1,6 +1,7 @@
 package io.jenkins.tools.pluginmodernizer.core.campaign;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.utils.RecipeResolver;
@@ -33,6 +34,11 @@ public class CampaignParser {
             normalize(definition);
             validate(definition, normalized);
             return definition;
+        } catch (UnrecognizedPropertyException e) {
+            throw new ModernizerException(
+                    "Unknown campaign property '%s' at '%s' in campaign file: %s. Known properties: %s"
+                            .formatted(e.getPropertyName(), e.getPathReference(), normalized, e.getKnownPropertyIds()),
+                    e);
         } catch (IOException e) {
             throw new ModernizerException("Failed to parse campaign file: " + normalized, e);
         }
@@ -72,6 +78,8 @@ public class CampaignParser {
             throw new ModernizerException("Campaign topPlugins must be greater than zero");
         }
 
+        validateFilters(pluginSource.getFilters());
+
         List<CampaignStage> stages = definition.getStages();
         if (stages == null || stages.isEmpty()) {
             throw new ModernizerException("Campaign file must define at least one stage: " + campaignFile);
@@ -84,7 +92,20 @@ public class CampaignParser {
         }
 
         if (definition.getExecution().getConcurrency() <= 0) {
-            throw new ModernizerException("Campaign concurrency must be greater than zero");
+            throw new ModernizerException("Campaign concurrency must be a positive integer: "
+                    + definition.getExecution().getConcurrency());
+        }
+    }
+
+    private void validateFilters(CampaignFilters filters) {
+        Integer minInstallations = filters.getMinInstallations();
+        if (minInstallations != null && minInstallations < 0) {
+            throw new ModernizerException("Campaign filter minInstallations must not be negative: " + minInstallations);
+        }
+        Double maxHealthScore = filters.getMaxHealthScore();
+        if (maxHealthScore != null && (maxHealthScore < 0 || maxHealthScore > 100)) {
+            throw new ModernizerException(
+                    "Campaign filter maxHealthScore must be between 0 and 100: " + maxHealthScore);
         }
     }
 }

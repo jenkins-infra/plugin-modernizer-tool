@@ -1,12 +1,10 @@
 package io.jenkins.tools.pluginmodernizer.core.campaign;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.List;
 
 /**
  * Top-level campaign definition loaded from YAML.
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
 public class CampaignDefinition {
 
     private CampaignPluginSource plugins = new CampaignPluginSource();

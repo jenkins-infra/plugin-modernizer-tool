@@ -1,11 +1,8 @@
 package io.jenkins.tools.pluginmodernizer.core.campaign;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-
 /**
  * Execution settings for a campaign.
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
 public class CampaignExecution {
 
     private int concurrency = 1;
