@@ -55,8 +55,8 @@ public class CampaignService {
 
         CampaignReport report = buildReport(definition, normalizedCampaignFile, startedAt, finishedAt, pluginReports);
         Path reportPath = resolveReportPath(definition, normalizedCampaignFile);
-        writeReport(report, reportPath);
         report.setReportJson(reportPath.toAbsolutePath().toString());
+        writeReport(report, reportPath);
         return report;
     }
 

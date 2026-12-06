@@ -1,9 +1,12 @@
 package io.jenkins.tools.pluginmodernizer.core.campaign;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.utils.RecipeResolver;
@@ -120,6 +123,66 @@ class CampaignServiceTest {
         assertEquals(
                 "stage failed before checkout",
                 report.getPlugins().get(0).getStages().get(0).getErrors().get(0));
+    }
+
+    @Test
+    void shouldContinueAfterFailedStageWhenContinueOnFailureIsEnabled() throws Exception {
+        CampaignDefinition definition = buildDefinition(true);
+        Path campaignFile = tempDir.resolve("campaign.yaml");
+        Files.writeString(campaignFile, "ignored");
+
+        AtomicInteger callCount = new AtomicInteger();
+        CampaignModernizerRunner runner = (stageConfig, stage) -> {
+            int invocation = callCount.incrementAndGet();
+            CampaignStageReport report = new CampaignStageReport();
+            report.setStageName(stage.getRecipe());
+            report.setRecipe(stageConfig.getRecipe().getName());
+            report.setSuccess(invocation != 1);
+            report.setModifiedFiles(List.of());
+            report.setErrors(invocation == 1 ? List.of("boom") : List.of());
+            return report;
+        };
+
+        CampaignParser parser = new StubCampaignParser(definition);
+        CampaignPluginSelector selector = new StubCampaignPluginSelector(List.of(Plugin.build("git")));
+        CampaignService service = new CampaignService(baseConfig(), parser, selector, runner, new RecipeResolver());
+        CampaignReport report = service.run(campaignFile);
+
+        assertEquals(2, callCount.get());
+        assertEquals(1, report.getFailedPlugins());
+        assertEquals(1, report.getFailedStages());
+        assertEquals(1, report.getSuccessfulStages());
+        List<CampaignStageReport> stages = report.getPlugins().get(0).getStages();
+        assertEquals(2, stages.size());
+        assertFalse(stages.get(0).isSuccess());
+        assertTrue(stages.get(1).isSuccess());
+    }
+
+    @Test
+    void shouldWriteReportPathIntoReportFile() throws Exception {
+        CampaignDefinition definition = buildDefinition(true);
+        Path campaignFile = tempDir.resolve("campaign.yaml");
+        Files.writeString(campaignFile, "ignored");
+
+        CampaignModernizerRunner runner = (stageConfig, stage) -> {
+            CampaignStageReport report = new CampaignStageReport();
+            report.setStageName(stage.getRecipe());
+            report.setRecipe(stageConfig.getRecipe().getName());
+            report.setSuccess(true);
+            report.setModifiedFiles(List.of());
+            report.setErrors(List.of());
+            return report;
+        };
+
+        CampaignParser parser = new StubCampaignParser(definition);
+        CampaignPluginSelector selector = new StubCampaignPluginSelector(List.of(Plugin.build("git")));
+        CampaignService service = new CampaignService(baseConfig(), parser, selector, runner, new RecipeResolver());
+        CampaignReport report = service.run(campaignFile);
+
+        Path reportFile = tempDir.resolve("reports").resolve("campaign.json");
+        JsonNode written = new ObjectMapper().readTree(reportFile.toFile());
+        assertEquals(reportFile.toAbsolutePath().toString(), report.getReportJson());
+        assertEquals(report.getReportJson(), written.get("reportJson").asText());
     }
 
     private CampaignDefinition buildDefinition(boolean continueOnFailure) {
