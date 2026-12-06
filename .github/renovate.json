@@ -12,6 +12,16 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "Update Mandrel version used by native builds",
+      "managerFilePatterns": ["/^\\.github/workflows/native\\.yml$/"],
+      "matchStrings": ["version: mandrel-(?<currentValue>[^\\s\"]+)"],
+      "depNameTemplate": "graalvm/mandrel",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^mandrel-(?<version>.+)$",
+      "versioningTemplate": "loose"
+    },
+    {
+      "customType": "regex",
       "description": "Update Plugin Modernizer release version",
       "managerFilePatterns": ["/^flake\\.nix$/"],
       "matchStrings": ["version = \"(?<currentValue>[^\"]+)\";"],
@@ -65,6 +75,16 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "graalvm-ce-builds is only used for Mandrel in native.yml; track graalvm/mandrel via the custom manager instead",
+      "matchPackageNames": ["graalvm/graalvm-ce-builds"],
+      "enabled": false
+    },
+    {
+      "description": "Mandrel releases for Java 25 only",
+      "matchPackageNames": ["graalvm/mandrel"],
+      "allowedVersions": "/^25\\./"
+    },
     {
       "matchPackageNames": ["jenkins-infra/plugin-modernizer-tool"],
       "groupName": "Plugin Modernizer"
