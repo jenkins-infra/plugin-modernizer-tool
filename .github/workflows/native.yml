@@ -1,6 +1,10 @@
 name: Native CLI
 
 on:
+  # Catch native build failures on main instead of during a release
+  push:
+    branches:
+      - main
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -11,6 +15,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: native-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   native:
