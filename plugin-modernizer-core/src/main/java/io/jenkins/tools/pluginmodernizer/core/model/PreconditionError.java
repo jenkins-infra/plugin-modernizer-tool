@@ -1,9 +1,10 @@
 package io.jenkins.tools.pluginmodernizer.core.model;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
+import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.function.BiFunction;
+import java.nio.file.Path;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,7 +25,7 @@ public enum PreconditionError {
      * No pom file found
      */
     NO_POM(
-            (document, xpath) -> document == null,
+            (plugin, document, xpath) -> document == null,
             plugin -> false, // No remediation function available if pom is missing
             "No pom file found"),
 
@@ -32,7 +33,7 @@ public enum PreconditionError {
      * If the plugin is using an older java level bellow 8
      */
     OLDER_JAVA_LEVEL(
-            (document, xpath) -> {
+            (plugin, document, xpath) -> {
                 if (document == null) {
                     return false;
                 }
@@ -75,7 +76,7 @@ public enum PreconditionError {
      * Parent with 1.x doesn't work because of unfixed versionRange
      */
     PARENT_POM_1X(
-            (document, xpath) -> {
+            (plugin, document, xpath) -> {
                 if (document == null) {
                     return false;
                 }
@@ -101,6 +102,13 @@ public enum PreconditionError {
 
                     String newContent = matcher.replaceAll("$1" + Settings.REMEDIATION_PLUGIN_PARENT_VERSION + "$3");
 
+                    // Parent 1.x plugins often omit relativePath, which blocks remote parent resolution.
+                    if (!newContent.matches("(?s).*<parent>.*<relativePath[\\s/>].*</parent>.*")) {
+                        newContent = newContent.replaceFirst(
+                                "(?s)(<parent>\\s*<groupId>[^<]*</groupId>\\s*<artifactId>[^<]*</artifactId>\\s*<version>[^<]*</version>)",
+                                "$1\n    <relativePath />");
+                    }
+
                     if (!content.equals(newContent)) {
                         Files.writeString(plugin.getLocalRepository().resolve("pom.xml"), newContent);
                         return true;
@@ -117,13 +125,15 @@ public enum PreconditionError {
      * If the plugin has HTTP repositories preventing modernization
      */
     MAVEN_REPOSITORIES_HTTP(
-            (document, xpath) -> {
+            (plugin, document, xpath) -> {
                 if (document == null) {
                     return false;
                 }
                 try {
                     NodeList repositoryUrls = (NodeList) xpath.evaluate(
-                            "//*[local-name()='project']/*[local-name()='repositories']/*[local-name()='repository']/*[local-name()='url']",
+                            "//*[local-name()='project']/*[local-name()='repositories' or local-name()='pluginRepositories']"
+                                    + "/*[local-name()='repository' or local-name()='pluginRepository']"
+                                    + "/*[local-name()='url']",
                             document,
                             XPathConstants.NODESET);
 
@@ -154,12 +164,41 @@ public enum PreconditionError {
                     return false;
                 }
             },
-            "Found non-https repository URL in pom file preventing maven older than 3.8.1");
+            "Found non-https repository URL in pom file preventing maven older than 3.8.1"),
 
     /**
-     * Predicate to check if the flag is applicable for the given Document and XPath
+     * Without its own .mvn directory, Maven searches parent directories for one and applies an unrelated
+     * jvm.config or maven.config (for example ~/.mvn) to the plugin build
      */
-    private final BiFunction<Document, XPath, Boolean> isApplicable;
+    MISSING_MAVEN_CONFIG(
+            (plugin, document, xpath) -> document != null
+                    && !Files.isRegularFile(
+                            plugin.getLocalRepository().resolve(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+            plugin -> {
+                try {
+                    Path mavenConfig = plugin.getLocalRepository().resolve(ArchetypeCommonFile.MAVEN_CONFIG.getPath());
+                    Files.createDirectories(mavenConfig.getParent());
+                    Files.createFile(mavenConfig);
+                    return true;
+                } catch (IOException e) {
+                    plugin.addError("Error creating .mvn/maven.config: " + e.getMessage());
+                    return false;
+                }
+            },
+            "No .mvn/maven.config found. Maven could use a .mvn directory from a parent directory");
+
+    /**
+     * Check if a precondition error applies to a plugin
+     */
+    @FunctionalInterface
+    private interface Applicability {
+        boolean test(Plugin plugin, Document document, XPath xpath);
+    }
+
+    /**
+     * Predicate to check if the flag is applicable for the given plugin, Document and XPath
+     */
+    private final Applicability isApplicable;
 
     /**
      * Remediation function to fix the error transforming plugin before OpenRewrite
@@ -175,24 +214,24 @@ public enum PreconditionError {
     /**
      * Constructor
      *
-     * @param isApplicable Predicate to check if the flag is applicable for the given XML document
+     * @param isApplicable Predicate to check if the flag is applicable for the given plugin and XML document
      */
-    PreconditionError(
-            BiFunction<Document, XPath, Boolean> isApplicable, Function<Plugin, Boolean> remediation, String error) {
+    PreconditionError(Applicability isApplicable, Function<Plugin, Boolean> remediation, String error) {
         this.isApplicable = isApplicable;
         this.remediation = remediation;
         this.error = error;
     }
 
     /**
-     * Check if the flag is applicable for the given Document and XPath
+     * Check if the flag is applicable for the given plugin, Document and XPath
      *
-     * @param Document the XML document
+     * @param plugin   the plugin
+     * @param document the XML document
      * @param xpath    the XPath object
      * @return true if the flag is applicable, false otherwise
      */
-    public boolean isApplicable(Document Document, XPath xpath) {
-        return isApplicable.apply(Document, xpath);
+    public boolean isApplicable(Plugin plugin, Document document, XPath xpath) {
+        return isApplicable.test(plugin, document, xpath);
     }
 
     /**

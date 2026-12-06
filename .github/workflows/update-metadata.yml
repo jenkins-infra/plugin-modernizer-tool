@@ -8,19 +8,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.14'
+          python-version: '3.15'
 
       - name: Install dependencies
         run: pip install -r requirements.txt
 
       - name: Download update_metadata.py script
         run: |
-          mkdir scripts
+          mkdir -p scripts
           curl -sSL https://raw.githubusercontent.com/jenkins-infra/plugin-modernizer-tool/main/scripts/update_metadata.py -o scripts/update_metadata.py
 
       - name: Run updation script
@@ -40,7 +40,7 @@ jobs:
           # Create new branch
           git checkout -b "$BRANCH_NAME"
 
-          git add --all ":!scripts" 
+          git add --all ":!scripts"
           git commit -m "Update PR statuses and branch info in metadata files" || exit 0
 
           # Push to branch (force needed if branch already exists)
@@ -52,5 +52,4 @@ jobs:
                        --head "$BRANCH_NAME" \
                        --base main || \
           gh pr edit "$BRANCH_NAME" --title "chore: update PR statuses and branch info" \
-                                    --body "Automated update of metadata files" 
-                     
+                                    --body "Automated update of metadata files"

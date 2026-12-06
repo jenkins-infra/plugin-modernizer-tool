@@ -73,7 +73,7 @@ public class Settings {
 
     public static final String ADOPTIUM_GITHUB_API_URL = "https://api.github.com/repos/adoptium";
 
-    public static final ComparableVersion MAVEN_MINIMAL_VERSION = new ComparableVersion("3.9.11");
+    public static final ComparableVersion MAVEN_MINIMAL_VERSION = new ComparableVersion("3.9.14");
 
     public static final String REMEDIATION_PLUGIN_PARENT_VERSION;
 
@@ -272,7 +272,7 @@ public class Settings {
 
     public static String getBomArtifactId() {
         String jenkinsVersion = getJenkinsMinimumVersion();
-        if (JENKINS_VERSION_LTS_PATTERN.test(jenkinsVersion) || JENKINS_VERSION_LTS_PATTERN.test(jenkinsVersion)) {
+        if (JENKINS_VERSION_LTS_PATTERN.test(jenkinsVersion)) {
             int lastIndex = jenkinsVersion.lastIndexOf(".");
             String prefix = jenkinsVersion.substring(0, lastIndex);
             return "bom-" + prefix + ".x";
@@ -336,7 +336,10 @@ public class Settings {
     }
 
     private static String getGithubToken() {
-        String token = System.getenv("GH_TOKEN");
+        String token = System.getenv("PLUGIN_MODERNIZER_GH_TOKEN");
+        if (token == null) {
+            token = System.getenv("GH_TOKEN");
+        }
         if (token == null) {
             token = System.getenv("GITHUB_TOKEN");
         }

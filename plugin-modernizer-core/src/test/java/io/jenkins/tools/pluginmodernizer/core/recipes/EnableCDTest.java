@@ -5,6 +5,7 @@ import static org.openrewrite.test.SourceSpecs.text;
 import static org.openrewrite.yaml.Assertions.yaml;
 
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
+import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -76,7 +77,7 @@ class EnableCDTest implements RewriteTest {
     @Test
     void shouldEnableCDForBasicPlugin() {
         rewriteRun(
-                spec -> spec.recipe(new EnableCD()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
                 // language=xml
                 pomXml("""
                     <?xml version="1.0" encoding="UTF-8"?>
@@ -163,7 +164,7 @@ class EnableCDTest implements RewriteTest {
     @Test
     void shouldEnableCDWithRevisionPrefix() {
         rewriteRun(
-                spec -> spec.recipe(new EnableCD()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
                 // language=xml
                 pomXml("""
                     <?xml version="1.0" encoding="UTF-8"?>
@@ -236,7 +237,7 @@ class EnableCDTest implements RewriteTest {
     @Test
     void shouldNotModifyIfAlreadyUsingCD() {
         rewriteRun(
-                spec -> spec.recipe(new EnableCD()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
                 // language=xml
                 pomXml("""
                     <?xml version="1.0" encoding="UTF-8"?>
@@ -278,7 +279,7 @@ class EnableCDTest implements RewriteTest {
     @Test
     void shouldUpdateExistingMavenConfig() {
         rewriteRun(
-                spec -> spec.recipe(new EnableCD()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
                 // language=xml
                 pomXml("""
                     <?xml version="1.0" encoding="UTF-8"?>
@@ -350,9 +351,81 @@ class EnableCDTest implements RewriteTest {
     }
 
     @Test
+    void shouldFillEmptyMavenConfig() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
+                // language=xml
+                pomXml("""
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                        xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                      <modelVersion>4.0.0</modelVersion>
+                      <parent>
+                        <groupId>org.jenkins-ci.plugins</groupId>
+                        <artifactId>plugin</artifactId>
+                        <version>4.87</version>
+                        <relativePath />
+                      </parent>
+                      <artifactId>test-plugin</artifactId>
+                      <version>1.0-SNAPSHOT</version>
+                      <packaging>hpi</packaging>
+                      <properties>
+                        <jenkins.version>2.452.4</jenkins.version>
+                      </properties>
+                      <repositories>
+                        <repository>
+                          <id>repo.jenkins-ci.org</id>
+                          <url>https://repo.jenkins-ci.org/public/</url>
+                        </repository>
+                      </repositories>
+                      <pluginRepositories>
+                        <pluginRepository>
+                          <id>repo.jenkins-ci.org</id>
+                          <url>https://repo.jenkins-ci.org/public/</url>
+                        </pluginRepository>
+                      </pluginRepositories>
+                    </project>
+                    """, """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                        xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                      <modelVersion>4.0.0</modelVersion>
+                      <parent>
+                        <groupId>org.jenkins-ci.plugins</groupId>
+                        <artifactId>plugin</artifactId>
+                        <version>4.87</version>
+                        <relativePath />
+                      </parent>
+                      <artifactId>test-plugin</artifactId>
+                      <version>${changelist}</version>
+                      <packaging>hpi</packaging>
+                      <properties>
+                        <jenkins.version>2.452.4</jenkins.version>
+                        <changelist>999999-SNAPSHOT</changelist>
+                      </properties>
+                      <repositories>
+                        <repository>
+                          <id>repo.jenkins-ci.org</id>
+                          <url>https://repo.jenkins-ci.org/public/</url>
+                        </repository>
+                      </repositories>
+                      <pluginRepositories>
+                        <pluginRepository>
+                          <id>repo.jenkins-ci.org</id>
+                          <url>https://repo.jenkins-ci.org/public/</url>
+                        </pluginRepository>
+                      </pluginRepositories>
+                    </project>
+                    """),
+                text("", "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())
+                        .noTrim()),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+    }
+
+    @Test
     void shouldSkipIfNoPropertiesSection() {
         rewriteRun(
-                spec -> spec.recipe(new EnableCD()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
                 // language=xml
                 pomXml("""
                     <?xml version="1.0" encoding="UTF-8"?>
@@ -387,7 +460,7 @@ class EnableCDTest implements RewriteTest {
     @Test
     void shouldDeleteReleaseDrafterWorkflow() {
         rewriteRun(
-                spec -> spec.recipe(new EnableCD()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
                 // language=xml
                 pomXml("""
                     <?xml version="1.0" encoding="UTF-8"?>
@@ -474,7 +547,7 @@ class EnableCDTest implements RewriteTest {
     @Test
     void shouldConvertRevisionChangelistToChangelist() {
         rewriteRun(
-                spec -> spec.recipe(new EnableCD()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
                 // language=xml
                 pomXml("""
                     <?xml version="1.0" encoding="UTF-8"?>
@@ -551,7 +624,7 @@ class EnableCDTest implements RewriteTest {
         // Test for API plugins like asm-api that use ${revision}-${changelist} format
         // This is a valid CD format and should NOT be modified
         rewriteRun(
-                spec -> spec.recipe(new EnableCD()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
                 // language=xml
                 pomXml("""
                     <?xml version="1.0" encoding="UTF-8"?>
@@ -596,7 +669,7 @@ class EnableCDTest implements RewriteTest {
         // Test for plugins that use ${revision}.${changelist} format
         // This is a valid CD format and should NOT be modified
         rewriteRun(
-                spec -> spec.recipe(new EnableCD()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
                 // language=xml
                 pomXml("""
                     <?xml version="1.0" encoding="UTF-8"?>

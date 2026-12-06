@@ -13,31 +13,30 @@ import org.apache.maven.artifact.versioning.ComparableVersion;
 
 /**
  * JDK enum to compile and build a Jenkins plugin
- * Most of the time only LTS are available, but adding new version would
- * be useful to test compilation for new major LTS version and be ready every
- * 2 years when a new LTS is released.
+ * Most of the time only LTS releases are listed here, but adding a new major version early
+ * is useful to test compilation and be ready when Jenkins adopts a new LTS.
  * See <a href="https://www.jenkins.io/blog/2023/11/06/introducing-2-2-2-java-support-plan/">2+2+2 Jenkins Java support plan</a> for details
  */
 public enum JDK {
 
     /**
-     * Available JDKs
-     * See <a href="https://www.jenkins.io/doc/book/platform-information/support-policy-java/">Java Support Policy</a> for details
+     * Supported JDKs for plugin modernization.
+     * See <a href="https://www.jenkins.io/doc/book/platform-information/support-policy-java/">Java Support Policy</a>.
+     * When adding a JDK for an in-progress Java upgrade, not every constant needs {@code lts = true}
+     * (for example an early-access or weekly build used only during migration).
      */
     JAVA_8(8, true, null, "2.346.1", "1900.v9e128c991ef4"),
     JAVA_11(11, true, "2.164.1", "2.462.3", "2225.v04fa_3929c9b_5"),
-    JAVA_17(17, true, "2.346.1", "2.544", null),
+    JAVA_17(17, true, "2.346.1", "2.541.3", null),
     JAVA_21(21, true, "2.426.1", null, null),
-
-    // TODO: Adapt when LTS is released in March 2026
     JAVA_25(25, true, "2.516.1", null, null);
     /**
-     * The major version
+     * Java major version number.
      */
     private final int major;
 
     /**
-     * If the major
+     * Whether modernization treats this JDK as an LTS release for Jenkins plugins.
      */
     private final boolean lts;
 
@@ -117,8 +116,10 @@ public enum JDK {
     }
 
     /**
-     * Check if the JDK is LTS
-     * @return True if LTS
+     * Whether this JDK is marked as LTS in the modernization model.
+     * Non-LTS entries may exist temporarily while a new Java version is being rolled out.
+     *
+     * @return {@code true} if this constant is LTS
      */
     public boolean isLts() {
         return lts;
@@ -132,7 +133,7 @@ public enum JDK {
      * @throws InterruptedException If an error occurs
      */
     public Path getHome(JdkFetcher jdkFetcher) throws IOException, InterruptedException {
-        return Files.isDirectory(getDefaultSdkMan()) ? getDefaultSdkMan() : jdkFetcher.getJdkPath(major);
+        return Files.isDirectory(getSdkManHome()) ? getSdkManHome() : jdkFetcher.getJdkPath(major);
     }
 
     /**
@@ -201,10 +202,10 @@ public enum JDK {
     }
 
     /**
-     * Get the JDK home for SDK man
-     * @return The JDK home
+     * Get the expected SDKMAN home of this JDK, which is used instead of a downloaded JDK when it exists
+     * @return The JDK home, which may not exist
      */
-    private Path getDefaultSdkMan() {
+    public Path getSdkManHome() {
         return Settings.getDefaultSdkManJava(this.name() + "_HOME");
     }
 
@@ -261,15 +262,27 @@ public enum JDK {
     }
 
     /**
-     * Return the minimum JDK
-     * @param jdks List of JDKS. Can be null or empty
-     * @return The minimum JDK. If the list is empty, return the minimum JDK available
+     * Return the minimum JDK that is both declared in {@code jdks} and supported by
+     * {@code jenkinsVersion}. Falls back to {@code min(jdks)} when either parameter
+     * is absent, or when no declared JDK overlaps the version-supported set.
+     *
+     * @param jdks           JDKs declared by the plugin (e.g. from its Jenkinsfile). Can be null or empty.
+     * @param jenkinsVersion Jenkins core version the plugin targets. Can be null or empty.
+     * @return The minimum compatible JDK, never null.
      */
     public static JDK min(Set<JDK> jdks, String jenkinsVersion) {
-        if (jdks == null || jdks.isEmpty() && jenkinsVersion == null) {
-            return JDK.min();
+        if (jenkinsVersion == null || jenkinsVersion.isEmpty()) {
+            return min(jdks);
         }
-        return JDK.get(jenkinsVersion).stream().min(JDK::compareMajor).orElseThrow();
+        List<JDK> supportedByVersion = get(jenkinsVersion);
+        if (jdks == null || jdks.isEmpty()) {
+            return supportedByVersion.stream().min(JDK::compareMajor).orElse(JDK.min());
+        }
+        // Intersect: lowest JDK that is both in the plugin's declared set and supported by this Jenkins version
+        return jdks.stream()
+                .filter(supportedByVersion::contains)
+                .min(JDK::compareMajor)
+                .orElseGet(() -> min(jdks));
     }
 
     /**

@@ -9,25 +9,34 @@ import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
+import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.apache.maven.shared.invoker.DefaultInvocationRequest;
 import org.apache.maven.shared.invoker.InvocationRequest;
 import org.apache.maven.shared.invoker.InvocationResult;
 import org.apache.maven.shared.invoker.Invoker;
 import org.apache.maven.shared.invoker.MavenInvocationException;
+import org.openrewrite.CsvDataTableStore;
+import org.openrewrite.table.SourcesFileResults;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+@Singleton
 public class MavenInvoker {
 
     /**
@@ -95,7 +104,7 @@ public class MavenInvoker {
      */
     public void collectMetadata(Plugin plugin) {
         LOG.info("Collecting metadata for plugin {}... Please be patient", plugin);
-        invokeGoals(plugin, getSingleRecipeArgs(Settings.FETCH_METADATA_RECIPE));
+        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false));
         LOG.info("Done");
     }
 
@@ -109,25 +118,122 @@ public class MavenInvoker {
                 "Running recipes {} for plugin {}... Please be patient",
                 config.getRecipe().getName(),
                 plugin);
-        invokeGoals(plugin, getSingleRecipeArgs(config.getRecipe()));
+        plugin.setAppliedRecipes(null);
+        Set<Path> previousDatatables = findDatatableDirectories(plugin);
+        boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(config.getRecipe().getName());
+        try {
+            invokeGoals(
+                    plugin,
+                    getRewritePomFile(plugin, config.getRecipe()),
+                    getSingleRecipeArgs(plugin, config.getRecipe(), true));
+        } finally {
+            if (addCodeOwner) {
+                removeAddCodeOwnerRewriteConfig(plugin);
+            }
+        }
+        if (!plugin.hasErrors() && previousDatatables != null) {
+            collectAppliedRecipes(plugin, previousDatatables);
+        }
         LOG.info("Done");
     }
 
+    private static final String ADD_CODE_OWNER_RECIPE = "io.jenkins.tools.pluginmodernizer.AddCodeOwner";
+
+    private static final String ADD_CODE_OWNER_LOCAL_RECIPE = "io.jenkins.tools.pluginmodernizer.AddCodeOwner.local";
+
     /**
-     * Get the rewrite arguments to be executed for metadata collection
+     * Build arguments for a rewrite invocation.
+     * @param plugin The plugin to run the rewrite on
+     * @param recipe The recipe to run
+     * @param exportDatatables Whether to export recipe results
      * @return The list of arguments to be passed to the rewrite plugin
      */
-    private String[] getSingleRecipeArgs(Recipe recipe) {
+    private String[] getSingleRecipeArgs(Plugin plugin, Recipe recipe, boolean exportDatatables) {
         List<String> goals = new ArrayList<>();
-        goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":run");
+        String goal = recipe.isSkipVerification() ? "runNoFork" : "run";
+        goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":" + goal);
         goals.add("-Denforcer.skip=true");
         goals.add("-Dhpi.validate.skip=true");
         goals.add("-Dmaven.antrun.skip=true");
+        goals.add("-Dmaven.javadoc.skip=true");
         goals.add("-Dmaven.repo.local=%s".formatted(config.getMavenLocalRepo()));
-        goals.add("-Drewrite.activeRecipes=" + recipe.getName());
+        String activeRecipe = recipe.getName();
+        if (ADD_CODE_OWNER_RECIPE.equals(recipe.getName())) {
+            writeAddCodeOwnerRewriteConfig(plugin);
+            activeRecipe = ADD_CODE_OWNER_LOCAL_RECIPE;
+        }
+        goals.add("-Drewrite.activeRecipes=" + activeRecipe);
+        if (exportDatatables) {
+            goals.add("-Drewrite.exportDatatables=true");
+        }
         goals.add("-Drewrite.recipeArtifactCoordinates=io.jenkins.plugin-modernizer:plugin-modernizer-core:"
                 + config.getVersion());
         return goals.toArray(String[]::new);
+    }
+
+    @Nullable
+    private Set<Path> findDatatableDirectories(Plugin plugin) {
+        Path directory = plugin.getLocalRepository().resolve("target/rewrite/datatables");
+        if (!Files.exists(directory)) {
+            return Set.of();
+        }
+        try (var directories = Files.list(directory)) {
+            return directories.filter(Files::isDirectory).collect(Collectors.toSet());
+        } catch (IOException e) {
+            LOG.warn("Could not locate recipe results for {}. Keeping the full PR description.", plugin, e);
+            return null;
+        }
+    }
+
+    private void collectAppliedRecipes(Plugin plugin, Set<Path> previousDatatables) {
+        Set<Path> directories = findDatatableDirectories(plugin);
+        if (directories == null) {
+            return;
+        }
+        Set<String> recipes = new HashSet<>();
+        try {
+            for (Path directory : directories) {
+                if (previousDatatables.contains(directory)) {
+                    continue;
+                }
+                try (var store = new CsvDataTableStore(directory);
+                        var rows = store.getRows(SourcesFileResults.class, null)) {
+                    rows.forEach(row -> recipes.add(row.getRecipe()));
+                }
+            }
+            if (!recipes.isEmpty()) {
+                plugin.setAppliedRecipes(recipes);
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Could not read recipe results for {}. Keeping the full PR description.", plugin, e);
+        }
+    }
+
+    private void writeAddCodeOwnerRewriteConfig(Plugin plugin) {
+        Path rewriteConfig = plugin.getLocalRepository().resolve("rewrite.yml");
+        String yaml = String.format(
+                "---%n"
+                        + "type: specs.openrewrite.org/v1beta/recipe%n"
+                        + "name: %s%n"
+                        + "recipeList:%n"
+                        + "  - io.jenkins.tools.pluginmodernizer.core.recipes.AddCodeOwner:%n"
+                        + "      artifactId: %s%n",
+                ADD_CODE_OWNER_LOCAL_RECIPE, plugin.getName());
+        try {
+            Files.writeString(rewriteConfig, yaml);
+            LOG.debug("Wrote AddCodeOwner rewrite config to {}", rewriteConfig);
+        } catch (IOException e) {
+            throw new ModernizerException(
+                    "Failed to write AddCodeOwner rewrite configuration for " + plugin.getName(), e);
+        }
+    }
+
+    private void removeAddCodeOwnerRewriteConfig(Plugin plugin) {
+        try {
+            Files.deleteIfExists(plugin.getLocalRepository().resolve("rewrite.yml"));
+        } catch (IOException e) {
+            LOG.warn("Failed to remove temporary rewrite.yml for {}", plugin.getName(), e);
+        }
     }
 
     /**
@@ -136,9 +242,19 @@ public class MavenInvoker {
      * @param goals The list of goals to run
      */
     private void invokeGoals(Plugin plugin, String... goals) {
-        validatePom(plugin);
+        invokeGoals(plugin, getMavenPomFile(plugin), goals);
+    }
+
+    private void invokeGoals(Plugin plugin, File pomFile, String... goals) {
+        validatePom(plugin, pomFile);
         try {
-            InvocationRequest request = createInvocationRequest(plugin, goals);
+            InvocationRequest request = createInvocationRequest(pomFile, goals);
+            // Parent 2.x compiles with source 1.${java.level}, which JDK 20+ rejects for java.level 7.
+            // Only java.level overrides it because the compiler source is configured explicitly
+            if (new StaticPomParser(pomFile.getAbsolutePath()).hasPluginParentBelow3()) {
+                LOG.debug("Forcing java.level=8 for plugin {} using a plugin parent below 3.x", plugin);
+                request.addArg("-Djava.level=8");
+            }
             JDK jdk = plugin.getJDK();
             if (jdk != null) {
                 Path jdkPath = jdk.getHome(jdkFetcher);
@@ -171,12 +287,23 @@ public class MavenInvoker {
      * Validate a pom exist for the given plugin
      * @param plugin The plugin to validate
      */
-    private void validatePom(Plugin plugin) {
-        LOG.debug("Check POM exist for plugin: {}", plugin);
-        if (!plugin.getLocalRepository().resolve("pom.xml").toFile().isFile()) {
+    private void validatePom(Plugin plugin, File pomFile) {
+        LOG.debug("Check POM exist for plugin {}: {}", plugin, pomFile);
+        if (!pomFile.isFile()) {
             plugin.addError("POM file not found");
             throw new PluginProcessingException("POM file not found", plugin);
         }
+    }
+
+    private File getMavenPomFile(Plugin plugin) {
+        return plugin.getMavenPomDirectory().resolve("pom.xml").toFile();
+    }
+
+    private File getRewritePomFile(Plugin plugin, Recipe recipe) {
+        Path pomDirectory = ADD_CODE_OWNER_RECIPE.equals(recipe.getName())
+                ? plugin.getLocalRepository()
+                : plugin.getMavenPomDirectory();
+        return pomDirectory.resolve("pom.xml").toFile();
     }
 
     /**
@@ -315,7 +442,7 @@ public class MavenInvoker {
 
         Path detected = detectMavenHome();
         if (detected != null && isValidMavenHome(detected)) {
-            LOG.info("Detected Maven home from PATH: " + sanitize(detected.toString()));
+            LOG.debug("Detected Maven home from PATH: " + sanitize(detected.toString()));
             config.setMavenHome(detected);
             return detected;
         }
@@ -349,10 +476,10 @@ public class MavenInvoker {
      * @param args The list of args
      * @return The invocation request
      */
-    private InvocationRequest createInvocationRequest(Plugin plugin, String... args) {
+    private InvocationRequest createInvocationRequest(File pomFile, String... args) {
         InvocationRequest request = new DefaultInvocationRequest();
         request.setMavenHome(getEffectiveMavenHome().toFile());
-        request.setPomFile(plugin.getLocalRepository().resolve("pom.xml").toFile());
+        request.setPomFile(pomFile);
         request.addArgs(List.of(args));
         if (Config.isDebug()) {
             request.addArg("-X");

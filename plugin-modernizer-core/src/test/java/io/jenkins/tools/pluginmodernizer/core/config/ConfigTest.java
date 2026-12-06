@@ -57,6 +57,23 @@ public class ConfigTest {
     }
 
     @Test
+    public void testReconfigure() {
+        Config config = Config.builder()
+                .withRecipe(Settings.FETCH_METADATA_RECIPE)
+                .withDryRun(true)
+                .build();
+        assertTrue(config.isFetchMetadataOnly());
+        Recipe recipe = Mockito.mock(Recipe.class);
+        Mockito.doReturn("recipe1").when(recipe).getName();
+
+        config.reconfigure(recipe, false);
+
+        assertEquals(recipe, config.getRecipe());
+        assertFalse(config.isDryRun());
+        assertFalse(config.isFetchMetadataOnly());
+    }
+
+    @Test
     public void testConfigBuilderWithDefaultValues() {
         Config config = Config.builder().build();
 

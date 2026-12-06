@@ -16,7 +16,7 @@ Using OpenRewrite Recipes for Plugin Modernization or Automation Plugin Build Me
 
 Plugin Modernizer is a generic CLI tool designed to automate the modernization of Jenkins plugins. It utilizes OpenRewrite recipes to apply transformations to the plugin, validating the applied transformations and creating pull requests with the results.
 
-The CLI tool is also used to collect metadata from Jenkins plugins modernization, such as the plugin's dependencies (including transitive) or JDKs used for building the plugin. Such metadata is pushed to a public [metadata repository](https://github.com/jenkins-infra/metadata-plugin-modernizer/) and planned to be integrated with existing Jenkins tooling such as 
+The CLI tool is also used to collect metadata from Jenkins plugins modernization, such as the plugin's dependencies (including transitive) or JDKs used for building the plugin. Such metadata is pushed to a public [metadata repository](https://github.com/jenkins-infra/metadata-plugin-modernizer/) and planned to be integrated with existing Jenkins tooling such as
 
 - [Jenkins Plugin Site](https://plugins.jenkins.io/)
 - [Jenkins statistics](https://stats.jenkins.io/)
@@ -73,7 +73,7 @@ With over 2000 plugins in Jenkins, keeping them updated manually is a daunting t
 ## Getting Started
 
 ### Requirements
-- Maven version 3.9.12 or later, or mvnd
+- Maven 3.9.14 or later, or mvnd
 - Java 25 ([Eclipse Temurin](https://adoptium.net/temurin/releases) recommended)
 
 ### Build
@@ -84,8 +84,7 @@ mvn clean install
 
 ### Using the tool
 
-
-The CLI is distributed by Homebrew and Scoop and it can be installed using the following command
+The CLI is distributed by Homebrew, Scoop, and Nix.
 
 1) Using Homebrew
 
@@ -126,9 +125,23 @@ Then install the plugin-modernizer-tool
 scoop install plugin-modernizer
 ```
 
+3) Using Nix
+
+Install the flake with Nix:
+
+```
+nix profile install github:jenkins-infra/plugin-modernizer-tool
+```
+
+Or run it without installing:
+
+```
+nix run github:jenkins-infra/plugin-modernizer-tool -- --help
+```
+
 ### Setup
 This tool requires forking repositories from GitHub, so you need to set the GitHub token and GitHub owner as environment variables.
-Use either `GH_TOKEN` or `GITHUB_TOKEN` for the GitHub token, and either `GH_OWNER` or `GITHUB_OWNER` for the GitHub owner.
+Use `PLUGIN_MODERNIZER_GH_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` for the GitHub token, and either `GH_OWNER` or `GITHUB_OWNER` for the GitHub owner.
 Alternatively, you can pass the GitHub owner through the CLI option `-g` or `--github-owner`.
 
 Generate a GitHub Token:
@@ -145,7 +158,7 @@ Your classic token should have the following scopes:
 Set Environment Variables:
 
 Open your terminal and set the `GH_TOKEN` and `GH_OWNER` environment variables:
-    
+
 ```shell
 export GH_TOKEN=your_generated_token
 export GH_OWNER=your_github_username
@@ -211,19 +224,16 @@ source <(plugin-modernizer generate-completion)
 
 - `--debug`: (optional) Enables debug mode. Defaults to false.
 
-- `--allow-deprecated-plugins`: (optional) **Allow modernization of deprecated plugins.**  
+- `--allow-deprecated-plugins`: (optional) **Allow modernization of deprecated plugins.**
   _Use with caution: This flag enables modernization and metadata collection for plugins that are marked as deprecated. Intended for new maintainers or development environments only. By default, deprecated plugins are blocked from modernization for safety._
 
 - `--cache-path`: (optional) Custom path to the cache directory. Defaults to `${user.home}/.cache/jenkins-plugin-modernizer-cli`.
 
 
-- `--maven-home`: (optional) Path to the Maven home directory. Required if both `MAVEN_HOME` and `M2_HOME` environment variables are not set. The minimum required version is 3.9.11.
+- `--maven-home`: (optional) Path to the Maven home directory. Required if both `MAVEN_HOME` and `M2_HOME` environment variables are not set. The minimum required version is 3.9.14.
 
 
-- `--clean-local-data` (optional) Deletes the local plugin directory before running the tool.
-
-
-- `--version` or `-v`: (optional) Displays the version of the Plugin Modernizer tool.
+- `--version` or `-V`: (optional) Displays the version of the Plugin Modernizer tool.
 
 
 - `--help` or `-h`: (optional) Displays the help
@@ -291,7 +301,7 @@ Pass the plugin names directly using the `-p` or `--plugins option`. The expecte
 ```shell
 plugin-modernizer --plugins git,git-client,jobcacher --recipe AddPluginsBom
 ```
-Here, `git`, `git-client`, and `jobcacher` are plugin artifact IDs (also known as plugin names), while `AddPluginsBom` and `AddCodeOwners` are recipe names. For more details about available recipes, refer to the [recipe_data.yaml](plugin-modernizer-core/src/main/resources/recipe_data.yaml) file.
+Here, `git`, `git-client`, and `jobcacher` are plugin artifact IDs (also known as plugin names), while `AddPluginsBom` is a recipe name. For more details about available recipes, refer to the [recipes.yml](plugin-modernizer-core/src/main/resources/META-INF/rewrite/recipes.yml) file or run `plugin-modernizer recipes`.
 
 ### Plugin file option
 
@@ -303,7 +313,7 @@ plugin-modernizer run --plugin-file path/to/plugin-file --recipe AddPluginsBom
 ```
 
 ## Configuring Environmental Variables
-- `GITHUB_TOKEN` or `GH_TOKEN`: (required) GitHub Token.
+- `PLUGIN_MODERNIZER_GH_TOKEN`, `GITHUB_TOKEN`, or `GH_TOKEN`: (required) GitHub Token.
 
 - `GITHUB_OWNER` or `GH_OWNER`: (required) GitHub username or organization name. Can also be passed through the CLI option `-g` or `--github-owner`.
 
@@ -315,9 +325,9 @@ plugin-modernizer run --plugin-file path/to/plugin-file --recipe AddPluginsBom
 
 - `OPT_OUT_PLUGINS_URL`: (optional) Opt Out Plugins URL (.json file containing list of plugins that have opted out for receiving PRs). Can also be passed through the CLI option `--opt-out-plugins-url`. Defaults to this [url](https://raw.githubusercontent.com/jenkins-infra/metadata-plugin-modernizer/main/opt-out-plugins.json) .
 
-- `MAVEN_HOME` or `M2_HOME`: (required) Path to Maven home directory. Can also be passed through the CLI option `-m` or `--maven-home`.
+- `MAVEN_HOME` or `M2_HOME`: (required) Path to Maven home directory. Can also be passed through the CLI option `--maven-home`.
 
-- `CACHE_DIR`: (optional) Path to cache directory. Can also be passed through the CLI option `-c` or `--cache-path`.
+- `CACHE_DIR`: (optional) Path to cache directory. Can also be passed through the CLI option `--cache-path`.
 
 ## Examples
 
@@ -333,7 +343,7 @@ The above command creates pull requests in the respective remote repositories af
 ```shell
 plugin-modernizer run --plugins bmc-change-manager-imstm --recipe AddPluginsBom --allow-deprecated-plugins
 ```
-This command will allow modernization and metadata collection for the deprecated plugin `bmc-change-manager-imstm`.  
+This command will allow modernization and metadata collection for the deprecated plugin `bmc-change-manager-imstm`.
 **Warning:** Only use `--allow-deprecated-plugins` if you are a maintainer or have a valid reason to modernize a deprecated plugin.
 
 ### with dry-run
@@ -384,11 +394,11 @@ This command will run the Plugin Modernizer Tool inside the Docker container usi
 
 ## Running with GitPod
 
-You can try this tool directly in your browser if you have a GitPod account connected to GitHub.  
-If you already have the [GitPod extension](https://www.gitpod.io/docs/configure/user-settings/browser-extension) installed in your browser, you can open a workspace for this project by clicking the big green "Open" button next to "Code."  
-If you haven’t installed the GitPod extension yet, you can access a workspace by clicking [this link](https://gitpod.io/?autostart=true#https://github.com/jenkins-infra/plugin-modernizer-tool).  
+You can try this tool directly in your browser if you have a GitPod account connected to GitHub.
+If you already have the [GitPod extension](https://www.gitpod.io/docs/configure/user-settings/browser-extension) installed in your browser, you can open a workspace for this project by clicking the big green "Open" button next to "Code."
+If you haven’t installed the GitPod extension yet, you can access a workspace by clicking [this link](https://gitpod.io/?autostart=true#https://github.com/jenkins-infra/plugin-modernizer-tool).
 
-Please note that the Plugin Modernizer Tool has not yet been installed in the workspace as a standalone binary. However, you can still use it by running the following command:  
+Please note that the Plugin Modernizer Tool has not yet been installed in the workspace as a standalone binary. However, you can still use it by running the following command:
 `java -jar plugin-modernizer-cli/target/jenkins-plugin-modernizer-999999-SNAPSHOT.jar [...]`
 
 ## Reproducibility
@@ -434,7 +444,7 @@ conditions: []
 recipeList: []
 ```
 
-Then run openrewrite with the following command 
+Then run openrewrite with the following command
 
 ```shell
 mvn org.openrewrite.maven:rewrite-maven-plugin:dryRun -Drewrite.recipeArtifactCoordinates=org.openrewrite.recipe:rewrite-jenkins:0.19.0 -Drewrite.activeRecipes=io.jenkins.tools.pluginmodernizer.Debug

@@ -177,6 +177,32 @@ public class CommandLineITCase {
     @Test
     @Tag("Slow")
     @Execution(ExecutionMode.CONCURRENT)
+    public void testSubcommandHelp() throws Exception {
+        Invoker invoker = buildInvoker();
+
+        // Test --help on all subcommands
+        for (String subcommand :
+                List.of("validate", "run", "dry-run", "cleanup", "recipes", "build-metadata", "version")) {
+            Path logFile = setupLogs("testSubcommandHelp-" + subcommand);
+            InvocationResult result = invoker.execute(buildRequest(subcommand + " --help", logFile));
+            assertAll(
+                    () -> assertEquals(0, result.getExitCode(), subcommand + " --help should exit 0"),
+                    () -> assertTrue(
+                            Files.readAllLines(logFile).stream()
+                                    .anyMatch(line -> line.contains("Usage:")
+                                            || line.contains("plugin-modernizer " + subcommand)),
+                            subcommand + " --help should print usage"));
+        }
+
+        // Test -h on validate
+        Path logFileShort = setupLogs("testSubcommandHelp-validate-h");
+        InvocationResult resultShort = invoker.execute(buildRequest("validate -h", logFileShort));
+        assertEquals(0, resultShort.getExitCode(), "validate -h should exit 0");
+    }
+
+    @Test
+    @Tag("Slow")
+    @Execution(ExecutionMode.CONCURRENT)
     public void testCleanupWithDryRun() throws Exception {
         Path logFile = setupLogs("testCleanupWithDryRun");
         Invoker invoker = buildInvoker();
@@ -773,9 +799,9 @@ public class CommandLineITCase {
                     () -> assertTrue(Files.readAllLines(logFile).stream()
                             .anyMatch(line -> line.matches("(.*)Dry run mode. Changes were made on (.*)"))));
 
-            // Check that CODEOWNERS file was created in the plugin module subdirectory
-            Path codeownersPath = targetPath.resolve("test-plugin").resolve(ArchetypeCommonFile.CODEOWNERS.getPath());
-            assertTrue(Files.exists(codeownersPath), "Code owner file was not created in plugin module subdirectory");
+            // Check that CODEOWNERS file was created at the repository root
+            Path codeownersPath = targetPath.resolve(ArchetypeCommonFile.CODEOWNERS.getPath());
+            assertTrue(Files.exists(codeownersPath), "Code owner file was not created at repository root");
 
             // Verify correct team name is used (plugin artifactId, not parent artifactId)
             List<String> codeownersLines = Files.readAllLines(codeownersPath);
@@ -887,6 +913,7 @@ public class CommandLineITCase {
         properties.put("exec.executable", javaHome.resolve("bin/java").toString());
         LOG.debug("Using java executable: {}", properties.get("exec.executable"));
         properties.put("test.cliArgs", args);
+        properties.put("test.argLine", System.getProperty("test.argLine", ""));
         request.setProperties(properties);
 
         // Other options

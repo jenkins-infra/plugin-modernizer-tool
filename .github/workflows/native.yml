@@ -1,0 +1,93 @@
+name: Native CLI
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Version of the executables, defaults to the development version
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: native (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch_64
+          - os: macos-latest
+            platform: osx-aarch_64
+          - os: windows-latest
+            platform: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ inputs.version || '999999-SNAPSHOT' }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+
+      # Same Mandrel as the Quarkus native builder image
+      - name: Set up Mandrel
+        if: runner.os != 'macOS'
+        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
+        with:
+          distribution: mandrel
+          version: mandrel-25.0.5.1-Final
+          java-version: "25"
+          cache: maven
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # setup-graalvm looks for a "darwin" Mandrel archive, Mandrel publishes it as "macos"
+      - name: Set up Mandrel (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MANDREL_VERSION: 25.0.5.1-Final
+          # https://github.com/graalvm/mandrel/releases/download/mandrel-25.0.5.1-Final/mandrel-java25-macos-aarch64-25.0.5.1-Final.tar.gz.sha256
+          CHECKSUM: c6f227e5c08f9726abb6b2e6856e2105139bb3fb002582e70f49e18a67255213
+        run: |
+          archive="mandrel-java25-macos-aarch64-${MANDREL_VERSION}.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/graalvm/mandrel/releases/download/mandrel-${MANDREL_VERSION}/${archive}"
+          echo "$CHECKSUM  $RUNNER_TEMP/$archive" | shasum -a 256 --check
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          home="$RUNNER_TEMP/mandrel-java25-${MANDREL_VERSION}/Contents/Home"
+          echo "JAVA_HOME=$home" >> "$GITHUB_ENV"
+          echo "GRAALVM_HOME=$home" >> "$GITHUB_ENV"
+          echo "$home/bin" >> "$GITHUB_PATH"
+          "$home/bin/native-image" --version
+
+      - name: Build and test the native executable
+        shell: bash
+        run: >-
+          mvn -B -ntp verify -Dnative
+          -pl plugin-modernizer-cli -am
+          -Dchangelist="$VERSION"
+          -Dtest=None -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          ext=""
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
+          mkdir -p dist
+          cp "plugin-modernizer-cli/target/jenkins-plugin-modernizer-${VERSION}${ext}" "dist/jenkins-plugin-modernizer-${VERSION}-${{ matrix.platform }}${ext}"
+          cli="dist/jenkins-plugin-modernizer-${VERSION}-${{ matrix.platform }}${ext}"
+          "$cli" --version
+          "$cli" recipes
+
+      - name: Upload executable
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: native-${{ matrix.platform }}
+          path: dist/
+          retention-days: 7

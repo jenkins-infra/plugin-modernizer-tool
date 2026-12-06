@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.model;
 
+import edu.umd.cs.findbugs.annotations.Nullable;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.MetadataFlag;
@@ -66,6 +67,12 @@ public class Plugin {
      * Local repository path if local plugin
      */
     private Path localRepository;
+
+    /**
+     * Maven module path for multi-module plugins. When set, Maven goals run against this module
+     * while {@link #getLocalRepository()} continues to point at the repository root.
+     */
+    private Path mavenModulePath;
 
     /**
      * Repository name under the jenkinsci organization
@@ -144,6 +151,9 @@ public class Plugin {
      * List of modified files(added, modified, deleted) in the plugin
      */
     private final List<String> modifiedFiles = new LinkedList<>();
+
+    @Nullable
+    private Set<String> appliedRecipes;
 
     /**
      * Tags to apply on pull request for the applied changes
@@ -587,6 +597,17 @@ public class Plugin {
     }
 
     /**
+     * Directory containing the pom.xml Maven should use when running goals for this plugin.
+     * @return Maven module directory
+     */
+    public Path getMavenPomDirectory() {
+        if (mavenModulePath != null) {
+            return mavenModulePath;
+        }
+        return getLocalRepository();
+    }
+
+    /**
      * Get the local metadata repository path
      * @return Local metadata repository path
      */
@@ -678,7 +699,8 @@ public class Plugin {
                 "Compiling plugin {} with JDK {} ... Please be patient",
                 name,
                 this.getJDK().getMajor());
-        maven.invokeGoal(this, "compile", "-Dhpi.validate.skip=true", "-Dmaven.antrun.skip=true");
+        maven.invokeGoal(
+                this, "compile", "-Dhpi.validate.skip=true", "-Dmaven.antrun.skip=true", "-Dmaven.javadoc.skip=true");
         if (!hasErrors()) {
             LOG.info("Done");
         }
@@ -700,7 +722,8 @@ public class Plugin {
                 "-Pquick-build",
                 "-Denforcer.skip=true",
                 "-Dhpi.validate.skip=true",
-                "-Dmaven.antrun.skip=true");
+                "-Dmaven.antrun.skip=true",
+                "-Dmaven.javadoc.skip=true");
         if (!hasErrors()) {
             LOG.info("Done");
         }
@@ -719,7 +742,8 @@ public class Plugin {
                 "Verifying plugin {} with JDK {}... Please be patient",
                 name,
                 this.getJDK().getMajor());
-        maven.invokeGoal(this, "verify");
+        maven.invokeGoal(
+                this, "verify", "-Dhpi.validate.skip=true", "-Dmaven.antrun.skip=true", "-Dmaven.javadoc.skip=true");
         LOG.info("Done");
     }
 
@@ -760,27 +784,31 @@ public class Plugin {
     }
 
     /**
+     * Static parse of the pom file and check for patterns preventing a minimal build
+     * @return The precondition errors applicable to the current working tree
+     */
+    public Set<PreconditionError> findPreconditionErrors() {
+        XPath xpath = XPathFactory.newInstance().newXPath();
+        Document document = staticPomParse(getLocalRepository().resolve("pom.xml"));
+        return Arrays.stream(PreconditionError.values())
+                .filter(error -> error.isApplicable(this, document, xpath))
+                .collect(Collectors.toSet());
+    }
+
+    /**
      * Collect plugin metadata
      * @param maven The maven invoker instance
      */
     public void collectMetadata(MavenInvoker maven) {
 
-        XPathFactory xPathFactory = XPathFactory.newInstance();
-        XPath xpath = xPathFactory.newXPath();
-
-        // Static parse of the pom file and check for pattern preventing minimal build
-        Path pom = getLocalRepository().resolve("pom.xml");
         if (!getLocalRepository().resolve("target").toFile().mkdir()) {
             LOG.trace("Failed to create target directory for plugin {}", name);
         }
-        Document document = staticPomParse(pom);
 
         // Collect precondition errors
         PluginMetadata pluginMetadata = new PluginMetadata();
         pluginMetadata.setCacheManager(buildPluginTargetDirectoryCacheManager());
-        pluginMetadata.setErrors(Arrays.stream(PreconditionError.values())
-                .filter(error -> error.isApplicable(document, xpath))
-                .collect(Collectors.toSet()));
+        pluginMetadata.setErrors(findPreconditionErrors());
 
         if (!pluginMetadata.getErrors().isEmpty()) {
             LOG.debug("Precondition errors found for plugin {}", name);
@@ -1196,6 +1224,20 @@ public class Plugin {
     }
 
     /**
+     * Null means recipe results are unavailable.
+     */
+    public void setAppliedRecipes(@Nullable Set<String> recipes) {
+        appliedRecipes = recipes == null ? null : Set.copyOf(recipes);
+    }
+
+    /**
+     * Include the section if a recipe applied or results are unavailable.
+     */
+    public boolean shouldDescribeRecipe(String... recipeNames) {
+        return appliedRecipes == null || Arrays.stream(recipeNames).anyMatch(appliedRecipes::contains);
+    }
+
+    /**
      * Build cache manager for this plugin
      * @return Cache manager
      */
@@ -1243,10 +1285,11 @@ public class Plugin {
     }
 
     /**
-     * Adjusts the localRepository path if this is a multi-module Maven project.
-     * For multi-module projects (packaging=pom), searches for the actual Jenkins plugin module
-     * (packaging=hpi) and updates the localRepository to point to that module.
-     * This ensures that OpenRewrite recipes operate on the correct pom.xml with the correct artifactId.
+     * Adjusts Maven paths if this is a multi-module project.
+     * For multi-module projects (packaging=pom), searches for the Jenkins plugin module
+     * (packaging=hpi) and records it as {@link #getMavenPomDirectory()}.
+     * Local plugins also update {@link #getLocalRepository()} to that module; remote plugins
+     * keep the repository root for git operations.
      */
     public void adjustForMultiModule() {
         // Get the actual local repository path (handles both local and remote plugins)
@@ -1274,17 +1317,12 @@ public class Plugin {
 
                 if (pluginModule != null) {
                     LOG.info("Found Jenkins plugin module at: {}", pluginModule);
-
-                    // For non-local plugins, we need to make them "local" so getLocalRepository()
-                    // uses our custom path instead of calculating it
-                    if (!isLocal()) {
-                        withLocal(true);
-                        localRepository = pluginModule;
-                        LOG.info("Adjusted to plugin module at: {}", localRepository);
-                    } else {
-                        // For local plugins, just update the path
+                    mavenModulePath = pluginModule;
+                    if (isLocal()) {
                         localRepository = pluginModule;
                         LOG.info("Adjusted local plugin to module at: {}", localRepository);
+                    } else {
+                        LOG.info("Adjusted Maven module path to: {}", mavenModulePath);
                     }
                 } else {
                     LOG.warn(
@@ -1308,7 +1346,7 @@ public class Plugin {
      */
     private Path findJenkinsPluginModule(Path rootPath) {
         try (Stream<Path> paths = Files.walk(rootPath, 2)) { // Search up to 2 levels deep
-            return paths.filter(Files::isDirectory)
+            List<Path> pluginModules = paths.filter(Files::isDirectory)
                     .filter(dir -> !dir.equals(rootPath)) // Skip root directory
                     .filter(dir -> Files.exists(dir.resolve("pom.xml")))
                     .filter(dir -> {
@@ -1322,11 +1360,26 @@ public class Plugin {
                             return false;
                         }
                     })
+                    .toList();
+            return pluginModules.stream()
+                    .filter(this::moduleArtifactIdMatchesPluginName)
                     .findFirst()
+                    .or(() -> pluginModules.stream().findFirst())
                     .orElse(null);
         } catch (IOException e) {
             LOG.warn("Error searching for plugin module in {}: {}", rootPath, e.getMessage());
             return null;
+        }
+    }
+
+    private boolean moduleArtifactIdMatchesPluginName(Path modulePath) {
+        try {
+            StaticPomParser parser =
+                    new StaticPomParser(modulePath.resolve("pom.xml").toString());
+            return name.equals(parser.getArtifactId());
+        } catch (Exception e) {
+            LOG.debug("Failed to parse pom.xml in {}: {}", modulePath, e.getMessage());
+            return false;
         }
     }
 

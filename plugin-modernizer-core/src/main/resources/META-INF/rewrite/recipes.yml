@@ -44,7 +44,7 @@ recipeList:
       overwriteExisting: false
       fileContents: |
         target
-        
+
         # mvn hpi:run
         work
 
@@ -53,7 +53,7 @@ recipeList:
         *.iws
         *.ipr
         .idea
-        
+
         # Eclipse project files
         .settings
         .classpath
@@ -81,12 +81,12 @@ recipeList:
           pull_request:
             types: [opened, synchronize, reopened]
           workflow_dispatch:
-        
+
         permissions:
           security-events: write
           contents: read
           actions: read
-        
+
         jobs:
           security-scan:
             uses: jenkins-infra/jenkins-security-scan/.github/workflows/jenkins-security-scan.yaml@v2
@@ -97,7 +97,7 @@ recipeList:
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.AddPluginsBom
 displayName: Add plugins BOM
-description: Add the Jenkins BOM to the dependenciesManagement section of the pom.xml.
+description: Add the Jenkins BOM to the dependencyManagement section of the pom.xml.
 tags: ['chore', 'dependencies']
 recipeList:
   - org.openrewrite.jenkins.AddPluginsBom
@@ -121,7 +121,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty:
       key: ban-junit4-imports.skip
       value: false
-  - io.jenkins.tools.pluginmodernizer.core.recipes.AnnotateWithJenkins  
+  - io.jenkins.tools.pluginmodernizer.core.recipes.AnnotateWithJenkins
   - org.openrewrite.java.testing.junit5.UpdateTestAnnotation
   - org.openrewrite.java.testing.junit5.UpdateBeforeAfterAnnotations
   - org.openrewrite.java.ChangeType:  #org.openrewrite.java.testing.junit5.IgnoreToDisabled
@@ -277,12 +277,20 @@ recipeList:
   - org.openrewrite.java.jackson.UpgradeJackson_2_3
 ---
 type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.core.recipes.AddCodeOwner
+displayName: Add plugin developer team to CODEOWNERS
+description: Adds the plugin developer team to CODEOWNERS using the update center artifact ID.
+tags: ['condition']
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.AddCodeOwner
+---
+type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.AddCodeOwner
 displayName: Add CODEOWNERS file
 description: Adds a CODEOWNERS file to a Jenkins plugin.
 tags: ['chore', 'skip-verification']
 recipeList:
-  - org.openrewrite.jenkins.github.AddTeamToCodeowners
+  - io.jenkins.tools.pluginmodernizer.core.recipes.AddCodeOwner
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.UpgradeParent4Version
@@ -328,9 +336,9 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.UpdateScmUrl
   - io.jenkins.tools.pluginmodernizer.UpgradeParent6Version
   - io.jenkins.tools.pluginmodernizer.core.recipes.UpgradeJenkinsVersion:
-      minimumVersion: 2.528.3
+      minimumVersion: ${jenkins.core.minimum.version}
   - io.jenkins.tools.pluginmodernizer.core.recipes.UpgradeJenkinsTestHarnessVersion:
-      jenkinsVersion: 2.528.3
+      jenkinsVersion: ${jenkins.core.minimum.version}
   - org.openrewrite.java.ChangePackage:  #deprecating
       oldPackageName: com.gargoylesoftware.htmlunit
       newPackageName: org.htmlunit
@@ -360,11 +368,12 @@ recipeList:
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.RemoveDependencyVersionOverride
 displayName: Remove dependency version override
-description: Remove dependencies version override if managed from parent or bom.
+description: Remove dependency version override if managed from parent or bom.
 tags: ['dependencies']
 recipeList:
   - org.openrewrite.maven.RemoveRedundantDependencyVersions:
       onlyIfVersionsMatch: false # Keep newer dependencies
+  - io.jenkins.tools.pluginmodernizer.core.recipes.RemoveDependencyManagementVersionOverride
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.RemoveDevelopersTag
@@ -421,6 +430,20 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.UseByteBuddyApiPlugin
   - io.jenkins.tools.pluginmodernizer.UseCommonsLangApiPlugin
   - io.jenkins.tools.pluginmodernizer.UseCommonsTextApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseJackson2ApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseApacheHttpComponents4ApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseApacheHttpComponents5ApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseSnakeyamlApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseOkhttpApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseCaffeineApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseCommonsMath3ApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseBouncycastleApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseJaxbApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseJschApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseJakartaActivationApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseJakartaMailApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseJavaxActivationApiPlugin
+  - io.jenkins.tools.pluginmodernizer.UseJavaxMailApiPlugin
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.UseJsonApiPlugin
@@ -433,7 +456,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: json-api
-      pluginVersion: 20251224-185.v0cc18490c62c
+      pluginVersion: 20260814-226.v20f9685d642c
       replaces:
         - groupId: org.json
           artifactId: json
@@ -449,7 +472,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: json-path-api
-      pluginVersion: 3.0.0-218.vcd4dd1355de2
+      pluginVersion: 3.0.0-236.v4298487c9d01
       replaces:
         - groupId: com.jayway.jsonpath
           artifactId: json-path
@@ -465,7 +488,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: asm-api
-      pluginVersion: 9.9.1-189.vb_5ef2964da_91
+      pluginVersion: 9.11.1-226.vff833a_e4c58e
       replaces:
         - groupId: org.ow2.asm
           artifactId: asm
@@ -489,7 +512,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: joda-time-api
-      pluginVersion: 2.14.1-187.vdf2def02b_8a_1
+      pluginVersion: 2.15.1-211.ve499f52b_da_33
       replaces:
         - groupId: joda-time
           artifactId: joda-time
@@ -505,7 +528,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: gson-api
-      pluginVersion: 2.13.2-173.va_a_092315913c
+      pluginVersion: 2.15.0-212.v085f60a_8093b_
       replaces:
         - groupId: com.google.code.gson
           artifactId: gson
@@ -521,7 +544,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: org.jenkins-ci.plugins
       pluginArtifactId: jsoup
-      pluginVersion: 1.22.1-76.v9cdb_2456c0e3
+      pluginVersion: 1.24.1-112.va_e71e68b_60f9
       replaces:
         - groupId: org.jsoup
           artifactId: jsoup
@@ -537,7 +560,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: commons-compress-api
-      pluginVersion: 1.28.0-3
+      pluginVersion: 1.28.0-100.v784338f94806
       replaces:
         - groupId: org.apache.commons
           artifactId: commons-compress
@@ -556,7 +579,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: commons-lang3-api
-      pluginVersion: 3.20.0-109.ve43756e2d2b_4
+      pluginVersion: 3.21.0-122.v6a_ea_4fd34049
       replaces:
         - groupId: org.apache.commons
           artifactId: commons-lang3
@@ -572,7 +595,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: byte-buddy-api
-      pluginVersion: 1.18.8-233.va_3ea_def0a_ef1
+      pluginVersion: 1.18.17-268.v26c7391a_12b_2
       replaces:
         - groupId: net.bytebuddy
           artifactId: byte-buddy
@@ -592,6 +615,236 @@ recipeList:
       replaces:
         - groupId: org.apache.commons
           artifactId: commons-text
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseJackson2ApiPlugin
+displayName: Use Jackson 2 API plugin instead of direct dependency
+description: Use Jackson 2 API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: org.jenkins-ci.plugins
+      pluginArtifactId: jackson2-api
+      pluginVersion: 2.22.4-449.v4ee9f4ec4123
+      replaces:
+        - groupId: com.fasterxml.jackson.core
+          artifactId: jackson-core
+        - groupId: com.fasterxml.jackson.core
+          artifactId: jackson-databind
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseApacheHttpComponents4ApiPlugin
+displayName: Use Apache HttpComponents 4 API plugin instead of direct dependency
+description: Use Apache HttpComponents 4 API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: org.jenkins-ci.plugins
+      pluginArtifactId: apache-httpcomponents-client-4-api
+      pluginVersion: 4.5.14-269.vfa_2321039a_83
+      replaces:
+        - groupId: org.apache.httpcomponents
+          artifactId: httpclient
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseApacheHttpComponents5ApiPlugin
+displayName: Use Apache HttpComponents 5 API plugin instead of direct dependency
+description: Use Apache HttpComponents 5 API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: apache-httpcomponents-client-5-api
+      pluginVersion: 5.6.5-210.vb_95c2c3fa_6c7
+      replaces:
+        - groupId: org.apache.httpcomponents.client5
+          artifactId: httpclient5
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseSnakeyamlApiPlugin
+displayName: Use SnakeYAML API plugin instead of direct dependency
+description: Use SnakeYAML API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: snakeyaml-api
+      pluginVersion: 2.7-152.vc672728cf536
+      replaces:
+        - groupId: org.yaml
+          artifactId: snakeyaml
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseOkhttpApiPlugin
+displayName: Use OkHttp API plugin instead of direct dependency
+description: Use OkHttp API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: okhttp-api
+      pluginVersion: 5.5.0-242.v1482d48d3ea_3
+      replaces:
+        - groupId: com.squareup.okhttp3
+          artifactId: okhttp
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseCaffeineApiPlugin
+displayName: Use Caffeine API plugin instead of direct dependency
+description: Use Caffeine API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: caffeine-api
+      pluginVersion: 3.3.1-214.v18eb_56b_34920
+      replaces:
+        - groupId: com.github.ben-manes.caffeine
+          artifactId: caffeine
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseCommonsMath3ApiPlugin
+displayName: Use Commons Math 3 API plugin instead of direct dependency
+description: Use Commons Math 3 API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: commons-math3-api
+      pluginVersion: 3.6.1-104.vc3227d955289
+      replaces:
+        - groupId: org.apache.commons
+          artifactId: commons-math3
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseBouncycastleApiPlugin
+displayName: Use Bouncy Castle API plugin instead of direct dependency
+description: Use Bouncy Castle API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: org.jenkins-ci.plugins
+      pluginArtifactId: bouncycastle-api
+      pluginVersion: 2.30.1.87-312.v7904f076cdfd
+      replaces:
+        - groupId: org.bouncycastle
+          artifactId: bcpkix-jdk18on
+        - groupId: org.bouncycastle
+          artifactId: bcprov-jdk18on
+        - groupId: org.bouncycastle
+          artifactId: bcutil-jdk18on
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseJaxbApiPlugin
+displayName: Use JAXB plugin instead of direct dependency
+description: Use JAXB plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: jaxb
+      pluginVersion: 2.3.9-143.v5979df3304e6
+      replaces:
+        - groupId: com.sun.xml.bind
+          artifactId: jaxb-impl
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseJschApiPlugin
+displayName: Use JSch plugin instead of direct dependency
+description: Use JSch plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: org.jenkins-ci.plugins
+      pluginArtifactId: jsch
+      pluginVersion: 0.2.16-95.v3eecb_55fa_b_78
+      replaces:
+        - groupId: com.github.mwiede
+          artifactId: jsch
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseJakartaActivationApiPlugin
+displayName: Use Jakarta Activation API plugin instead of direct dependency
+description: Use Jakarta Activation API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: jakarta-activation-api
+      pluginVersion: 2.1.4-1
+      replaces:
+        - groupId: jakarta.activation
+          artifactId: jakarta.activation-api
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseJakartaMailApiPlugin
+displayName: Use Jakarta Mail API plugin instead of direct dependency
+description: Use Jakarta Mail API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: jakarta-mail-api
+      pluginVersion: 2.1.5-1
+      replaces:
+        - groupId: jakarta.mail
+          artifactId: jakarta.mail-api
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseJavaxActivationApiPlugin
+displayName: Use Javax Activation API plugin instead of direct dependency
+description: Use Javax Activation API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: javax-activation-api
+      pluginVersion: 1.2.0-8
+      replaces:
+        - groupId: com.sun.activation
+          artifactId: javax.activation
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.UseJavaxMailApiPlugin
+displayName: Use Javax Mail API plugin instead of direct dependency
+description: Use Javax Mail API plugin instead of direct dependency
+tags: ['developer']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
+      pluginGroupId: io.jenkins.plugins
+      pluginArtifactId: javax-mail-api
+      pluginVersion: 1.6.2-11
+      replaces:
+        - groupId: com.sun.mail
+          artifactId: javax.mail
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.EnsureRelativePath
@@ -631,6 +884,21 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.RemoveExtraMavenProperties
   - io.jenkins.tools.pluginmodernizer.MigrateToJenkinsBaseLineProperty
   - io.jenkins.tools.pluginmodernizer.SetupJenkinsfile
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.BaseLineToJenkinsMinimumRequiredJava21Version
+displayName: Baseline a plugin to the minimum required Jenkins version for Java 21
+description: Baseline a plugin to the minimum required Jenkins version for Java 21 in order to use Java 21 features.
+tags: ['dependencies', 'chore']
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.UpgradeParent6Version
+  - io.jenkins.tools.pluginmodernizer.core.recipes.UpgradeJenkinsVersion:
+      minimumVersion: ${jenkins.core.minimum.version}
+  - io.jenkins.tools.pluginmodernizer.UpgradeBomVersion
+  - io.jenkins.tools.pluginmodernizer.core.recipes.MigrateStaplerAndJavaxToJakarta
+  - io.jenkins.tools.pluginmodernizer.core.recipes.UpdateJenkinsfileForJavaVersion:
+      javaVersion: 25
+      jdksToRemove: [8, 11, 17]
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.UpgradeToLatestJava11CoreVersion
@@ -741,6 +1009,7 @@ tags: ['chore', 'skip-verification']
 recipeList:
   - org.openrewrite.jenkins.CreateIndexJelly
   - org.openrewrite.jenkins.AddJellyXmlDeclaration
+  - org.openrewrite.text.EndOfLineAtEndOfFile
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
@@ -762,8 +1031,8 @@ recipeList:
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.conditions.IsUsingCoreVersionWithCommonsCompressRemoved
-displayName: Check if the plugin using using a version with commons-compress removed
-description: Check if the plugin using using a version with commons-compress removed
+displayName: Check if the plugin is using a version with commons-compress removed
+description: Check if the plugin is using a version with commons-compress removed
 tags: ['condition']
 recipeList:
   - org.openrewrite.jenkins.IsJenkinsPlugin:
@@ -860,3 +1129,23 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty:
       key: hpi.strictBundledArtifacts
       value: true
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.BanJavaxServletClasses
+displayName: Ensure the pom.xml contains the property `ban-deprecated-stapler.skip` set to `false`
+description: Ensure the pom.xml contains the property `ban-deprecated-stapler.skip` set to `false`.
+tags: ['dependencies', 'migration']
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty:
+      key: ban-deprecated-stapler.skip
+      value: false
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.BanObsoleteDependencyOverrides
+displayName: Ensure the pom.xml contains the property `banObsoleteDependencyOverrides.skip` set to `false`
+description: Ensure the pom.xml contains the property `banObsoleteDependencyOverrides.skip` set to `false`.
+tags: ['dependencies', 'migration']
+recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty:
+      key: banObsoleteDependencyOverrides.skip
+      value: false

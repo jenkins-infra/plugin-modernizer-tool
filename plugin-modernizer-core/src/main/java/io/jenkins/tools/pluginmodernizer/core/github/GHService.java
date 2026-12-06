@@ -9,6 +9,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
 import io.jenkins.tools.pluginmodernizer.core.utils.JWTUtils;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -67,9 +68,11 @@ import org.kohsuke.github.GHRepositoryForkBuilder;
 import org.kohsuke.github.GHUser;
 import org.kohsuke.github.GitHub;
 import org.kohsuke.github.GitHubBuilder;
+import org.kohsuke.github.HttpException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+@Singleton
 public class GHService {
 
     private static final Logger LOG = LoggerFactory.getLogger(GHService.class);
@@ -109,7 +112,8 @@ public class GHService {
                 && (config.getGithubAppId() == null
                         || config.getGithubAppSourceInstallationId() == null
                         || config.getGithubAppTargetInstallationId() == null)) {
-            throw new ModernizerException("Please set GH_TOKEN, GITHUB_TOKEN or configure GitHub app authentication.");
+            throw new ModernizerException(
+                    "Please set PLUGIN_MODERNIZER_GH_TOKEN, GH_TOKEN, GITHUB_TOKEN or configure GitHub app authentication.");
         }
         if (getGithubOwner() == null) {
             throw new ModernizerException(
@@ -137,7 +141,8 @@ public class GHService {
                 && (config.getGithubAppId() == null
                         || config.getGithubAppSourceInstallationId() == null
                         || config.getGithubAppTargetInstallationId() == null)) {
-            throw new ModernizerException("Please set GH_TOKEN, GITHUB_TOKEN or configure GitHub app authentication.");
+            throw new ModernizerException(
+                    "Please set PLUGIN_MODERNIZER_GH_TOKEN, GH_TOKEN, GITHUB_TOKEN or configure GitHub app authentication.");
         }
         try {
 
@@ -540,9 +545,24 @@ public class GHService {
             syncRepository(getRepositoryFork(plugin, repoType));
             LOG.info("Synced the forked repository for {} {}", repoType.getType(), repoType.getName(plugin));
         } catch (IOException e) {
+            if (isForkSyncMergeConflict(e)) {
+                LOG.warn(
+                        "Skipping fork sync for {} {} due to merge conflicts",
+                        repoType.getType(),
+                        repoType.getName(plugin));
+                return;
+            }
             plugin.addError("Failed to sync the" + repoType.getType() + "repository", e);
             plugin.raiseLastError();
         }
+    }
+
+    private static boolean isForkSyncMergeConflict(IOException e) {
+        if (e instanceof HttpException httpException) {
+            return httpException.getResponseCode() == 409;
+        }
+        String message = e.getMessage();
+        return message != null && message.toLowerCase().contains("merge conflict");
     }
 
     /**
@@ -816,10 +836,11 @@ public class GHService {
         if ((plugin.isLocal() || config.isDryRun()) && repoType == RepoType.PLUGIN) {
             try (Git git = Git.open(localRepository.toFile())) {
                 Status status = git.status().call();
+                Set<String> submodulePaths = GitSubmoduleUtils.readSubmodulePaths(localRepository);
                 plugin.addModifiedFiles(status.getUntracked());
                 plugin.addModifiedFiles(status.getChanged());
                 plugin.addModifiedFiles(status.getModified());
-                plugin.addModifiedFiles(status.getMissing());
+                plugin.addModifiedFiles(GitSubmoduleUtils.excludeSubmodulePaths(status.getMissing(), submodulePaths));
                 plugin.addModifiedFiles(status.getRemoved());
 
                 LOG.debug("Adding untracked files: {}", status.getUntracked());
@@ -855,9 +876,11 @@ public class GHService {
             if (status.hasUncommittedChanges() || !status.getUntracked().isEmpty()) {
                 LOG.debug("Changed files before commit: {}", status.getChanged());
                 LOG.debug("Untracked before commit: {}", status.getUntracked());
-                LOG.debug("Missing before commit {}", status.getMissing());
+                Set<String> submodulePaths = GitSubmoduleUtils.readSubmodulePaths(localRepository);
+                Set<String> missingFiles = GitSubmoduleUtils.excludeSubmodulePaths(status.getMissing(), submodulePaths);
+                LOG.debug("Missing before commit {}", missingFiles);
                 // Stage deleted file
-                for (String file : status.getMissing()) {
+                for (String file : missingFiles) {
                     git.rm().addFilepattern(file).call();
                 }
                 // Add the rest of the files
@@ -1237,7 +1260,7 @@ public class GHService {
      * @return DiffStats (no. of additions, deletions and changed files)
      */
     public DiffStats getDiffStats(Plugin plugin, boolean dryRun) {
-        Path gitDirPath = Settings.DEFAULT_CACHE_PATH
+        Path gitDirPath = config.getCachePath()
                 .resolve(plugin.getName())
                 .resolve("sources")
                 .resolve(".git")

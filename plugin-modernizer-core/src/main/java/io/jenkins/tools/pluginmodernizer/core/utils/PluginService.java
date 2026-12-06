@@ -12,13 +12,18 @@ import io.jenkins.tools.pluginmodernizer.core.model.PluginInstallationStatsData;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
 import io.jenkins.tools.pluginmodernizer.core.model.UpdateCenterData;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Utility class for Jenkins plugin center
  */
+@Singleton
 public class PluginService {
 
     private static final Logger LOG = LoggerFactory.getLogger(PluginService.class);
@@ -72,6 +77,11 @@ public class PluginService {
             return null;
         }
         String scmUrl = updateCenterPlugin.scm();
+        if (scmUrl == null || scmUrl.isBlank()) {
+            plugin.addError("Plugin has no SCM URL in the update center");
+            plugin.raiseLastError();
+            return null;
+        }
         int lastSlashIndex = scmUrl.lastIndexOf('/');
         if (lastSlashIndex != -1 && lastSlashIndex < scmUrl.length() - 1) {
             return scmUrl.substring(lastSlashIndex + 1).replaceAll(".git$", "");
@@ -112,7 +122,7 @@ public class PluginService {
     }
 
     /**
-     * Retgurn if a plugin is for adoption
+     * Return if a plugin is for adoption
      * @param plugin Plugin
      * @return True if for adoption
      */
@@ -245,6 +255,24 @@ public class PluginService {
         PluginInstallationStatsData pluginInstallationStatsData = new PluginInstallationStatsData(cacheManager);
         pluginInstallationStatsData.setPlugins(CSVUtils.parseStats(data));
         return pluginInstallationStatsData;
+    }
+
+    /**
+     * Return the top N most-installed plugins ordered by installation count descending.
+     * If n exceeds the number of known plugins, all known plugins are returned.
+     * @param n Number of plugins to return; must be positive
+     * @return Ordered list of plugins, highest-install-count first
+     */
+    public List<Plugin> getTopPlugins(int n) {
+        if (n <= 0) {
+            throw new IllegalArgumentException("n must be a positive integer, got: " + n);
+        }
+        PluginInstallationStatsData stats = getPluginInstallationStatsData();
+        return stats.getPlugins().entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder()))
+                .limit(n)
+                .map(entry -> Plugin.build(entry.getKey()))
+                .toList();
     }
 
     /**

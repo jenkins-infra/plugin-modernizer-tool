@@ -13,12 +13,12 @@ jobs:
     if: github.repository_owner == 'jenkins-infra'
     steps:
       - name: Checkout
-        uses: actions/checkout@v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
 
       - name: Install Updatecli in the runner
-        uses: updatecli/updatecli-action@v3.1.0
+        uses: updatecli/updatecli-action@61b386bb42dc7da99f679617a8139e0f167172df # v3.13.0
 
       - name: Install SDKMAN in the runner
         run: ./updatecli/scripts/install-sdk.sh

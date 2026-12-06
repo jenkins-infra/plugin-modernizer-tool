@@ -10,23 +10,30 @@
   <artifactId>plugin-modernizer-cli</artifactId>
   <name>Plugin Modernizer CLI Interface</name>
 
+  <properties>
+    <!-- Jar name consumed by JReleaser, Homebrew, Nix, Docker and integration tests -->
+    <quarkus.package.output-name>jenkins-plugin-modernizer-${project.version}</quarkus.package.output-name>
+    <native.executable.suffix />
+    <quarkiverse-github-api.version>2.0.0.CR7</quarkiverse-github-api.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>io.quarkus.platform</groupId>
+        <artifactId>quarkus-bom</artifactId>
+        <version>${quarkus.platform.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
-    <dependency>
-      <groupId>ch.qos.logback</groupId>
-      <artifactId>logback-classic</artifactId>
-    </dependency>
     <dependency>
       <groupId>com.github.spotbugs</groupId>
       <artifactId>spotbugs-annotations</artifactId>
       <optional>true</optional>
-    </dependency>
-    <dependency>
-      <groupId>com.google.inject</groupId>
-      <artifactId>guice</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>info.picocli</groupId>
-      <artifactId>picocli</artifactId>
     </dependency>
     <dependency>
       <groupId>io.jenkins.plugin-modernizer</groupId>
@@ -35,6 +42,11 @@
       <!-- We never use OpenRewrite or it's dependencies when running recipes
       directly from CLI because of maven invoker which will download the core module and it's dependencies -->
       <exclusions>
+        <!-- Core services are wired by Quarkus ArC -->
+        <exclusion>
+          <groupId>com.google.inject</groupId>
+          <artifactId>guice</artifactId>
+        </exclusion>
         <exclusion>
           <groupId>io.jenkins.plugins</groupId>
           <artifactId>*</artifactId>
@@ -54,9 +66,30 @@
       </exclusions>
     </dependency>
     <dependency>
+      <groupId>io.jenkins.plugin-modernizer</groupId>
+      <artifactId>plugin-modernizer-tui</artifactId>
+      <version>${changelist}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkiverse.githubapi</groupId>
+      <artifactId>quarkus-github-api</artifactId>
+      <version>${quarkiverse-github-api.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-jaxp</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-picocli</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-security</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.apache.maven.shared</groupId>
       <artifactId>maven-invoker</artifactId>
-      <version>3.3.0</version>
     </dependency>
     <dependency>
       <groupId>org.openrewrite</groupId>
@@ -64,26 +97,28 @@
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
-      <artifactId>jcl-over-slf4j</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.slf4j</groupId>
-      <artifactId>jul-to-slf4j</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
     </dependency>
     <dependency>
-      <groupId>commons-io</groupId>
-      <artifactId>commons-io</artifactId>
-      <version>2.21.0</version>
-      <scope>test</scope>
+      <groupId>org.graalvm.sdk</groupId>
+      <artifactId>nativeimage</artifactId>
+      <scope>provided</scope>
     </dependency>
     <!-- Test dependencies -->
     <dependency>
-      <groupId>io.github.sparsick.testcontainers.gitserver</groupId>
+      <groupId>commons-io</groupId>
+      <artifactId>commons-io</artifactId>
+      <version>2.22.0</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>dev.parsick.testcontainers.gitserver</groupId>
       <artifactId>testcontainers-gitserver</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.quarkus</groupId>
+      <artifactId>quarkus-junit</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -140,7 +175,37 @@
           </execution>
         </executions>
       </plugin>
-
+      <!-- Artifacts within the Quarkus BOM are not upper-bound aligned with each other -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>display-info</id>
+            <configuration>
+              <rules>
+                <requireUpperBoundDeps>
+                  <excludes combine.self="override">
+                    <exclude>com.google.code.findbugs:jsr305</exclude>
+                    <exclude>com.google.j2objc:j2objc-annotations</exclude>
+                    <exclude>io.smallrye.common:smallrye-common-annotation</exclude>
+                    <exclude>io.smallrye.common:smallrye-common-classloader</exclude>
+                    <exclude>io.smallrye.common:smallrye-common-constraint</exclude>
+                    <exclude>io.smallrye.common:smallrye-common-cpu</exclude>
+                    <exclude>io.smallrye.common:smallrye-common-expression</exclude>
+                    <exclude>io.smallrye.common:smallrye-common-function</exclude>
+                    <exclude>net.java.dev.jna:jna-platform</exclude>
+                    <exclude>org.codehaus.plexus:plexus-utils</exclude>
+                    <exclude>org.jctools:jctools-core</exclude>
+                    <exclude>org.jspecify:jspecify</exclude>
+                    <exclude>org.ow2.asm:asm</exclude>
+                  </excludes>
+                </requireUpperBoundDeps>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <!-- The CLI is distributed via JRelease and published on the GitHub releases page -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -156,6 +221,10 @@
           <excludes>
             <exclude>**/*ITCase.java</exclude>
           </excludes>
+          <systemPropertyVariables>
+            <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+            <maven.home>${maven.home}</maven.home>
+          </systemPropertyVariables>
           <environmentVariables>
             <MAVEN_HOME>${project.build.directory}/apache-maven-${maven.modernizer.version}</MAVEN_HOME>
             <M2_HOME>${project.build.directory}/apache-maven-${maven.modernizer.version}</M2_HOME>
@@ -216,48 +285,105 @@
         </executions>
       </plugin>
       <plugin>
-        <artifactId>maven-assembly-plugin</artifactId>
-        <!-- version specified in parent pom -->
+        <groupId>io.quarkus.platform</groupId>
+        <artifactId>quarkus-maven-plugin</artifactId>
+        <extensions>true</extensions>
         <executions>
           <execution>
             <goals>
-              <goal>single</goal>
+              <goal>build</goal>
+              <goal>generate-code</goal>
+              <goal>generate-code-tests</goal>
             </goals>
-            <phase>package</phase>
-            <configuration>
-              <finalName>jenkins-plugin-modernizer-${project.version}</finalName>
-              <appendAssemblyId>false</appendAssemblyId>
-              <descriptorRefs>
-                <descriptorRef>jar-with-dependencies</descriptorRef>
-              </descriptorRefs>
-              <archive>
-                <manifest>
-                  <mainClass>io.jenkins.tools.pluginmodernizer.cli.Main</mainClass>
-                </manifest>
-              </archive>
-            </configuration>
           </execution>
         </executions>
-      </plugin>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-compiler-plugin</artifactId>
-        <configuration>
-          <annotationProcessorPaths>
-            <path>
-              <groupId>info.picocli</groupId>
-              <artifactId>picocli-codegen</artifactId>
-            </path>
-          </annotationProcessorPaths>
-          <compilerArgs>
-            <arg>-Aproject=${project.groupId}/${project.artifactId}</arg>
-          </compilerArgs>
-        </configuration>
       </plugin>
     </plugins>
   </build>
 
   <profiles>
+    <profile>
+      <id>native-windows</id>
+      <activation>
+        <os>
+          <family>windows</family>
+        </os>
+      </activation>
+      <properties>
+        <native.executable.suffix>.exe</native.executable.suffix>
+      </properties>
+    </profile>
+    <profile>
+      <id>native</id>
+      <activation>
+        <property>
+          <name>native</name>
+        </property>
+      </activation>
+      <properties>
+        <quarkus.native.enabled>true</quarkus.native.enabled>
+        <quarkus.package.jar.enabled>false</quarkus.package.jar.enabled>
+      </properties>
+      <build>
+        <plugins>
+          <!-- CommandLineITCase runs the uber-jar -->
+          <plugin>
+            <artifactId>maven-failsafe-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>integration-tests</id>
+                <goals>
+                  <goal>integration-test</goal>
+                  <goal>verify</goal>
+                </goals>
+                <configuration>
+                  <!-- The slow-tests profile selects the CI group on Unix CI runners -->
+                  <groups>Always</groups>
+                  <includes combine.self="override">
+                    <include>**/MainITCase.java</include>
+                  </includes>
+                  <systemPropertyVariables>
+                    <native.image.path>${project.build.directory}/${quarkus.package.output-name}${native.executable.suffix}</native.image.path>
+                  </systemPropertyVariables>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>enable-jacoco</id>
+      <build>
+        <plugins>
+          <plugin>
+            <artifactId>maven-failsafe-plugin</artifactId>
+            <configuration>
+              <systemPropertyVariables>
+                <test.argLine>${argLine}</test.argLine>
+              </systemPropertyVariables>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>org.jacoco</groupId>
+            <artifactId>jacoco-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>report</id>
+                <goals>
+                  <goal>report-aggregate</goal>
+                </goals>
+                <phase>verify</phase>
+                <configuration>
+                  <includeCurrentProject>true</includeCurrentProject>
+                  <outputDirectory>${project.reporting.outputDirectory}/jacoco</outputDirectory>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <profile>
       <!-- Activate slow test that modernize samples plugins -->
       <!-- Only run such test on CI and linux -->

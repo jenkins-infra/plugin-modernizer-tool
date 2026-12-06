@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.utils;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -303,6 +304,27 @@ public class TemplateUtilsTest {
 
         // Assert
         assertEquals("feat(java): Require Jenkins core 2.492.3 and Java 17", result);
+    }
+
+    @Test
+    public void testFriendlyPrTitleBaseLineToJenkinsMinimumRequiredJava21Version() {
+
+        // Mocks
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        Recipe recipe = mock(Recipe.class);
+
+        doReturn(metadata).when(plugin).getMetadata();
+        doReturn("2.555.1").when(metadata).getJenkinsVersion();
+        doReturn("io.jenkins.tools.pluginmodernizer.BaseLineToJenkinsMinimumRequiredJava21Version")
+                .when(recipe)
+                .getName();
+
+        // Test
+        String result = TemplateUtils.renderPullRequestTitle(plugin, recipe);
+
+        // Assert
+        assertEquals("feat(java): Require Jenkins core 2.555.1 and Java 21", result);
     }
 
     @Test
@@ -627,6 +649,109 @@ public class TemplateUtilsTest {
     }
 
     @Test
+    public void testFriendlyPrBodyBanJavaxServletClasses() {
+
+        // Mocks
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        Recipe recipe = mock(Recipe.class);
+
+        doReturn(metadata).when(plugin).getMetadata();
+        doReturn("io.jenkins.tools.pluginmodernizer.BanJavaxServletClasses")
+                .when(recipe)
+                .getName();
+
+        // Test
+        String result = TemplateUtils.renderPullRequestBody(plugin, recipe);
+
+        // Assert
+        assertTrue(result.contains("Why is this important?"), "Missing 'Why is this important?' section");
+        assertTrue(result.contains("ban-deprecated-stapler.skip"), "Missing property name");
+    }
+
+    @Test
+    public void testFriendlyPrBodyBaseLineToJenkinsMinimumRequiredJava21Version() {
+
+        // Mocks
+        Plugin plugin = Plugin.build("example");
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        Recipe recipe = mock(Recipe.class);
+
+        plugin.setMetadata(metadata);
+        doReturn("io.jenkins.tools.pluginmodernizer.BaseLineToJenkinsMinimumRequiredJava21Version")
+                .when(recipe)
+                .getName();
+
+        // Test
+        String result = TemplateUtils.renderPullRequestBody(plugin, recipe);
+
+        // Assert
+        assertTrue(result.contains("supporting Java 21 features and APIs"));
+    }
+
+    @Test
+    public void testFriendlyPrTitleBanJavaxServletClasses() {
+
+        // Mocks
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        Recipe recipe = mock(Recipe.class);
+
+        doReturn(metadata).when(plugin).getMetadata();
+        doReturn("io.jenkins.tools.pluginmodernizer.BanJavaxServletClasses")
+                .when(recipe)
+                .getName();
+
+        // Test
+        String result = TemplateUtils.renderPullRequestTitle(plugin, recipe);
+
+        // Assert
+        assertEquals("Ban deprecated javax.servlet classes", result);
+    }
+
+    @Test
+    public void testFriendlyPrBodyBanObsoleteDependencyOverrides() {
+
+        // Mocks
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        Recipe recipe = mock(Recipe.class);
+
+        doReturn(metadata).when(plugin).getMetadata();
+        doReturn("io.jenkins.tools.pluginmodernizer.BanObsoleteDependencyOverrides")
+                .when(recipe)
+                .getName();
+
+        // Test
+        String result = TemplateUtils.renderPullRequestBody(plugin, recipe);
+
+        // Assert
+        assertTrue(result.contains("Why is this important?"), "Missing 'Why is this important?' section");
+        assertTrue(result.contains("banObsoleteDependencyOverrides.skip"), "Missing property name");
+        assertTrue(result.contains("https://github.com/jenkinsci/plugin-pom/pull/1381"), "Missing or invalid link");
+    }
+
+    @Test
+    public void testFriendlyPrTitleBanObsoleteDependencyOverrides() {
+
+        // Mocks
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        Recipe recipe = mock(Recipe.class);
+
+        doReturn(metadata).when(plugin).getMetadata();
+        doReturn("io.jenkins.tools.pluginmodernizer.BanObsoleteDependencyOverrides")
+                .when(recipe)
+                .getName();
+
+        // Test
+        String result = TemplateUtils.renderPullRequestTitle(plugin, recipe);
+
+        // Assert
+        assertEquals("Fail the build if there are obsolete dependency management overrides", result);
+    }
+
+    @Test
     public void testFriendlyPrTitleEnsureRelativePath() {
 
         // Mocks
@@ -778,9 +903,7 @@ public class TemplateUtilsTest {
         String result = TemplateUtils.renderPullRequestBody(plugin, recipe);
 
         // Just ensure it's using some key overall text
-        assertTrue(
-                result.contains("This PR aims to migrate all tests to JUnit 5. Changes include:"),
-                "Missing This PR aims to migrate all tests to JUnit 5. Changes include: section");
+        assertTrue(result.contains("#### JUnit 5 migration"));
     }
 
     @Test
@@ -854,9 +977,7 @@ public class TemplateUtilsTest {
         String result = TemplateUtils.renderPullRequestBody(plugin, recipe);
 
         // Just ensure it's using some key overall text
-        assertTrue(
-                result.contains("We have introduced changes to improve the plugin's compatibility with `Java 25`"),
-                "What's Changed section");
+        assertTrue(result.contains("## Java 25 migration"));
     }
 
     @Test
@@ -892,9 +1013,7 @@ public class TemplateUtilsTest {
         String result = TemplateUtils.renderPullRequestBody(plugin, recipe);
 
         // Just ensure it's using some key overall text
-        assertTrue(
-                result.contains("This pull request upgrades `Apache Commons Lang 2` to `Apache Commons Lang 3`"),
-                "Description");
+        assertTrue(result.contains("## Commons Lang and Text migration"));
     }
 
     @Test
@@ -993,5 +1112,93 @@ public class TemplateUtilsTest {
         assertNotNull(result);
         assertTrue(result.contains("jackson2-api"));
         assertTrue(result.contains("jackson3-api"));
+    }
+
+    @Test
+    void parentUpgradeDescriptionIncludesOnlyAppliedSections() {
+        Plugin plugin = Plugin.build("example");
+        Recipe recipe = new Recipe();
+        recipe.setName("io.jenkins.tools.pluginmodernizer.UpgradeNextMajorParentVersion");
+        recipe.setDisplayName("Upgrade parent version");
+        recipe.setDescription("Upgrade the plugin parent and Jenkins baseline.");
+
+        plugin.setAppliedRecipes(Set.of("io.jenkins.tools.pluginmodernizer.core.recipes.UpgradeJenkinsVersion"));
+        String body = TemplateUtils.renderPullRequestBody(plugin, recipe);
+        assertThat(body).contains("#### Jenkins baseline and build requirements");
+        assertThat(body).doesNotContain("#### Removing", "#### JEP-227", "Java 17 LTS");
+
+        plugin.setAppliedRecipes(
+                Set.of("io.jenkins.tools.pluginmodernizer.core.recipes.MigrateAcegiSecurityToSpringSecurity"));
+        body = TemplateUtils.renderPullRequestBody(plugin, recipe);
+        assertThat(body).contains("#### JEP-227");
+        assertThat(body).doesNotContain("#### Jenkins baseline", "#### Removing");
+
+        plugin.setAppliedRecipes(Set.of("io.jenkins.tools.pluginmodernizer.core.recipes.UpdateScmUrl"));
+        body = TemplateUtils.renderPullRequestBody(plugin, recipe);
+        assertThat(body).contains("<summary>Upgrade parent version</summary>");
+        assertThat(body).doesNotContain("#### Jenkins baseline", "#### Removing", "#### JEP-227");
+    }
+
+    @Test
+    void junit5DescriptionIncludesOnlySmallMigrationChanges() {
+        Plugin plugin = Plugin.build("example");
+        plugin.setAppliedRecipes(Set.of(
+                "io.jenkins.tools.pluginmodernizer.core.recipes.UpdateParent",
+                "org.openrewrite.java.testing.cleanup.TestsShouldNotBePublic"));
+
+        String body = TemplateUtils.renderPullRequestBody(plugin, junit5Recipe());
+
+        assertThat(body.lines().filter(line -> line.startsWith("- ")))
+                .containsExactly(
+                        "- Upgrade to the latest parent version",
+                        "- Remove public visibility from test classes and methods");
+        assertThat(body.lines())
+                .containsSequence(
+                        "- Upgrade to the latest parent version",
+                        "- Remove public visibility from test classes and methods");
+        assertThat(body).doesNotContain("large changeset", "Minor clean-up");
+    }
+
+    @Test
+    void junit5DescriptionIncludesAppliedTestMigrations() {
+        Plugin plugin = Plugin.build("example");
+        plugin.setAppliedRecipes(Set.of(
+                "org.openrewrite.java.testing.junit5.UpdateTestAnnotation",
+                "org.openrewrite.java.testing.junit5.TemporaryFolderToTempDir",
+                "org.openrewrite.java.testing.junit5.AssertToAssertions",
+                "org.openrewrite.java.UseStaticImport"));
+
+        String body = TemplateUtils.renderPullRequestBody(plugin, junit5Recipe());
+
+        assertThat(body.lines().filter(line -> line.startsWith("- ")))
+                .containsExactly(
+                        "- Update `@Test` annotations to JUnit 5",
+                        "- Migrate `TemporaryFolder` to `@TempDir`",
+                        "- Convert `Assert.*` to `Assertions.*`",
+                        "- Add static imports for assertion methods");
+        assertThat(body.lines())
+                .containsSequence(
+                        "- Migrate `TemporaryFolder` to `@TempDir`", "- Convert `Assert.*` to `Assertions.*`");
+    }
+
+    @Test
+    void junit5DescriptionKeepsPossibleChangesWithoutResults() {
+        String body = TemplateUtils.renderPullRequestBody(Plugin.build("example"), junit5Recipe());
+
+        assertThat(body.lines().filter(line -> line.startsWith("- "))).hasSize(18);
+        assertThat(body)
+                .contains(
+                        "- Upgrade to the latest parent version",
+                        "- Migrate `TemporaryFolder` to `@TempDir`",
+                        "- Add static imports for assertion methods",
+                        "- Add `throws Exception` to test methods using `assertThrows`");
+    }
+
+    private Recipe junit5Recipe() {
+        Recipe recipe = new Recipe();
+        recipe.setName("io.jenkins.tools.pluginmodernizer.MigrateToJUnit5");
+        recipe.setDisplayName("Migrate to JUnit 5");
+        recipe.setDescription("Migrate tests to JUnit5.");
+        return recipe;
     }
 }

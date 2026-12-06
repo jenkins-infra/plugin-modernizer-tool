@@ -15,6 +15,7 @@ import io.github.yamlpath.YamlPath;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.recipes.code.ReplaceRemovedSSHLauncherConstructorTest;
+import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,12 +23,11 @@ import java.util.List;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.maven.MavenParser;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -96,6 +96,11 @@ public class DeclarativeRecipesTest implements RewriteTest {
      */
     private static final Logger LOG = LoggerFactory.getLogger(DeclarativeRecipesTest.class);
 
+    @Override
+    public void defaults(RecipeSpec spec) {
+        spec.executionContext(Utils.getMavenExecutionContext());
+    }
+
     /**
      * Test declarative recipe
      * See @{{@link io.jenkins.tools.pluginmodernizer.core.extractor.FetchMetadataTest} for more tests
@@ -116,77 +121,6 @@ public class DeclarativeRecipesTest implements RewriteTest {
                           <name>Empty pom</name>
                         </project>
                         """));
-    }
-
-    @Test
-    @EnabledOnOs(OS.LINUX) // https://github.com/openrewrite/rewrite-jenkins/pull/83
-    void addCodeOwner() {
-        rewriteRun(
-                spec -> spec.recipeFromResource(
-                        "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.AddCodeOwner"),
-                // language=xml
-                pomXml("""
-                        <?xml version="1.0" encoding="UTF-8"?>
-                        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-                          <modelVersion>4.0.0</modelVersion>
-                          <groupId>io.jenkins.plugins</groupId>
-                          <artifactId>empty</artifactId>
-                          <version>1.0.0-SNAPSHOT</version>
-                          <name>Empty pom</name>
-                        </project>
-                        """),
-                text(null, "* @jenkinsci/empty-plugin-developers", sourceSpecs -> {
-                    sourceSpecs.path(ArchetypeCommonFile.CODEOWNERS.getPath());
-                }));
-    }
-
-    @Test
-    @EnabledOnOs(OS.LINUX) // https://github.com/openrewrite/rewrite-jenkins/pull/83
-    void shouldNotAddCodeOwnerIfAdded() {
-        rewriteRun(
-                spec -> spec.recipeFromResource(
-                        "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.AddCodeOwner"),
-                // language=xml
-                pomXml("""
-                        <?xml version="1.0" encoding="UTF-8"?>
-                        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-                          <modelVersion>4.0.0</modelVersion>
-                          <groupId>io.jenkins.plugins</groupId>
-                          <artifactId>empty</artifactId>
-                          <version>1.0.0-SNAPSHOT</version>
-                          <name>Empty pom</name>
-                        </project>
-                        """),
-                text("* @jenkinsci/empty-plugin-developers", sourceSpecs -> {
-                    sourceSpecs.path(ArchetypeCommonFile.CODEOWNERS.getPath());
-                }));
-    }
-
-    @Test
-    @EnabledOnOs(OS.LINUX) // https://github.com/openrewrite/rewrite-jenkins/pull/83
-    void shouldAddCodeOwnerIfNeeded() {
-        rewriteRun(
-                spec -> spec.recipeFromResource(
-                        "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.AddCodeOwner"),
-                // language=xml
-                pomXml("""
-                        <?xml version="1.0" encoding="UTF-8"?>
-                        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-                          <modelVersion>4.0.0</modelVersion>
-                          <groupId>io.jenkins.plugins</groupId>
-                          <artifactId>empty</artifactId>
-                          <version>1.0.0-SNAPSHOT</version>
-                          <name>Empty pom</name>
-                        </project>
-                        """),
-                text("""
-                        * @my-custom-team
-                        """, """
-                        * @jenkinsci/empty-plugin-developers
-                        * @my-custom-team
-                    """, sourceSpecs -> {
-                    sourceSpecs.path(ArchetypeCommonFile.CODEOWNERS.getPath());
-                }));
     }
 
     @Test
@@ -2347,8 +2281,8 @@ public class DeclarativeRecipesTest implements RewriteTest {
                           <properties>
                             <jenkins-test-harness.version>%s</jenkins-test-harness.version>
                             <!-- https://www.jenkins.io/doc/developer/plugin-development/choosing-jenkins-baseline/ -->
-                            <jenkins.baseline>2.528</jenkins.baseline>
-                            <jenkins.version>${jenkins.baseline}.3</jenkins.version>
+                            <jenkins.baseline>2.568</jenkins.baseline>
+                            <jenkins.version>${jenkins.baseline}.%s</jenkins.version>
                             <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
                           </properties>
                           <dependencyManagement>
@@ -2388,10 +2322,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                           </pluginRepositories>
                         </project>
                         """.formatted(
-                                Settings.getJenkinsParentVersion(),
-                                Settings.getJenkinsTestHarnessVersion(),
-                                Settings.getBomVersion(),
-                                Settings.getWiremockVersion())),
+                        Settings.getJenkinsParentVersion(),
+                        Settings.getJenkinsTestHarnessVersion(),
+                        Settings.getJenkinsMinimumVersion()
+                                .substring(Settings.getJenkinsMinimumVersion().lastIndexOf('.') + 1),
+                        Settings.getBomVersion(),
+                        Settings.getWiremockVersion())),
                 srcTestJava(java(
                         // language=java
                         """
@@ -2563,8 +2499,8 @@ public class DeclarativeRecipesTest implements RewriteTest {
                   <properties>
                     <jenkins-test-harness.version>%s</jenkins-test-harness.version>
                     <!-- https://www.jenkins.io/doc/developer/plugin-development/choosing-jenkins-baseline/ -->
-                    <jenkins.baseline>2.528</jenkins.baseline>
-                    <jenkins.version>${jenkins.baseline}.3</jenkins.version>
+                    <jenkins.baseline>2.568</jenkins.baseline>
+                    <jenkins.version>${jenkins.baseline}.%s</jenkins.version>
                     <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
                   </properties>
                   <dependencyManagement>
@@ -2598,9 +2534,11 @@ public class DeclarativeRecipesTest implements RewriteTest {
                   </pluginRepositories>
                 </project>
                 """.formatted(
-                                Settings.getJenkinsParentVersion(),
-                                Settings.getJenkinsTestHarnessVersion(),
-                                Settings.getBomVersion())),
+                        Settings.getJenkinsParentVersion(),
+                        Settings.getJenkinsTestHarnessVersion(),
+                        Settings.getJenkinsMinimumVersion()
+                                .substring(Settings.getJenkinsMinimumVersion().lastIndexOf('.') + 1),
+                        Settings.getBomVersion())),
 
                 // language=java
                 java("""
@@ -2895,7 +2833,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
                   <packaging>hpi</packaging>
                   <name>Empty Plugin</name>
                   <properties>
-                    <jenkins.version>2.528.3</jenkins.version>
+                    <jenkins.version>%s</jenkins.version>
                   </properties>
                   <dependencies>
                     <dependency>
@@ -2962,7 +2900,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
                     </pluginRepository>
                   </pluginRepositories>
                 </project>
-                """, """
+                """.formatted(Settings.getJenkinsMinimumVersion()), """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
                   <modelVersion>4.0.0</modelVersion>
@@ -2978,7 +2916,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
                   <packaging>hpi</packaging>
                   <name>Empty Plugin</name>
                   <properties>
-                    <jenkins.version>2.528.3</jenkins.version>
+                    <jenkins.version>%s</jenkins.version>
                   </properties>
                   <dependencies>
                     <dependency>
@@ -3046,6 +2984,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
                   </pluginRepositories>
                 </project>
                 """.formatted(
+                                Settings.getJenkinsMinimumVersion(),
                                 asmApiVersion,
                                 byteBuddyApiVersion,
                                 commonsCompressVersion,
@@ -3861,7 +3800,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
                     }
 
                     @Test
-                    void testException()throws Exception {
+                    void testException() throws Exception {
                         assertThrows(IllegalArgumentException.class, () -> {
                             throw new IllegalArgumentException("Expected");
                         });
@@ -4381,6 +4320,204 @@ public class DeclarativeRecipesTest implements RewriteTest {
                               <url>https://repo.jenkins-ci.org/public/</url>
                           </repository>
                       </repositories>
+                  </project>
+                  """));
+    }
+
+    @Test
+    void shouldBaseLineToJenkinsMinimumRequiredJava21Version() {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.BaseLineToJenkinsMinimumRequiredJava21Version"),
+                // language=groovy
+                groovy(
+                        EXPECTED_MODERN_JENKINSFILE,
+                        """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                            forkCount: '1C', // Run a JVM per core in tests
+                            useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'windows', jdk: 21],
+                        ])
+                        """,
+                        s -> s.path(ArchetypeCommonFile.JENKINSFILE.getPath().getFileName())),
+                // language=xml
+                pomXml("""
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                      <modelVersion>4.0.0</modelVersion>
+                      <parent>
+                        <groupId>org.jenkins-ci.plugins</groupId>
+                        <artifactId>plugin</artifactId>
+                        <version>4.87</version>
+                        <relativePath />
+                      </parent>
+                      <artifactId>plugin</artifactId>
+                      <version>0.0.1-SNAPSHOT</version>
+                      <packaging>hpi</packaging>
+                      <name>Test Plugin</name>
+                      <properties>
+                          <jenkins.version>2.452.4</jenkins.version>
+                      </properties>
+                      <repositories>
+                          <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                          </repository>
+                      </repositories>
+                  </project>
+                  """, """
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                      <modelVersion>4.0.0</modelVersion>
+                      <parent>
+                        <groupId>org.jenkins-ci.plugins</groupId>
+                        <artifactId>plugin</artifactId>
+                        <version>%s</version>
+                        <relativePath />
+                      </parent>
+                      <artifactId>plugin</artifactId>
+                      <version>0.0.1-SNAPSHOT</version>
+                      <packaging>hpi</packaging>
+                      <name>Test Plugin</name>
+                      <properties>
+                          <jenkins.version>%s</jenkins.version>
+                      </properties>
+                      <repositories>
+                          <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                          </repository>
+                      </repositories>
+                  </project>
+                  """.formatted(Settings.getJenkinsParentVersion(), Settings.getJenkinsMinimumVersion())));
+    }
+
+    @Test
+    void shouldSetBanJavaxServletProperty() {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.BanJavaxServletClasses"),
+                // language=xml
+                pomXml("""
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                      <modelVersion>4.0.0</modelVersion>
+                      <parent>
+                        <groupId>org.jenkins-ci.plugins</groupId>
+                        <artifactId>plugin</artifactId>
+                        <version>4.87</version>
+                        <relativePath />
+                      </parent>
+                      <artifactId>plugin</artifactId>
+                      <version>0.0.1-SNAPSHOT</version>
+                      <packaging>hpi</packaging>
+                      <name>Test Plugin</name>
+                      <properties>
+                          <jenkins.version>2.452.4</jenkins.version>
+                      </properties>
+                      <repositories>
+                          <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                          </repository>
+                      </repositories>
+                  </project>
+                  """, """
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                      <modelVersion>4.0.0</modelVersion>
+                      <parent>
+                        <groupId>org.jenkins-ci.plugins</groupId>
+                        <artifactId>plugin</artifactId>
+                        <version>4.87</version>
+                        <relativePath />
+                      </parent>
+                      <artifactId>plugin</artifactId>
+                      <version>0.0.1-SNAPSHOT</version>
+                      <packaging>hpi</packaging>
+                      <name>Test Plugin</name>
+                      <properties>
+                          <jenkins.version>2.452.4</jenkins.version>
+                          <ban-deprecated-stapler.skip>false</ban-deprecated-stapler.skip>
+                      </properties>
+                      <repositories>
+                          <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                          </repository>
+                      </repositories>
+                  </project>
+                  """));
+    }
+
+    @Test
+    void shouldSetBanObsoleteDependencyOverridesProperty() {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.BanObsoleteDependencyOverrides"),
+                // language=xml
+                pomXml("""
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                     <modelVersion>4.0.0</modelVersion>
+                     <parent>
+                       <groupId>org.jenkins-ci.plugins</groupId>
+                       <artifactId>plugin</artifactId>
+                       <version>4.87</version>
+                       <relativePath />
+                     </parent>
+                     <artifactId>plugin</artifactId>
+                     <version>0.0.1-SNAPSHOT</version>
+                     <packaging>hpi</packaging>
+                     <name>Test Plugin</name>
+                     <properties>
+                         <jenkins.version>2.452.4</jenkins.version>
+                     </properties>
+                     <repositories>
+                         <repository>
+                             <id>repo.jenkins-ci.org</id>
+                             <url>https://repo.jenkins-ci.org/public/</url>
+                         </repository>
+                     </repositories>
+                  </project>
+                  """, """
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                     <modelVersion>4.0.0</modelVersion>
+                     <parent>
+                       <groupId>org.jenkins-ci.plugins</groupId>
+                       <artifactId>plugin</artifactId>
+                       <version>4.87</version>
+                       <relativePath />
+                     </parent>
+                     <artifactId>plugin</artifactId>
+                     <version>0.0.1-SNAPSHOT</version>
+                     <packaging>hpi</packaging>
+                     <name>Test Plugin</name>
+                     <properties>
+                         <jenkins.version>2.452.4</jenkins.version>
+                         <banObsoleteDependencyOverrides.skip>false</banObsoleteDependencyOverrides.skip>
+                     </properties>
+                     <repositories>
+                         <repository>
+                             <id>repo.jenkins-ci.org</id>
+                             <url>https://repo.jenkins-ci.org/public/</url>
+                         </repository>
+                     </repositories>
                   </project>
                   """));
     }

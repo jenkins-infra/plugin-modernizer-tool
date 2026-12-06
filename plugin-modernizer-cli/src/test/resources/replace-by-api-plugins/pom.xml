@@ -81,7 +81,7 @@
     <dependency>
       <groupId>org.json</groupId>
       <artifactId>json</artifactId>
-      <version>20240303</version>
+      <version>20260719</version>
     </dependency>
 
     <!-- This should be replaced -->
@@ -95,7 +95,7 @@
     <dependency>
       <groupId>org.jsoup</groupId>
       <artifactId>jsoup</artifactId>
-      <version>1.18.3</version>
+      <version>1.23.2</version>
     </dependency>
 
     <!-- This should NOT be replaced -->
