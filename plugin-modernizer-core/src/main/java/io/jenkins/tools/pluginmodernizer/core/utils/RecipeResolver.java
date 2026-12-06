@@ -2,11 +2,13 @@ package io.jenkins.tools.pluginmodernizer.core.utils;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
+import jakarta.inject.Singleton;
 import java.util.List;
 
 /**
  * Resolves recipe names using either the fully qualified name or the short CLI name.
  */
+@Singleton
 public class RecipeResolver {
 
     public Recipe resolve(String value) {

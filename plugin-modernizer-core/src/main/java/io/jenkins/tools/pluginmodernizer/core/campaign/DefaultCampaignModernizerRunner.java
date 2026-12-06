@@ -1,11 +1,11 @@
 package io.jenkins.tools.pluginmodernizer.core.campaign;
 
-import com.google.inject.Guice;
-import io.jenkins.tools.pluginmodernizer.core.GuiceModule;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.impl.PluginModernizer;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,19 +15,21 @@ import java.util.List;
 /**
  * Default stage runner backed by the existing PluginModernizer orchestration.
  */
+@Singleton
 public class DefaultCampaignModernizerRunner implements CampaignModernizerRunner {
 
+    @Inject
+    private PluginModernizer modernizer;
+
+    // shortcut: PluginModernizer shares one Config, so stages run one at a time even with concurrency > 1
     @Override
-    public CampaignStageReport runStage(Config stageConfig, CampaignStage stage) {
+    public synchronized CampaignStageReport runStage(Config stageConfig, CampaignStage stage) {
         Instant startedAt = Instant.now();
         Plugin plugin = stageConfig.getPlugins().get(0);
         List<String> errors = new ArrayList<>();
 
         try {
-            PluginModernizer modernizer =
-                    Guice.createInjector(new GuiceModule(stageConfig)).getInstance(PluginModernizer.class);
-            modernizer.validate();
-            modernizer.start();
+            modernizer.start(List.of(plugin), stageConfig.getRecipe(), true);
         } catch (Exception e) {
             errors.add(messageOf(e));
         }

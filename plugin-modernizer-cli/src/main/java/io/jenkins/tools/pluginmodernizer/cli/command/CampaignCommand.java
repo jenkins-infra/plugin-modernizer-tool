@@ -1,14 +1,13 @@
 package io.jenkins.tools.pluginmodernizer.cli.command;
 
-import com.google.inject.Guice;
 import io.jenkins.tools.pluginmodernizer.cli.options.EnvOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GitHubOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GlobalOptions;
-import io.jenkins.tools.pluginmodernizer.core.GuiceModule;
 import io.jenkins.tools.pluginmodernizer.core.campaign.CampaignReport;
 import io.jenkins.tools.pluginmodernizer.core.campaign.CampaignService;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
+import jakarta.enterprise.inject.spi.CDI;
 import java.nio.file.Path;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,8 +49,8 @@ public class CampaignCommand implements ICommand {
     @Override
     public Integer call() {
         try {
-            CampaignService campaignService = Guice.createInjector(new GuiceModule(setup(Config.builder())))
-                    .getInstance(CampaignService.class);
+            CampaignService campaignService =
+                    CDI.current().select(CampaignService.class).get();
             CampaignReport report = campaignService.run(file);
             LOG.info(
                     "Campaign finished. Plugins: {} success / {} failed. Report: {}",

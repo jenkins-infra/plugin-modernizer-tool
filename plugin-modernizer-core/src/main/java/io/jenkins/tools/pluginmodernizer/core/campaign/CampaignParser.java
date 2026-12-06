@@ -6,6 +6,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.utils.RecipeResolver;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.List;
 /**
  * Loads and validates campaign definitions from YAML files.
  */
+@Singleton
 public class CampaignParser {
 
     private final ObjectMapper objectMapper = new ObjectMapper(new YAMLFactory());
