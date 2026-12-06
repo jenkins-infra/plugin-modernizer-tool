@@ -12,12 +12,14 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
+import java.util.regex.Pattern;
 
 /**
  * Resolves campaign plugin sources to concrete plugins and applies remote filters.
  */
 public class CampaignPluginSelector {
+
+    private static final Pattern PLUGIN_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]*");
 
     private final PluginService pluginService;
     private final PluginPathResolver pluginPathResolver = new PluginPathResolver();
@@ -64,14 +66,24 @@ public class CampaignPluginSelector {
             return;
         }
         Path file = resolveRelative(baseDir, pluginFile);
-        try (Stream<String> lines = Files.lines(file)) {
-            lines.filter(line -> !line.trim().isEmpty())
-                    .map(line -> line.split(":")[0].trim())
-                    .filter(line -> !line.isEmpty())
-                    .map(Plugin::build)
-                    .forEach(plugin -> plugins.putIfAbsent(key(plugin), plugin));
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(file);
         } catch (IOException e) {
             throw new ModernizerException("Failed to read campaign plugin file: " + file, e);
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            String entry = lines.get(i).trim();
+            if (entry.isEmpty() || entry.startsWith("#")) {
+                continue;
+            }
+            String pluginName = entry.split(":", 2)[0].trim();
+            if (!PLUGIN_NAME.matcher(pluginName).matches()) {
+                throw new ModernizerException("Invalid plugin entry '%s' at line %d in campaign plugin file: %s"
+                        .formatted(entry, i + 1, file));
+            }
+            Plugin plugin = Plugin.build(pluginName);
+            plugins.putIfAbsent(key(plugin), plugin);
         }
     }
 
@@ -87,8 +99,9 @@ public class CampaignPluginSelector {
             try {
                 Plugin plugin = pluginPathResolver.resolve(path);
                 plugins.putIfAbsent(key(plugin), plugin);
-            } catch (IOException e) {
-                throw new ModernizerException("Failed to resolve local campaign plugin path: " + path, e);
+            } catch (IOException | IllegalArgumentException e) {
+                throw new ModernizerException(
+                        "Failed to resolve local campaign plugin path: " + path + " (" + e.getMessage() + ")", e);
             }
         }
     }

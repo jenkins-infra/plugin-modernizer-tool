@@ -107,6 +107,71 @@ class CampaignPluginSelectorTest {
         assertTrue(selected.stream().anyMatch(plugin -> plugin.getName().equals("local-plugin") && plugin.isLocal()));
     }
 
+    @Test
+    void shouldIgnoreCommentsAndVersionsInPluginFile() throws Exception {
+        Path pluginFile = tempDir.resolve("plugins.txt");
+        Files.writeString(pluginFile, """
+                # plugins to modernize
+                git:5.2.0
+
+                  git-client
+                """);
+
+        CampaignDefinition definition = new CampaignDefinition();
+        CampaignPluginSource pluginSource = new CampaignPluginSource();
+        pluginSource.setFile(pluginFile.toString());
+        pluginSource.setFilters(null);
+        definition.setPlugins(pluginSource);
+
+        CampaignPluginSelector selector = new CampaignPluginSelector(emptyPluginService());
+        List<Plugin> selected = selector.selectPlugins(definition, tempDir.resolve("campaign.yaml"));
+
+        assertEquals(
+                List.of("git", "git-client"),
+                selected.stream().map(Plugin::getName).toList());
+    }
+
+    @Test
+    void shouldRejectMalformedPluginFileEntryWithLineNumber() throws Exception {
+        Path pluginFile = tempDir.resolve("plugins.txt");
+        Files.writeString(pluginFile, """
+                git
+                :1.0
+                """);
+
+        CampaignDefinition definition = new CampaignDefinition();
+        CampaignPluginSource pluginSource = new CampaignPluginSource();
+        pluginSource.setFile(pluginFile.toString());
+        definition.setPlugins(pluginSource);
+
+        CampaignPluginSelector selector = new CampaignPluginSelector(emptyPluginService());
+        ModernizerException exception = assertThrows(
+                ModernizerException.class, () -> selector.selectPlugins(definition, tempDir.resolve("campaign.yaml")));
+
+        assertTrue(exception.getMessage().contains("at line 2"));
+    }
+
+    @Test
+    void shouldWrapInvalidLocalPathWithCampaignContext() {
+        Path missing = tempDir.resolve("does-not-exist");
+        CampaignDefinition definition = new CampaignDefinition();
+        CampaignPluginSource pluginSource = new CampaignPluginSource();
+        pluginSource.setLocalPaths(List.of(missing.toString()));
+        definition.setPlugins(pluginSource);
+
+        CampaignPluginSelector selector = new CampaignPluginSelector(emptyPluginService());
+        ModernizerException exception = assertThrows(
+                ModernizerException.class, () -> selector.selectPlugins(definition, tempDir.resolve("campaign.yaml")));
+
+        assertTrue(exception.getMessage().contains(missing.toString()));
+        assertTrue(exception.getCause() instanceof IllegalArgumentException);
+    }
+
+    private static FakePluginService emptyPluginService() {
+        return new FakePluginService(
+                new PluginInstallationStatsData(null), Map.of(), Map.of(), Set.of(), Set.of(), Set.of(), Set.of());
+    }
+
     private static final class FakePluginService extends PluginService {
 
         private final PluginInstallationStatsData installationStatsData;
