@@ -39,22 +39,31 @@ public class AddLastPropertyVisitor extends MavenIsoVisitor<ExecutionContext> {
 
             // Ensure value if exists
             Xml.Tag existingPropertyTag = tag.getChild(propertyName).orElse(null);
-            if (existingPropertyTag != null && existingPropertyTag.getValue().isPresent()) {
+            if (existingPropertyTag != null
+                    && existingPropertyTag.getValue().isPresent()
+                    && existingPropertyTag.getValue().get().equals(propertyValue)) {
                 return tag;
             }
 
             // Ensure previous
             Xml.Tag previousPropertyTag = tag.getChildren().getFirst();
 
-            // Add new property at the end
+            final Xml.Tag newPropertyTag = Xml.Tag.build(
+                            "<" + propertyName + ">" + propertyValue + "</" + propertyName + ">")
+                    .withPrefix(previousPropertyTag.getPrefix());
+
             List<Content> contents = new ArrayList<>();
             if (tag.getContent() != null) {
                 contents.addAll(tag.getContent());
             }
-            Xml.Tag newPropertyTag =
-                    Xml.Tag.build("<" + propertyName + ">" + propertyValue + "</" + propertyName + ">");
-            newPropertyTag = newPropertyTag.withPrefix(previousPropertyTag.getPrefix());
-            contents.add(newPropertyTag);
+            if (existingPropertyTag != null) {
+                // Property exists with a wrong or empty value: replace it in place
+                contents.replaceAll(
+                        c -> c == existingPropertyTag ? newPropertyTag.withPrefix(existingPropertyTag.getPrefix()) : c);
+            } else {
+                // Add new property at the end
+                contents.add(newPropertyTag);
+            }
 
             tag = tag.withContent(contents);
         }
