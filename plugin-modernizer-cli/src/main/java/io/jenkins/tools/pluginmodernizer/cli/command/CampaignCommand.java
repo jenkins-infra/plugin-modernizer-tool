@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.cli.command;
 
+import io.jenkins.tools.pluginmodernizer.cli.VersionProvider;
 import io.jenkins.tools.pluginmodernizer.cli.options.EnvOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GitHubOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GlobalOptions;
@@ -18,6 +19,8 @@ import picocli.CommandLine;
  */
 @CommandLine.Command(
         name = "campaign",
+        mixinStandardHelpOptions = true,
+        versionProvider = VersionProvider.class,
         description = "Run a multi-stage modernization campaign in dry-run mode and emit a structured JSON report")
 public class CampaignCommand implements ICommand {
 
