@@ -455,6 +455,39 @@ class PluginModernizerTest {
         verify(plugin, never()).openMetadataPullRequest(any());
     }
 
+    @Test
+    void testProcessReturnsEarlyWhenPluginHasErrorsAfterFetch() throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.isLocal()).thenReturn(true);
+        when(plugin.hasErrors()).thenReturn(true);
+        when(config.isSkipMetadata()).thenReturn(true);
+
+        java.lang.reflect.Method method = PluginModernizer.class.getDeclaredMethod("process", Plugin.class);
+        method.setAccessible(true);
+
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(PluginModernizer.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            method.invoke(pluginModernizer, plugin);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        verify(plugin).fetch(ghService);
+        verify(plugin).adjustForMultiModule();
+        verify(plugin, never()).loadMetadata(any());
+        verify(plugin, never()).checkoutBranch(any());
+        verify(plugin, never()).verify(any());
+        verify(plugin, never()).runOpenRewrite(any());
+        assertEquals(true, appender.list.stream().anyMatch(event -> event.getFormattedMessage()
+                .equals("Plugin test-plugin has errors. Will not process this plugin.")));
+    }
+
     private Recipe createMockRecipe(String name, String description) {
         Recipe recipe = mock(Recipe.class);
         when(recipe.getName()).thenReturn(name);

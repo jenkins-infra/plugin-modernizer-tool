@@ -290,6 +290,7 @@ public class PluginModernizer {
 
             if (plugin.hasErrors()) {
                 LOG.info("Plugin {} has errors. Will not process this plugin.", plugin.getName());
+                return;
             }
 
             // Set the metadata from cache if available
