@@ -827,7 +827,7 @@ public class CommandLineITCase {
 
         Path log = runLegacyCommand(wm, plugin, sources, "build-metadata");
         assertTrue(Files.readString(log).contains("Found jenkins version 1.532.3 from pom which support Java 8"));
-        assertTrue(Files.exists(sources.resolve("target/test-classes/Legacy.class")));
+        assertTrue(Files.exists(sources.resolve("target/test-classes/Legacy.class")), Files.readString(log));
     }
 
     private Path copyLocalPlugin(String plugin) throws Exception {
