@@ -822,7 +822,13 @@ public class CommandLineITCase {
     public void testCompileWithoutJenkinsfile(WireMockRuntimeInfo wm) throws Exception {
         String plugin = "jenkins-1.5";
         Path sources = copyLocalPlugin(plugin);
-        Path tests = Files.createDirectories(sources.resolve("src/test/java"));
+        Path pom = sources.resolve("pom.xml");
+        Files.writeString(pom, Files.readString(pom).replace("</project>", """
+                <build>
+                  <testSourceDirectory>src/test/${java.specification.version}</testSourceDirectory>
+                </build>
+                </project>"""));
+        Path tests = Files.createDirectories(sources.resolve("src/test/1.8"));
         Files.writeString(tests.resolve("Legacy.java"), "class Legacy {}");
 
         Path log = runLegacyCommand(wm, plugin, sources, "build-metadata");
