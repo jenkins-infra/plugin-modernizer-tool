@@ -6,6 +6,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.DiffStats;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
+import io.jenkins.tools.pluginmodernizer.core.model.PluginStatus;
 import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
 import io.jenkins.tools.pluginmodernizer.core.utils.JWTUtils;
 import jakarta.inject.Inject;
@@ -16,6 +17,7 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -58,11 +60,13 @@ import org.eclipse.jgit.treewalk.FileTreeIterator;
 import org.kohsuke.github.GHApp;
 import org.kohsuke.github.GHAppInstallationToken;
 import org.kohsuke.github.GHBranchSync;
+import org.kohsuke.github.GHDirection;
 import org.kohsuke.github.GHFileNotFoundException;
 import org.kohsuke.github.GHIssueState;
 import org.kohsuke.github.GHMyself;
 import org.kohsuke.github.GHOrganization;
 import org.kohsuke.github.GHPullRequest;
+import org.kohsuke.github.GHPullRequestQueryBuilder;
 import org.kohsuke.github.GHRepository;
 import org.kohsuke.github.GHRepositoryForkBuilder;
 import org.kohsuke.github.GHUser;
@@ -99,6 +103,11 @@ public class GHService {
      * If the authentication is done using SSH key
      */
     private boolean sshKeyAuth = false;
+
+    /**
+     * Branches pushed by the modernizer start with this prefix, see branch.jte
+     */
+    static final String MODERNIZER_BRANCH_PREFIX = "plugin-modernizer/";
 
     /**
      * Validate the configuration of the GHService
@@ -1224,6 +1233,57 @@ public class GHService {
             LOG.warn("Failed to find existing pull request", e);
             return Optional.empty();
         }
+    }
+
+    /**
+     * List the open pull requests of a plugin repository, most recent first
+     *
+     * @param plugin The plugin, with its repository name
+     * @param max The maximum number of pull requests to return
+     * @return The open pull requests
+     */
+    public List<PluginStatus.PullRequest> getOpenPullRequests(Plugin plugin, int max) {
+        connect();
+        GHRepository repository = getRepository(plugin, RepoType.PLUGIN);
+        String owner = getGithubOwner();
+        List<PluginStatus.PullRequest> pullRequests = new ArrayList<>();
+        try {
+            for (GHPullRequest pr : repository
+                    .queryPullRequests()
+                    .state(GHIssueState.OPEN)
+                    .sort(GHPullRequestQueryBuilder.Sort.CREATED)
+                    .direction(GHDirection.DESC)
+                    .list()
+                    .withPageSize(Math.min(max, 100))) {
+                if (pullRequests.size() >= max) {
+                    break;
+                }
+                pullRequests.add(toPullRequest(pr, owner));
+            }
+        } catch (IOException e) {
+            throw new PluginProcessingException("Failed to list the open pull requests", e, plugin);
+        }
+        return pullRequests;
+    }
+
+    private static PluginStatus.PullRequest toPullRequest(GHPullRequest pr, String owner) throws IOException {
+        String branch = pr.getHead() == null ? null : pr.getHead().getRef();
+        String author = pr.getUser() == null ? null : pr.getUser().getLogin();
+        String headOwner = pr.getHead() == null || pr.getHead().getRepository() == null
+                ? null
+                : pr.getHead().getRepository().getOwnerName();
+        boolean modernizerBranch = branch != null && branch.startsWith(MODERNIZER_BRANCH_PREFIX);
+        boolean fromModernizer =
+                modernizerBranch && (owner == null || headOwner == null || owner.equalsIgnoreCase(headOwner));
+        return new PluginStatus.PullRequest(
+                pr.getNumber(),
+                pr.getTitle(),
+                author,
+                pr.getHtmlUrl() == null ? null : pr.getHtmlUrl().toString(),
+                pr.isDraft(),
+                branch,
+                pr.getCreatedAt(),
+                fromModernizer);
     }
 
     /**

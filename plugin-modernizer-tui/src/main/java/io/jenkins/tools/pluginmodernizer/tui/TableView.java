@@ -61,6 +61,13 @@ final class TableView {
     }
 
     /**
+     * Select the first row once the table has rows, for new content
+     */
+    void reset() {
+        state.select(0);
+    }
+
+    /**
      * @param header column names, or null for no header
      */
     TableElement render(String title, Color border, String[] header, List<Row> rows, Constraint... widths) {

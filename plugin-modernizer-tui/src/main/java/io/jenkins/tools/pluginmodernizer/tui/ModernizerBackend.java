@@ -61,6 +61,20 @@ public interface ModernizerBackend {
     List<DoctorCheck> doctor();
 
     /**
+     * Collect the health score and the open pull requests of a plugin. Called from a background thread.
+     * @param plugin plugin name or local plugin path
+     * @return the status, with the parts that could not be collected in its errors
+     */
+    PluginStatusInfo status(String plugin);
+
+    /**
+     * The plugins of the maintainer with their health score, without pull requests. Called from a background thread.
+     * @return the plugins
+     * @throws RuntimeException with a message for the user if the maintainer is unknown
+     */
+    List<PluginStatusInfo> maintainedPlugins();
+
+    /**
      * @return true if pull requests are opened as drafts
      */
     boolean draft();

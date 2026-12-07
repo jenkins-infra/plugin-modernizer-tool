@@ -7,10 +7,12 @@ import io.jenkins.tools.pluginmodernizer.core.extractor.ModernizationMetadata;
 import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
 import io.jenkins.tools.pluginmodernizer.core.model.DiffStats;
+import io.jenkins.tools.pluginmodernizer.core.model.HealthScoreDetails;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
+import io.jenkins.tools.pluginmodernizer.core.model.PluginStatus;
 import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
@@ -21,6 +23,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -153,6 +156,121 @@ public class PluginModernizer {
     }
 
     /**
+     * The plugins of the maintainer. With a configured Jenkins account ID, the plugins listing it as a developer in the
+     * update center. Otherwise, when authenticated with a token, the plugins whose repository the user of the token
+     * can push to: the Jenkins account ID can differ from the GitHub login, so it is not guessed from it. A GitHub App
+     * acts for an organization and needs a configured maintainer.
+     * @return the plugins, sorted by name
+     * @throws ModernizerException if the maintainer is unknown or maintains no plugin
+     */
+    public List<Plugin> getMaintainedPlugins() {
+        cacheManager.init();
+        String jenkinsId = config.getMaintainer();
+        if (jenkinsId != null && !jenkinsId.isBlank()) {
+            List<Plugin> plugins = pluginService.getMaintainedPlugins(jenkinsId.strip());
+            if (plugins.isEmpty()) {
+                throw new ModernizerException("No plugin lists the Jenkins account %s as developer in the update center"
+                        .formatted(jenkinsId.strip()));
+            }
+            LOG.info("Found {} plugins maintained by the Jenkins account {}", plugins.size(), jenkinsId.strip());
+            return plugins;
+        }
+        if (config.getGithubAppId() != null) {
+            throw new ModernizerException("A GitHub App has no plugins: set PLUGIN_MODERNIZER_MAINTAINER or"
+                    + " --maintained-by to your Jenkins account ID");
+        }
+        ghService.connect();
+        String login = ghService.getCurrentUser().getLogin();
+        List<Plugin> plugins = pluginService.getPluginsWithGithubPermission(login);
+        if (plugins.isEmpty()) {
+            throw new ModernizerException(("The GitHub user %s cannot push to any plugin repository. Set"
+                            + " PLUGIN_MODERNIZER_MAINTAINER or --maintained-by to your Jenkins account ID")
+                    .formatted(login));
+        }
+        LOG.info("Found {} plugins whose repository the GitHub user {} can push to", plugins.size(), login);
+        return plugins;
+    }
+
+    /**
+     * Maximum number of open pull requests listed by {@link #getStatus(Plugin)}
+     */
+    public static final int MAX_STATUS_PULL_REQUESTS = 50;
+
+    /**
+     * Collect the health score and the open pull requests of a plugin. Nothing is cloned or changed.
+     * Each part is collected on its own: a part that fails is reported in the errors of the status.
+     * @param plugin The plugin
+     * @return The status of the plugin
+     */
+    public PluginStatus getStatus(Plugin plugin) {
+        return getStatus(plugin, true);
+    }
+
+    /**
+     * Collect the status of a plugin, optionally without its pull requests, which take a GitHub call per plugin.
+     * The other parts come from data downloaded once for all plugins.
+     * @param plugin The plugin
+     * @param withPullRequests True to list the open pull requests
+     * @return The status of the plugin
+     */
+    public PluginStatus getStatus(Plugin plugin, boolean withPullRequests) {
+        cacheManager.init();
+        plugin.withConfig(config);
+        List<String> errors = new ArrayList<>();
+        String repository = null;
+        String version = null;
+        Integer installations = null;
+        boolean deprecated = false;
+        boolean forAdoption = false;
+        List<String> labels = List.of();
+        try {
+            if (plugin.isLocal() || pluginService.existsInUpdateCenter(plugin)) {
+                repository = pluginService.extractRepoName(plugin);
+                plugin.withRepositoryName(repository);
+                version = pluginService.extractVersion(plugin);
+                deprecated = pluginService.isDeprecated(plugin);
+                forAdoption = pluginService.isForAdoption(plugin);
+                labels = pluginService.getLabels(plugin);
+            } else {
+                errors.add("Plugin not found in the update center");
+            }
+        } catch (RuntimeException e) {
+            errors.add("Update center: " + e.getMessage());
+        }
+        try {
+            installations = pluginService.extractInstallationStats(plugin);
+        } catch (RuntimeException e) {
+            errors.add("Installation statistics: " + e.getMessage());
+        }
+        HealthScoreDetails health = null;
+        try {
+            health = pluginService.getHealthScoreDetails(plugin).orElse(null);
+        } catch (RuntimeException e) {
+            errors.add("Health score: " + e.getMessage());
+        }
+        List<PluginStatus.PullRequest> pullRequests = List.of();
+        if (repository != null && withPullRequests) {
+            try {
+                pullRequests = ghService.getOpenPullRequests(plugin, MAX_STATUS_PULL_REQUESTS);
+            } catch (RuntimeException e) {
+                errors.add("Pull requests: " + e.getMessage());
+            }
+        }
+        return new PluginStatus(
+                plugin.getName(),
+                repository,
+                version,
+                installations,
+                health == null ? null : health.value(),
+                health == null ? List.of() : health.categories(),
+                deprecated,
+                forAdoption,
+                pullRequests,
+                errors,
+                labels);
+    }
+
+    /**
      * Clean the cache
      */
     public void cleanCache() {
@@ -165,9 +283,21 @@ public class PluginModernizer {
     public void start() {
         prepare();
         LOG.debug("Plugins: {}", config.getPlugins());
+        List<Plugin> plugins = getPlugins();
+        plugins.forEach(this::process);
+        printResults(plugins);
+    }
 
+    /**
+     * The configured plugins, or the most installed ones when configured with a top plugins count
+     * @return The plugins to process
+     */
+    public List<Plugin> getPlugins() {
         List<Plugin> plugins;
-        if (config.getTopPluginsCount() > 0) {
+        if (config.isMaintainedPlugins()) {
+            plugins = getMaintainedPlugins();
+            LOG.debug("Will process: {}", plugins.stream().map(Plugin::getName).toList());
+        } else if (config.getTopPluginsCount() > 0) {
             LOG.info("Resolving top {} most-installed plugins from installation stats...", config.getTopPluginsCount());
             plugins = pluginService.getTopPlugins(config.getTopPluginsCount());
             LOG.info(
@@ -177,8 +307,15 @@ public class PluginModernizer {
         } else {
             plugins = config.getPlugins();
         }
-        plugins.forEach(this::process);
-        printResults(plugins);
+        List<String> labels = config.getPluginLabels();
+        if (!labels.isEmpty()) {
+            List<Plugin> labeled = plugins.stream()
+                    .filter(plugin -> pluginService.getLabels(plugin).stream().anyMatch(labels::contains))
+                    .toList();
+            LOG.info("{} of {} plugins have the label {}", labeled.size(), plugins.size(), String.join(" or ", labels));
+            plugins = labeled;
+        }
+        return plugins;
     }
 
     /**

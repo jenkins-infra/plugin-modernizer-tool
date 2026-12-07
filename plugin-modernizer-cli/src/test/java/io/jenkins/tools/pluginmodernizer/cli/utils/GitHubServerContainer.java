@@ -92,6 +92,7 @@ public class GitHubServerContainer extends GitServerContainer {
                                 this.getGitRepoURIAsSSH().toString(),
                                 branch,
                                 "io.jenkins.plugins:%s".formatted(plugin),
+                                null,
                                 null)),
                 Map.of());
         PluginVersionsApiResponse pluginVersionsApiResponse = new PluginVersionsApiResponse(

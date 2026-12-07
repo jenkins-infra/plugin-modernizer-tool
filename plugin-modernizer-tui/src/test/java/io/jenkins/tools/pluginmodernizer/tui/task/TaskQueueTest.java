@@ -52,6 +52,20 @@ class TaskQueueTest {
     }
 
     @Test
+    void keepsRunningTasksAfterAnError() throws Exception {
+        try (TaskQueue queue = new TaskQueue()) {
+            Task broken = queue.submit("broken", () -> {
+                throw new NoClassDefFoundError("missing/Class");
+            });
+            Task next = queue.submit("next", () -> true);
+            awaitDone(broken, next);
+            assertEquals(TaskStatus.FAILED, broken.status());
+            assertEquals(List.of("ERROR missing/Class"), broken.logs().snapshot());
+            assertEquals(TaskStatus.SUCCEEDED, next.status());
+        }
+    }
+
+    @Test
     void restartsFinishedTaskOnly() throws Exception {
         try (TaskQueue queue = new TaskQueue()) {
             CountDownLatch release = new CountDownLatch(1);

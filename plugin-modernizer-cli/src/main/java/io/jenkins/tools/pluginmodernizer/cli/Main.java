@@ -6,6 +6,7 @@ import io.jenkins.tools.pluginmodernizer.cli.command.DryRunCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.InteractiveCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.ListRecipesCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.RunCommand;
+import io.jenkins.tools.pluginmodernizer.cli.command.StatusCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.ValidateCommand;
 import io.jenkins.tools.pluginmodernizer.cli.command.VersionCommand;
 import io.quarkus.picocli.runtime.annotations.TopCommand;
@@ -23,6 +24,7 @@ import picocli.CommandLine.Command;
         subcommands = {
             AutoComplete.GenerateCompletion.class,
             ValidateCommand.class,
+            StatusCommand.class,
             ListRecipesCommand.class,
             BuildMetadataCommand.class,
             DryRunCommand.class,

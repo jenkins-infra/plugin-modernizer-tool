@@ -1,6 +1,7 @@
 package io.jenkins.tools.pluginmodernizer.core.utils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doReturn;
 
@@ -8,6 +9,8 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonParser;
 import com.google.inject.Guice;
 import io.jenkins.tools.pluginmodernizer.core.GuiceModule;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
@@ -22,7 +25,9 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.commons.lang3.tuple.Triple;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,6 +57,63 @@ class PluginServiceTest {
         PluginService service = getService(config, cacheManager);
         String result = service.extractRepoName(Plugin.build("valid-plugin").withConfig(config));
         assertEquals("valid-url", result);
+    }
+
+    @Test
+    public void shouldFindMaintainedPluginsIgnoringCase() throws Exception {
+        CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Path cacheRoot = Mockito.mock(Path.class);
+        Config config = Mockito.mock(Config.class);
+        UpdateCenterData updateCenterData =
+                setup(config, cacheManager, cacheRoot).getLeft();
+        setupUpdateCenterMocks(updateCenterData, cacheManager, cacheRoot);
+        PluginService service = getService(config, cacheManager);
+        assertEquals(
+                List.of("valid-plugin", "valid-plugin-2"),
+                service.getMaintainedPlugins("maintainer").stream()
+                        .map(Plugin::getName)
+                        .toList());
+        assertEquals(
+                List.of("valid-plugin"),
+                service.getMaintainedPlugins("someone").stream()
+                        .map(Plugin::getName)
+                        .toList());
+        assertEquals(List.of(), service.getMaintainedPlugins("nobody"));
+    }
+
+    @Test
+    public void shouldReadRepositoriesWithPushPermission() {
+        JsonArray rows = JsonParser.parseString("""
+                [["login-theme-plugin", "Maintainer", "ADMIN"], ["git-plugin", "maintainer", "WRITE"],
+                 ["read-plugin", "maintainer", "READ"], ["other-plugin", "someone", "ADMIN"], ["broken"]]
+                """).getAsJsonArray();
+        assertEquals(
+                Set.of("login-theme-plugin", "git-plugin"),
+                PluginService.repositoriesWithPermission(rows, "maintainer"));
+    }
+
+    @Test
+    public void shouldFindPluginsBuiltFromRepositories() throws Exception {
+        CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Path cacheRoot = Mockito.mock(Path.class);
+        Config config = Mockito.mock(Config.class);
+        UpdateCenterData updateCenterData =
+                setup(config, cacheManager, cacheRoot).getLeft();
+        setupUpdateCenterMocks(updateCenterData, cacheManager, cacheRoot);
+        PluginService service = getService(config, cacheManager);
+        assertEquals(
+                List.of("valid-plugin", "valid-plugin-2"),
+                service.getPluginsInRepositories(Set.of("valid-url", "valid-git-repo")).stream()
+                        .map(Plugin::getName)
+                        .toList());
+    }
+
+    @Test
+    public void shouldExtractRepositoryNameFromScm() {
+        assertEquals("git-plugin", PluginService.repositoryName("https://github.com/jenkinsci/git-plugin"));
+        assertEquals("git-plugin", PluginService.repositoryName("git@github.com:jenkinsci/git-plugin.git/"));
+        assertNull(PluginService.repositoryName(null));
+        assertNull(PluginService.repositoryName(" "));
     }
 
     @Test
@@ -335,21 +397,35 @@ class PluginServiceTest {
         updateCenterPlugins.put(
                 "valid-plugin",
                 new UpdateCenterData.UpdateCenterPlugin(
-                        "valid-plugin", "1.0", "https://github.com/jenkinsci/valid-url", "main", "gav", null));
+                        "valid-plugin",
+                        "1.0",
+                        "https://github.com/jenkinsci/valid-url",
+                        "main",
+                        "gav",
+                        null,
+                        List.of(
+                                new UpdateCenterData.Developer("someone", "Someone"),
+                                new UpdateCenterData.Developer("Maintainer", "The Maintainer"))));
         updateCenterPlugins.put(
                 "valid-plugin-2",
                 new UpdateCenterData.UpdateCenterPlugin(
-                        "valid-plugin", "1.0", "git@github.com/jenkinsci/valid-git-repo.git", "main", "gav", null));
+                        "valid-plugin",
+                        "1.0",
+                        "git@github.com/jenkinsci/valid-git-repo.git",
+                        "main",
+                        "gav",
+                        null,
+                        List.of(new UpdateCenterData.Developer("maintainer", "The Maintainer"))));
         updateCenterPlugins.put(
                 "invalid-plugin",
                 new UpdateCenterData.UpdateCenterPlugin(
-                        "invalid-plugin", "1.0", "invalid-scm-url", "main", "gav", null));
+                        "invalid-plugin", "1.0", "invalid-scm-url", "main", "gav", null, null));
         updateCenterPlugins.put(
                 "invalid-plugin-2",
-                new UpdateCenterData.UpdateCenterPlugin("invalid-plugin-2", "1.0", "/", "main", "gav", null));
+                new UpdateCenterData.UpdateCenterPlugin("invalid-plugin-2", "1.0", "/", "main", "gav", null, null));
         updateCenterPlugins.put(
                 "no-scm-plugin",
-                new UpdateCenterData.UpdateCenterPlugin("no-scm-plugin", "1.0", null, "main", "gav", null));
+                new UpdateCenterData.UpdateCenterPlugin("no-scm-plugin", "1.0", null, "main", "gav", null, null));
 
         // Add health plugin
         Map<String, HealthScoreData.HealthScorePlugin> healthPlugins = new HashMap<>();

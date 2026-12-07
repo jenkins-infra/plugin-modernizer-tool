@@ -42,13 +42,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -64,6 +69,9 @@ public class InteractiveApp extends ToolkitApp {
     private static final String PLUGIN = "plugin";
     private static final String RECIPES = "recipes";
     private static final String DOCTOR = "doctor";
+    private static final String STATUS = "status";
+    private static final String MY_PLUGINS = "my-plugins";
+    private static final String STATUS_INPUT = "status-input";
     private static final String TASKS = "tasks";
     private static final String LOGS = "logs";
     private static final String COPY_LOGS = "copy-logs";
@@ -73,6 +81,9 @@ public class InteractiveApp extends ToolkitApp {
     private static final String APPLY_DRY_RUN = "apply-dry-run";
     private static final String CONFIRM_QUIT = "confirm-quit";
     private static final String TASK_DETAILS = "task-details";
+    /** Panes where Esc goes back to the pane they were opened from */
+    private static final Set<String> BACK_PANES = Set.of(STATUS, STATUS_INPUT, RECIPES, TASKS);
+
     private static final int DETAILS_WIDTH = 86;
 
     static final Color NAVY = Color.rgb(51, 80, 97);
@@ -101,7 +112,8 @@ public class InteractiveApp extends ToolkitApp {
     private enum Prompt {
         NONE,
         COMMAND,
-        FILTER
+        FILTER,
+        PLUGIN_FILTER
     }
 
     private final ModernizerBackend backend;
@@ -110,17 +122,21 @@ public class InteractiveApp extends ToolkitApp {
     private final TextInputState pluginInput = new TextInputState();
     private final TextInputState promptInput = new TextInputState();
     private final TextInputState applyPlugins = new TextInputState();
+    private final TextInputState statusInput = new TextInputState();
     private final PathCompleter completer = PathCompleter.forCurrentDirectory();
     private final Clipboard clipboard = Clipboard.forCurrentPlatform(
             sequence -> runner().tuiRunner().backend().writeRaw(sequence));
     private final InputCompletion pluginCompletion = new InputCompletion(pluginInput, completer);
     private final InputCompletion applyCompletion = new InputCompletion(applyPlugins, completer);
+    private final InputCompletion statusCompletion = new InputCompletion(statusInput, completer);
     private final InputCompletion promptCompletion =
             new InputCompletion(promptInput, new CommandCompleter(this::recipes, completer));
     private final TableView actionsTable = new TableView(ACTIONS, this::onActionsKey);
     private final TableView recipesTable = new TableView(RECIPES, this::onRecipesKey);
     private final TableView tasksTable = new TableView(TASKS, this::onTasksKey);
     private final TableView doctorTable = new TableView(DOCTOR, this::onDoctorKey);
+    private final TableView statusTable = new TableView(STATUS, this::onStatusKey);
+    private final TableView myPluginsTable = new TableView(MY_PLUGINS, this::onMyPluginsKey);
     private final ListElement<?> logsList;
     /** Logs pane while searching: it scrolls to its selected line, the current match, instead of the end */
     private final ListElement<?> searchList;
@@ -143,6 +159,41 @@ public class InteractiveApp extends ToolkitApp {
     private volatile List<DoctorCheck> doctorChecks;
     private volatile boolean doctorRunning;
     private volatile Instant doctorCheckedAt;
+
+    /** Status shown by the status action, null before the first lookup */
+    private volatile PluginStatusInfo statusInfo;
+    /** Plugin whose status is being collected, null when idle */
+    private volatile String statusLoading;
+    /** Plugin name or path of the last lookup, to look it up again */
+    private String statusPlugin;
+    /** Incremented on each lookup so a slow lookup does not replace a newer one */
+    private volatile int statusGeneration;
+    /** Link of each row of the status table, null for rows without one */
+    private List<String> statusLinks = List.of();
+    /** True to list all open pull requests in the status, false for those of the modernizer only */
+    private boolean allPullRequests;
+
+    /** Plugins of the maintainer, null until loaded */
+    private volatile List<PluginStatusInfo> myPlugins;
+
+    private volatile boolean myPluginsLoading;
+    private volatile String myPluginsError;
+    /** Labels or names to filter my plugins, empty to show all */
+    private String pluginFilter = "";
+    /** Plugins in the order shown, to find the selected one */
+    private List<PluginStatusInfo> shownMyPlugins = List.of();
+    /** Plugins marked to queue a recipe or fetch-metadata on all of them */
+    private final Set<String> markedPlugins = new LinkedHashSet<>();
+
+    /**
+     * Where Esc goes back to after moving from a pane to another, like from my plugins to a status, then to recipes
+     */
+    private record Back(Action action, String focus) {}
+
+    private final Deque<Back> backStack = new ArrayDeque<>();
+
+    /** Version of the modernizer, read once */
+    private String version;
 
     private String lastPlugins = "";
     private RecipeInfo applyRecipe;
@@ -212,6 +263,8 @@ public class InteractiveApp extends ToolkitApp {
         rows.add(row(
                         actionsPane().length(26),
                         switch (action) {
+                            case MY_PLUGINS -> myPluginsPane();
+                            case STATUS -> statusPane();
                             case FETCH_METADATA -> fetchMetadataPane();
                             case RECIPES -> recipesPane();
                             case DOCTOR -> doctorPane();
@@ -251,12 +304,22 @@ public class InteractiveApp extends ToolkitApp {
                         row(
                                         titleSegment(LOGO.get(1), LIGHT_BLUE, true),
                                         titleSegment(
-                                                backend.version() + " · Java " + System.getProperty("java.version"),
+                                                version() + " · Java " + System.getProperty("java.version"),
                                                 SKY,
                                                 false),
                                         text("").bg(NAVY).fill())
                                 .length(1))
                 .length(2);
+    }
+
+    /**
+     * The version is shown on every frame and reading it loads a resource
+     */
+    private String version() {
+        if (version == null) {
+            version = backend.version();
+        }
+        return version;
     }
 
     private static Element titleSegment(String label, Color color, boolean bold) {
@@ -302,6 +365,34 @@ public class InteractiveApp extends ToolkitApp {
                 hints.add(new String[] {"↑↓", "select"});
             }
             case PLUGIN -> addInputHints(hints, pluginCompletion, "queue task", "back");
+            case STATUS_INPUT -> addInputHints(hints, statusCompletion, "show status", "back");
+            case STATUS -> {
+                if (selectedStatusLink() != null) {
+                    hints.add(new String[] {"enter", "open link"});
+                }
+                if (statusInfo != null) {
+                    hints.add(new String[] {"p", allPullRequests ? "modernizer PRs only" : "all PRs"});
+                    hints.add(new String[] {"a", "apply a recipe"});
+                    hints.add(new String[] {"f", "fetch metadata"});
+                    hints.add(new String[] {"r", "refresh"});
+                }
+                hints.add(new String[] {"i", "other plugin"});
+                hints.add(new String[] {"esc", backStack.isEmpty() ? "back" : "go back"});
+            }
+            case MY_PLUGINS -> {
+                if (!shownMyPlugins.isEmpty()) {
+                    hints.add(new String[] {"enter", "status"});
+                    hints.add(new String[] {"space", "mark"});
+                    hints.add(new String[] {"a", markedPlugins.isEmpty() ? "apply a recipe" : "apply to marked"});
+                    hints.add(new String[] {"f", markedPlugins.isEmpty() ? "fetch metadata" : "fetch marked"});
+                    if (!markedPlugins.isEmpty()) {
+                        hints.add(new String[] {"u", "unmark all"});
+                    }
+                }
+                hints.add(new String[] {"/", "filter by label"});
+                hints.add(new String[] {"r", "reload"});
+                hints.add(new String[] {"esc", pluginFilter.isEmpty() ? "back" : "clear filter"});
+            }
             case APPLY_PLUGINS -> {
                 addInputHints(hints, applyCompletion, applyDryRun ? "dry-run" : "run", "cancel");
                 hints.add(new String[] {"tab", "dry-run option"});
@@ -315,7 +406,9 @@ public class InteractiveApp extends ToolkitApp {
             case RECIPES -> {
                 hints.add(new String[] {"enter", "apply"});
                 hints.add(new String[] {"/", "filter"});
-                hints.add(new String[] {"esc", filter.isEmpty() ? "back" : "clear filter"});
+                hints.add(new String[] {
+                    "esc", !filter.isEmpty() ? "clear filter" : backStack.isEmpty() ? "back" : "go back"
+                });
                 hints.add(new String[] {"g/G", "top/bottom"});
             }
             case DOCTOR -> {
@@ -334,6 +427,9 @@ public class InteractiveApp extends ToolkitApp {
                     hints.add(new String[] {"R", "restart"});
                 }
                 addOpenLinkHint(hints);
+                if (selectedTask() != null && taskPlugins.containsKey(selectedTask())) {
+                    hints.add(new String[] {"i", "plugin status"});
+                }
                 hints.add(new String[] {"s", "skip/stop"});
                 hints.add(new String[] {"d", "delete"});
                 hints.add(new String[] {"c", "clear finished"});
@@ -355,7 +451,7 @@ public class InteractiveApp extends ToolkitApp {
                     hints.add(new String[] {"tab", "complete"});
                     hints.add(new String[] {"↑↓", "select"});
                 }
-                hints.add(new String[] {"enter", prompt == Prompt.FILTER ? "apply" : "run"});
+                hints.add(new String[] {"enter", prompt == Prompt.COMMAND ? "run" : "apply"});
                 hints.add(new String[] {"esc", "cancel"});
             }
             default -> {
@@ -363,12 +459,13 @@ public class InteractiveApp extends ToolkitApp {
             }
         }
         List<String[]> global = new ArrayList<>();
-        boolean typing = PLUGIN.equals(focused) || PROMPT.equals(focused) || applyRecipe != null;
+        boolean typing =
+                PLUGIN.equals(focused) || STATUS_INPUT.equals(focused) || PROMPT.equals(focused) || applyRecipe != null;
         if (!typing) {
             global.add(new String[] {":", "command"});
             if (LOGS.equals(focused)) {
                 global.add(new String[] {"/", "search logs"});
-            } else if (!RECIPES.equals(focused)) {
+            } else if (!RECIPES.equals(focused) && !MY_PLUGINS.equals(focused)) {
                 global.add(new String[] {"/", "filter recipes"});
             }
             global.add(new String[] {"x", "clear logs"});
@@ -406,12 +503,14 @@ public class InteractiveApp extends ToolkitApp {
                 switch (prompt) {
                     case COMMAND -> " › command ";
                     case FILTER -> " › filter recipes ";
+                    case PLUGIN_FILTER -> " › filter my plugins by label or name ";
                     case NONE -> "";
                 };
         String placeholder =
                 switch (prompt) {
                     case COMMAND ->
-                        "fetch-metadata <plugins> | dry-run|run <recipe> [plugins] | recipes [filter] | search [text] | doctor | quit";
+                        "my-plugins [label] | status <plugin> | fetch-metadata <plugins> | dry-run|run <recipe> [plugins] | recipes [filter] | search [text] | doctor | quit";
+                    case PLUGIN_FILTER -> "label like api-plugin, or a part of the name";
                     default -> "name or description";
                 };
         Color color = ORANGE;
@@ -910,6 +1009,138 @@ public class InteractiveApp extends ToolkitApp {
         };
     }
 
+    /**
+     * Health score and open pull requests of a plugin: what needs attention, with a link on each row
+     */
+    private Element statusPane() {
+        statusCompletion.refresh();
+        PluginStatusInfo info = statusInfo;
+        String loading = statusLoading;
+        List<Row> rows = new ArrayList<>();
+        List<String> links = new ArrayList<>();
+        if (info == null) {
+            rows.add(Row.from(
+                    Cell.from(loading == null ? "Type a plugin name, then enter" : "Looking up " + loading + "…")
+                            .style(Style.EMPTY.fg(Color.GRAY)),
+                    Cell.from("")));
+            links.add(null);
+        } else {
+            addStatusRows(info, allPullRequests, rows, links);
+        }
+        statusLinks = links;
+        String title = info == null
+                ? " Status "
+                : " Status · %s%s ".formatted(info.name(), loading == null ? "" : " · refreshing " + loading + "…");
+        return column(
+                        clickTarget(
+                                STATUS_INPUT,
+                                textInput(statusInput)
+                                        .id(STATUS_INPUT)
+                                        .title(" Plugin name or path ")
+                                        .placeholder("e.g. login-theme or @./my-plugin")
+                                        .rounded()
+                                        .borderColor(Color.DARK_GRAY)
+                                        .focusedBorderColor(ACCENT)
+                                        .onSubmit(this::submitStatusInput)
+                                        .onKeyEvent(statusCompletion::onKey)
+                                        .length(3)),
+                        statusCompletion.render(),
+                        clickTarget(
+                                STATUS,
+                                statusTable
+                                        .render(
+                                                title,
+                                                borderColor(STATUS),
+                                                null,
+                                                rows,
+                                                Constraint.length(30),
+                                                Constraint.fill())
+                                        .fill()))
+                .fill();
+    }
+
+    private static void addStatusRows(
+            PluginStatusInfo info, boolean allPullRequests, List<Row> rows, List<String> links) {
+        Style label = Style.EMPTY.fg(Color.GRAY);
+        Style section = Style.EMPTY.fg(LIGHT_BLUE).bold();
+        List<String> summary = new ArrayList<>();
+        if (info.version() != null) {
+            summary.add(info.version());
+        }
+        if (info.installations() != null) {
+            summary.add("%,d installs".formatted(info.installations()));
+        }
+        summary.addAll(info.flags());
+        if (info.healthScore() != null) {
+            double score = info.healthScore();
+            rows.add(Row.from(
+                    Cell.from("Health score").style(section),
+                    Cell.from("%s/100   %s".formatted(score(score), String.join(" · ", summary)))
+                            .style(Style.EMPTY.fg(scoreColor(score)).bold())));
+            links.add(info.healthUrl());
+            for (PluginStatusInfo.Category category : info.categories()) {
+                boolean max = category.value() >= 100;
+                rows.add(Row.from(
+                        Cell.from((max ? "✓ " : "✗ ") + category.name())
+                                .style(Style.EMPTY.fg(max ? Color.GREEN : scoreColor(category.value()))),
+                        Cell.from("%5s  %s".formatted(score(category.value()), max ? "" : category.reason()))
+                                .style(Style.EMPTY.fg(max ? Color.DARK_GRAY : Color.WHITE))));
+                links.add(category.link() == null ? info.healthUrl() : category.link());
+            }
+        } else if (!summary.isEmpty()) {
+            rows.add(Row.from(Cell.from("Plugin").style(section), Cell.from(String.join(" · ", summary))));
+            links.add(info.repositoryUrl());
+        }
+        if (info.repositoryUrl() != null) {
+            long fromModernizer = info.pullRequests().stream()
+                    .filter(PluginStatusInfo.PullRequest::fromModernizer)
+                    .count();
+            rows.add(Row.from(
+                    Cell.from("Pull requests").style(section),
+                    Cell.from("%d open · %d from the modernizer · showing %s"
+                                    .formatted(
+                                            info.pullRequests().size(),
+                                            fromModernizer,
+                                            allPullRequests ? "all" : "the modernizer ones"))
+                            .style(label)));
+            links.add(info.repositoryUrl() + "/pulls");
+            for (PluginStatusInfo.PullRequest pr : info.pullRequests()) {
+                if (!allPullRequests && !pr.fromModernizer()) {
+                    continue;
+                }
+                Color color = pr.draft() ? Color.GRAY : pr.fromModernizer() ? ORANGE : Color.WHITE;
+                rows.add(Row.from(
+                        Cell.from("%s #%d · %s".formatted(pr.fromModernizer() ? "★" : " ", pr.number(), pr.age()))
+                                .style(Style.EMPTY.fg(color)),
+                        Cell.from("%s%s · %s".formatted(pr.draft() ? "[draft] " : "", pr.title(), pr.author()))
+                                .style(Style.EMPTY.fg(color))));
+                links.add(pr.url());
+            }
+        }
+        for (String error : info.errors()) {
+            rows.add(Row.from(
+                    Cell.from("! Not available").style(Style.EMPTY.fg(Color.YELLOW)),
+                    Cell.from(error).style(Style.EMPTY.fg(Color.YELLOW))));
+            links.add(null);
+        }
+    }
+
+    static String score(double value) {
+        return value == Math.rint(value) ? String.valueOf((long) value) : String.format(Locale.ROOT, "%.1f", value);
+    }
+
+    private static Color scoreColor(double value) {
+        return value >= 80 ? Color.GREEN : value >= 50 ? Color.YELLOW : Color.RED;
+    }
+
+    private String selectedStatusLink() {
+        List<String> links = statusLinks;
+        if (links.isEmpty()) {
+            return null;
+        }
+        return links.get(Math.min(statusTable.selected(), links.size() - 1));
+    }
+
     private StyledElement<?> tasksPane() {
         List<Task> tasks = queue.tasks();
         List<Row> rows = tasks.stream().map(InteractiveApp::taskRow).toList();
@@ -931,13 +1162,13 @@ public class InteractiveApp extends ToolkitApp {
         List<String> lines = shownLogs();
         String query = activeSearch();
         ListElement<?> list = query.isEmpty() ? logsList : searchList;
+        logLines.clear();
         if (task != null && !task.hasStarted() && lines.isEmpty()) {
             String waiting = queue.running()
                     .map(running -> "Queued, starts after #%d %s".formatted(running.id(), running.name()))
                     .orElse("Queued");
             list.elements(text(waiting).fg(Color.GRAY));
         } else {
-            logLines.clear();
             for (String line : lines) {
                 logLines.add(Map.entry(line, logLine(line, query)));
             }
@@ -1088,6 +1319,9 @@ public class InteractiveApp extends ToolkitApp {
         if (focused != null
                 && !focused.equals(ACTIONS)
                 && !focused.equals(PLUGIN)
+                && !focused.equals(STATUS)
+                && !focused.equals(MY_PLUGINS)
+                && !focused.equals(STATUS_INPUT)
                 && !focused.equals(RECIPES)
                 && !focused.equals(DOCTOR)) {
             path += " › "
@@ -1280,8 +1514,12 @@ public class InteractiveApp extends ToolkitApp {
                 closePrompt();
             } else if (RECIPES.equals(focusedId()) && !filter.isEmpty()) {
                 filter = "";
+            } else if (MY_PLUGINS.equals(focusedId()) && !pluginFilter.isEmpty()) {
+                pluginFilter = "";
             } else if (LOGS.equals(focusedId()) && !logSearch.isEmpty()) {
                 logSearch = "";
+            } else if (!backStack.isEmpty() && BACK_PANES.contains(String.valueOf(focusedId()))) {
+                goBack();
             } else {
                 focus(ACTIONS);
             }
@@ -1316,6 +1554,10 @@ public class InteractiveApp extends ToolkitApp {
             openPrompt(Prompt.COMMAND, "search " + logSearch);
             return EventResult.HANDLED;
         }
+        if (key.isChar('/') && MY_PLUGINS.equals(focusedId())) {
+            openPrompt(Prompt.PLUGIN_FILTER, pluginFilter);
+            return EventResult.HANDLED;
+        }
         if (key.isChar('/')) {
             actionsTable.select(actions.indexOf(Action.RECIPES));
             focusBeforePrompt = RECIPES;
@@ -1332,6 +1574,7 @@ public class InteractiveApp extends ToolkitApp {
         TextInputState input =
                 switch (focusedId() == null ? "" : focusedId()) {
                     case PLUGIN -> pluginInput;
+                    case STATUS_INPUT -> statusInput;
                     case PROMPT -> promptInput;
                     case APPLY_PLUGINS -> applyPlugins;
                     default -> null;
@@ -1462,6 +1705,15 @@ public class InteractiveApp extends ToolkitApp {
             restart(task);
             return EventResult.HANDLED;
         }
+        if (event.isChar('i')) {
+            String plugin = taskPlugins.get(task);
+            if (plugin == null) {
+                notify("#%d has no plugin".formatted(task.id()), Color.GRAY);
+            } else {
+                showStatus(plugin);
+            }
+            return EventResult.HANDLED;
+        }
         if (event.isChar('s')) {
             if (queue.cancel(task)) {
                 notify(
@@ -1495,16 +1747,47 @@ public class InteractiveApp extends ToolkitApp {
         return EventResult.UNHANDLED;
     }
 
+    /**
+     * Open an action from the actions pane or a command: a new path, so Esc no longer goes back
+     */
     private void openAction(Action action) {
+        backStack.clear();
+        showAction(action);
+    }
+
+    /**
+     * Open an action from another pane, Esc then goes back to that pane
+     */
+    private void navigate(Action action) {
+        Action current = actions.get(actionsTable.selected());
+        String focused = focusedId();
+        if (focused != null && current != action) {
+            backStack.push(new Back(current, focused));
+        }
+        showAction(action);
+    }
+
+    private void goBack() {
+        Back back = backStack.pop();
+        actionsTable.select(actions.indexOf(back.action()));
+        focus(back.focus());
+    }
+
+    private void showAction(Action action) {
         actionsTable.select(actions.indexOf(action));
         focus(
                 switch (action) {
+                    case MY_PLUGINS -> MY_PLUGINS;
+                    case STATUS -> statusInfo == null && statusLoading == null ? STATUS_INPUT : STATUS;
                     case FETCH_METADATA -> PLUGIN;
                     case RECIPES -> RECIPES;
                     case DOCTOR -> DOCTOR;
                 });
         if (action == Action.DOCTOR) {
             refreshDoctor();
+        }
+        if (action == Action.MY_PLUGINS && myPlugins == null) {
+            loadMyPlugins();
         }
     }
 
@@ -1526,6 +1809,315 @@ public class InteractiveApp extends ToolkitApp {
             doctorCheckedAt = Instant.now();
             doctorChecks = checks;
             doctorRunning = false;
+        });
+    }
+
+    private EventResult onStatusKey(KeyEvent event) {
+        PluginStatusInfo info = statusInfo;
+        if (event.isConfirm() || event.isChar('o')) {
+            String link = selectedStatusLink();
+            if (link == null) {
+                notify("No link on this row", Color.GRAY);
+            } else {
+                openLink(link);
+            }
+            return EventResult.HANDLED;
+        }
+        if (event.isChar('i')) {
+            focus(STATUS_INPUT);
+            return EventResult.HANDLED;
+        }
+        if (info == null || statusPlugin == null) {
+            return EventResult.UNHANDLED;
+        }
+        if (event.isChar('r')) {
+            loadStatus(statusPlugin);
+            return EventResult.HANDLED;
+        }
+        if (event.isChar('p')) {
+            allPullRequests = !allPullRequests;
+            statusTable.reset();
+            return EventResult.HANDLED;
+        }
+        if (event.isChar('a')) {
+            pickRecipeFor(List.of(statusPlugin));
+            return EventResult.HANDLED;
+        }
+        if (event.isChar('f')) {
+            submitFetchMetadata(statusPlugin);
+            return EventResult.HANDLED;
+        }
+        return EventResult.UNHANDLED;
+    }
+
+    private void submitStatusInput() {
+        if (!statusCompletion.acceptOnEnter()) {
+            submitStatus(statusInput.text());
+        }
+    }
+
+    /**
+     * Look up the status of the first plugin typed
+     */
+    private void submitStatus(String value) {
+        List<String> plugins = resolvePlugins(value);
+        if (plugins == null) {
+            return;
+        }
+        if (plugins.isEmpty()) {
+            notify("A plugin name or path is required", Color.RED);
+            return;
+        }
+        if (plugins.size() > 1) {
+            notify(
+                    "Showing the status of %s, the first of %d plugins".formatted(plugins.getFirst(), plugins.size()),
+                    Color.YELLOW);
+        }
+        statusInput.clear();
+        showStatus(plugins.getFirst());
+    }
+
+    /**
+     * Open the status action on a plugin and look it up
+     */
+    private void showStatus(String plugin) {
+        loadStatus(plugin);
+        if (actions.get(actionsTable.selected()) == Action.STATUS) {
+            focus(STATUS);
+        } else {
+            navigate(Action.STATUS);
+            focus(STATUS);
+        }
+    }
+
+    /**
+     * Go to the recipes, the apply dialog then opens with these plugins. Esc goes back.
+     */
+    private void pickRecipeFor(List<String> plugins) {
+        lastPlugins = String.join(" ", plugins);
+        filter = "";
+        navigate(Action.RECIPES);
+        notify(
+                plugins.size() == 1
+                        ? "Pick a recipe to apply to " + displayName(plugins.getFirst())
+                        : "Pick a recipe to apply to %d plugins".formatted(plugins.size()),
+                SKY);
+    }
+
+    private void loadMyPlugins() {
+        if (myPluginsLoading) {
+            return;
+        }
+        myPluginsLoading = true;
+        Thread.ofPlatform().daemon().name("my-plugins").start(() -> {
+            try {
+                myPlugins = List.copyOf(backend.maintainedPlugins());
+                myPluginsError = null;
+            } catch (RuntimeException e) {
+                myPluginsError = String.valueOf(e.getMessage());
+            } finally {
+                myPluginsLoading = false;
+            }
+        });
+    }
+
+    /**
+     * Plugins of the maintainer, worst health score first, to pick the ones to work on
+     */
+    private Element myPluginsPane() {
+        if (myPlugins == null && !myPluginsLoading && myPluginsError == null) {
+            loadMyPlugins();
+        }
+        String query = prompt == Prompt.PLUGIN_FILTER ? promptInput.text() : pluginFilter;
+        List<PluginStatusInfo> all = myPlugins == null ? List.of() : sortedByScore(myPlugins);
+        List<PluginStatusInfo> plugins = all.stream()
+                .filter(plugin -> matchesPluginFilter(plugin, query))
+                .toList();
+        shownMyPlugins = plugins;
+        // Keep the marks of the plugins hidden by the filter, drop those of plugins no longer listed
+        markedPlugins.retainAll(all.stream().map(PluginStatusInfo::name).collect(Collectors.toSet()));
+        List<Row> rows = new ArrayList<>();
+        if (plugins.isEmpty()) {
+            String message = myPluginsLoading
+                    ? "Looking up your plugins and their health scores…"
+                    : myPluginsError != null
+                            ? myPluginsError
+                            : all.isEmpty() ? "No plugin found" : "No plugin matches " + query.strip();
+            rows.add(Row.from(
+                    Cell.from(message).style(Style.EMPTY.fg(myPluginsError != null ? Color.YELLOW : Color.GRAY)),
+                    Cell.from(""),
+                    Cell.from(""),
+                    Cell.from(""),
+                    Cell.from(""),
+                    Cell.from("")));
+        }
+        for (PluginStatusInfo plugin : plugins) {
+            boolean marked = markedPlugins.contains(plugin.name());
+            Double score = plugin.healthScore();
+            rows.add(Row.from(
+                    Cell.from((marked ? "● " : "  ") + plugin.name())
+                            .style(Style.EMPTY.fg(marked ? ORANGE : Color.WHITE)),
+                    Cell.from(score == null ? "?" : score(score))
+                            .style(Style.EMPTY.fg(score == null ? Color.GRAY : scoreColor(score))),
+                    Cell.from(plugin.installations() == null ? "?" : "%,d".formatted(plugin.installations()))
+                            .style(Style.EMPTY.fg(Color.GRAY)),
+                    Cell.from(String.join(" · ", plugin.flags())).style(Style.EMPTY.fg(Color.YELLOW)),
+                    Cell.from(String.join(", ", plugin.labels())).style(Style.EMPTY.fg(SKY)),
+                    Cell.from(toImprove(plugin)).style(Style.EMPTY.fg(Color.GRAY))));
+        }
+        String title = " My plugins · %s%s%s "
+                .formatted(
+                        query.isBlank()
+                                ? String.valueOf(plugins.size())
+                                : "%d/%d · filter: %s".formatted(plugins.size(), all.size(), query.strip()),
+                        markedPlugins.isEmpty() ? "" : " · %d marked".formatted(markedPlugins.size()),
+                        myPluginsLoading && myPlugins != null ? " · reloading…" : "");
+        int nameWidth = Math.min(
+                40,
+                2
+                        + plugins.stream()
+                                .mapToInt(plugin -> plugin.name().length())
+                                .max()
+                                .orElse(10));
+        return clickTarget(
+                MY_PLUGINS,
+                myPluginsTable
+                        .render(
+                                title,
+                                borderColor(MY_PLUGINS),
+                                new String[] {"  PLUGIN", "SCORE", "INSTALLS", "", "LABELS", "TO IMPROVE"},
+                                rows,
+                                Constraint.length(nameWidth),
+                                Constraint.length(5),
+                                Constraint.length(9),
+                                Constraint.length(10),
+                                Constraint.length(22),
+                                Constraint.fill())
+                        .fill());
+    }
+
+    /**
+     * Every word of the filter matches the start of a label, like api for api-plugin, or a part of the name
+     */
+    static boolean matchesPluginFilter(PluginStatusInfo plugin, String query) {
+        for (String word : query.strip().toLowerCase(Locale.ROOT).split("\\s+")) {
+            if (word.isEmpty()) {
+                continue;
+            }
+            boolean label = plugin.labels().stream()
+                    .anyMatch(candidate -> candidate.toLowerCase(Locale.ROOT).startsWith(word));
+            if (!label && !plugin.name().toLowerCase(Locale.ROOT).contains(word)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static List<PluginStatusInfo> sortedByScore(List<PluginStatusInfo> plugins) {
+        return plugins.stream()
+                .sorted(Comparator.comparingDouble(
+                                (PluginStatusInfo plugin) -> plugin.healthScore() == null ? -1 : plugin.healthScore())
+                        .thenComparing(PluginStatusInfo::name))
+                .toList();
+    }
+
+    /**
+     * @return the categories missing points, or why the plugin has no score
+     */
+    static String toImprove(PluginStatusInfo plugin) {
+        if (!plugin.errors().isEmpty()) {
+            return "! " + String.join("; ", plugin.errors());
+        }
+        return plugin.categories().stream()
+                .filter(category -> category.value() < 100)
+                .map(PluginStatusInfo.Category::name)
+                .collect(Collectors.joining(", "));
+    }
+
+    private PluginStatusInfo selectedMyPlugin() {
+        List<PluginStatusInfo> plugins = shownMyPlugins;
+        return plugins.isEmpty() ? null : plugins.get(Math.min(myPluginsTable.selected(), plugins.size() - 1));
+    }
+
+    /**
+     * @return the marked plugins, or the selected one when none is marked
+     */
+    private List<String> targetPlugins() {
+        if (!markedPlugins.isEmpty()) {
+            return List.copyOf(markedPlugins);
+        }
+        PluginStatusInfo selected = selectedMyPlugin();
+        return selected == null ? List.of() : List.of(selected.name());
+    }
+
+    private EventResult onMyPluginsKey(KeyEvent event) {
+        if (event.isChar('r')) {
+            loadMyPlugins();
+            return EventResult.HANDLED;
+        }
+        PluginStatusInfo selected = selectedMyPlugin();
+        if (selected == null) {
+            return EventResult.UNHANDLED;
+        }
+        if (event.isConfirm()) {
+            showStatus(selected.name());
+            return EventResult.HANDLED;
+        }
+        if (event.isChar(' ')) {
+            if (!markedPlugins.remove(selected.name())) {
+                markedPlugins.add(selected.name());
+            }
+            myPluginsTable.select(myPluginsTable.selected() + 1);
+            return EventResult.HANDLED;
+        }
+        if (event.isChar('u')) {
+            markedPlugins.clear();
+            return EventResult.HANDLED;
+        }
+        if (event.isChar('a')) {
+            pickRecipeFor(targetPlugins());
+            return EventResult.HANDLED;
+        }
+        if (event.isChar('f')) {
+            submitFetchMetadata(String.join(" ", targetPlugins()));
+            return EventResult.HANDLED;
+        }
+        return EventResult.UNHANDLED;
+    }
+
+    /**
+     * Collect the status in the background: it calls the update center, the health score and GitHub
+     */
+    private void loadStatus(String plugin) {
+        int generation = ++statusGeneration;
+        statusPlugin = plugin;
+        statusLoading = displayName(plugin);
+        if (statusInfo != null && !statusInfo.name().equals(displayName(plugin))) {
+            statusInfo = null;
+        }
+        statusTable.reset();
+        Thread.ofPlatform().daemon().name("status").start(() -> {
+            PluginStatusInfo info;
+            try {
+                info = backend.status(plugin);
+            } catch (RuntimeException e) {
+                info = new PluginStatusInfo(
+                        displayName(plugin),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(String.valueOf(e.getMessage())),
+                        List.of());
+            }
+            if (generation == statusGeneration) {
+                statusInfo = info;
+                statusLoading = null;
+            }
         });
     }
 
@@ -1652,6 +2244,11 @@ public class InteractiveApp extends ToolkitApp {
                 recipesTable.select(0);
                 focus(RECIPES);
             }
+            case PLUGIN_FILTER -> {
+                pluginFilter = value;
+                myPluginsTable.select(0);
+                focus(MY_PLUGINS);
+            }
             default -> runCommand(value);
         }
     }
@@ -1691,7 +2288,12 @@ public class InteractiveApp extends ToolkitApp {
                         .ifPresentOrElse(
                                 action -> {
                                     openAction(action);
-                                    if (action == Action.FETCH_METADATA && !argument.isEmpty()) {
+                                    if (action == Action.MY_PLUGINS) {
+                                        pluginFilter = argument;
+                                        myPluginsTable.select(0);
+                                    } else if (action == Action.STATUS && !argument.isEmpty()) {
+                                        submitStatus(argument);
+                                    } else if (action == Action.FETCH_METADATA && !argument.isEmpty()) {
                                         submitFetchMetadata(argument);
                                         focus(TASKS);
                                     } else if (action == Action.RECIPES && !openRecipeCommand(argument, true)) {
@@ -1818,6 +2420,7 @@ public class InteractiveApp extends ToolkitApp {
         List<Task> tasks = queue.tasks();
         lastStatus.keySet().retainAll(tasks);
         recipeRuns.keySet().retainAll(tasks);
+        taskPlugins.keySet().retainAll(tasks);
         for (Task task : tasks) {
             TaskStatus status = task.status();
             TaskStatus previous = lastStatus.put(task, status);
@@ -1861,7 +2464,8 @@ public class InteractiveApp extends ToolkitApp {
                 if (target.getKey().equals(LOGS)) {
                     openLinkAt(event.x(), event.y());
                 }
-                for (TableView table : List.of(actionsTable, recipesTable, tasksTable, doctorTable)) {
+                for (TableView table :
+                        List.of(actionsTable, recipesTable, tasksTable, doctorTable, statusTable, myPluginsTable)) {
                     if (table.id().equals(target.getKey())) {
                         table.click(event.y());
                     }
@@ -1888,9 +2492,9 @@ public class InteractiveApp extends ToolkitApp {
     /**
      * @return the folder name for a local plugin, the plugin name otherwise
      */
-    private static String displayName(String plugin) {
-        String trimmed = plugin.replaceAll("/+$", "");
-        return trimmed.substring(trimmed.lastIndexOf('/') + 1);
+    static String displayName(String plugin) {
+        String trimmed = plugin.replaceAll("[/\\\\]+$", "");
+        return trimmed.substring(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1);
     }
 
     private static String escape(String value) {
