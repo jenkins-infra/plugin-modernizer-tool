@@ -119,20 +119,18 @@ public class MavenInvoker {
                 config.getRecipe().getName(),
                 plugin);
         plugin.setAppliedRecipes(null);
-        Set<Path> previousDatatables = findDatatableDirectories(plugin);
-        boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(config.getRecipe().getName());
+        Recipe recipe = config.getRecipe();
+        Set<Path> previousDatatables = findDatatableDirectories(plugin, recipe);
+        boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(recipe.getName());
         try {
-            invokeGoals(
-                    plugin,
-                    getRewritePomFile(plugin, config.getRecipe()),
-                    getSingleRecipeArgs(plugin, config.getRecipe(), true));
+            invokeGoals(plugin, getRewritePomFile(plugin, recipe), getSingleRecipeArgs(plugin, recipe, true));
         } finally {
             if (addCodeOwner) {
                 removeAddCodeOwnerRewriteConfig(plugin);
             }
         }
         if (!plugin.hasErrors() && previousDatatables != null) {
-            collectAppliedRecipes(plugin, previousDatatables);
+            collectAppliedRecipes(plugin, recipe, previousDatatables);
         }
         LOG.info("Done");
     }
@@ -172,8 +170,8 @@ public class MavenInvoker {
     }
 
     @Nullable
-    private Set<Path> findDatatableDirectories(Plugin plugin) {
-        Path directory = plugin.getLocalRepository().resolve("target/rewrite/datatables");
+    private Set<Path> findDatatableDirectories(Plugin plugin, Recipe recipe) {
+        Path directory = getRewritePomDirectory(plugin, recipe).resolve("target/rewrite/datatables");
         if (!Files.exists(directory)) {
             return Set.of();
         }
@@ -185,8 +183,8 @@ public class MavenInvoker {
         }
     }
 
-    private void collectAppliedRecipes(Plugin plugin, Set<Path> previousDatatables) {
-        Set<Path> directories = findDatatableDirectories(plugin);
+    private void collectAppliedRecipes(Plugin plugin, Recipe recipe, Set<Path> previousDatatables) {
+        Set<Path> directories = findDatatableDirectories(plugin, recipe);
         if (directories == null) {
             return;
         }
@@ -299,11 +297,14 @@ public class MavenInvoker {
         return plugin.getMavenPomDirectory().resolve("pom.xml").toFile();
     }
 
-    private File getRewritePomFile(Plugin plugin, Recipe recipe) {
-        Path pomDirectory = ADD_CODE_OWNER_RECIPE.equals(recipe.getName())
+    private Path getRewritePomDirectory(Plugin plugin, Recipe recipe) {
+        return ADD_CODE_OWNER_RECIPE.equals(recipe.getName())
                 ? plugin.getLocalRepository()
                 : plugin.getMavenPomDirectory();
-        return pomDirectory.resolve("pom.xml").toFile();
+    }
+
+    private File getRewritePomFile(Plugin plugin, Recipe recipe) {
+        return getRewritePomDirectory(plugin, recipe).resolve("pom.xml").toFile();
     }
 
     /**

@@ -28,6 +28,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.openrewrite.CsvDataTableStore;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.table.SourcesFileResults;
 
 /**
  * Test for {@link MavenInvoker}.
@@ -129,6 +132,59 @@ public class MavenInvokerTest {
         assertThat(capturedRewriteGoal()).endsWith(":runNoFork");
         assertThat(capturedRewriteArgs())
                 .contains("-Drewrite.activeRecipes=io.jenkins.tools.pluginmodernizer.AddCodeOwner.local");
+    }
+
+    @Test
+    void collectsAppliedRecipesFromMavenPomDirectoryForMultiModulePlugin() throws Exception {
+        Path submodule = Files.createDirectories(sources.resolve("hpi"));
+        Files.writeString(submodule.resolve("pom.xml"), "<project/>");
+        when(plugin.getMavenPomDirectory()).thenReturn(submodule);
+        String recipeName = "io.jenkins.tools.pluginmodernizer.UpgradeBomVersion";
+        when(config.getRecipe()).thenReturn(recipe(recipeName, "chore"));
+
+        writeDatatableResults(
+                submodule.resolve("target/rewrite/datatables/previous"),
+                recipeName,
+                "io.jenkins.tools.pluginmodernizer.OldRecipe");
+        when(invoker.execute(any())).thenAnswer(invocation -> {
+            writeDatatableResults(submodule.resolve("target/rewrite/datatables/current"), recipeName, recipeName);
+            return invocationResult;
+        });
+
+        mavenInvoker.invokeRewrite(plugin);
+
+        verify(plugin).setAppliedRecipes(Set.of(recipeName));
+    }
+
+    @Test
+    void collectsAppliedRecipesFromLocalRepositoryForAddCodeOwnerOnMultiModulePlugin() throws Exception {
+        Path submodule = Files.createDirectories(sources.resolve("hpi"));
+        Files.writeString(submodule.resolve("pom.xml"), "<project/>");
+        lenient().when(plugin.getMavenPomDirectory()).thenReturn(submodule);
+        when(plugin.getName()).thenReturn("openstack-cloud");
+        when(config.getRecipe())
+                .thenReturn(recipe("io.jenkins.tools.pluginmodernizer.AddCodeOwner", "chore", "skip-verification"));
+
+        String localRecipe = "io.jenkins.tools.pluginmodernizer.AddCodeOwner.local";
+        when(invoker.execute(any())).thenAnswer(invocation -> {
+            writeDatatableResults(sources.resolve("target/rewrite/datatables/current"), localRecipe, localRecipe);
+            return invocationResult;
+        });
+
+        mavenInvoker.invokeRewrite(plugin);
+
+        verify(plugin).setAppliedRecipes(Set.of(localRecipe));
+    }
+
+    private static void writeDatatableResults(Path directory, String rootRecipe, String appliedRecipe) {
+        try (var store = new CsvDataTableStore(directory)) {
+            var table = new SourcesFileResults(org.openrewrite.Recipe.noop());
+            var context = new InMemoryExecutionContext();
+            store.insertRow(
+                    table,
+                    context,
+                    new SourcesFileResults.Row("pom.xml", "pom.xml", rootRecipe, appliedRecipe, 60L, 1));
+        }
     }
 
     private java.util.List<String> capturedRewriteArgs() throws MavenInvocationException {
