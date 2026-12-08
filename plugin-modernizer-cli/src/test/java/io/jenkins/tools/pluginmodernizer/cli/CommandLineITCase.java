@@ -826,6 +826,7 @@ public class CommandLineITCase {
         Files.writeString(pom, Files.readString(pom).replace("</project>", """
                 <build>
                   <testSourceDirectory>src/test/${java.specification.version}</testSourceDirectory>
+                  <testOutputDirectory>target/test-classes-${java.specification.version}</testOutputDirectory>
                 </build>
                 </project>"""));
         Path tests = Files.createDirectories(sources.resolve("src/test/1.8"));
@@ -833,7 +834,7 @@ public class CommandLineITCase {
 
         Path log = runLegacyCommand(wm, plugin, sources, "build-metadata");
         assertTrue(Files.readString(log).contains("Found jenkins version 1.532.3 from pom which support Java 8"));
-        assertTrue(Files.exists(sources.resolve("target/test-classes/Legacy.class")), Files.readString(log));
+        assertTrue(Files.exists(sources.resolve("target/test-classes-1.8/Legacy.class")), Files.readString(log));
     }
 
     private Path copyLocalPlugin(String plugin) throws Exception {
@@ -849,6 +850,7 @@ public class CommandLineITCase {
     private Path runLegacyCommand(WireMockRuntimeInfo wm, String plugin, Path sources, String command)
             throws Exception {
         Path log = setupLogs("legacy-" + plugin);
+        System.out.printf("[[ATTACHMENT|%s]]%n", getMavenInvokerLog(plugin));
         try (GitHubServerContainer remote = new GitHubServerContainer(wm, keysPath, plugin, "main")) {
             remote.start();
             String args = command + " " + getRunArgs(wm, Plugin.build(plugin, sources));
