@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.github;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -779,6 +780,41 @@ public class GHServiceTest {
 
         // Test
         service.deleteFork(plugin);
+        verify(fork, never()).delete();
+    }
+
+    @Test
+    public void shouldHandleOpenPullRequestWithDeletedSourceRepository() throws Exception {
+
+        doReturn("fake-owner").when(config).getGithubOwner();
+        doReturn(null).when(config).getGithubAppId();
+
+        GHRepository repository = Mockito.mock(GHRepository.class);
+        GHRepository fork = Mockito.mock(GHRepository.class);
+        GHMyself myself = Mockito.mock(GHMyself.class);
+        GHPullRequest pr = Mockito.mock(GHPullRequest.class);
+        GHCommitPointer head = Mockito.mock(GHCommitPointer.class);
+        GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
+
+        doReturn("fake-repo").when(plugin).getRepositoryName();
+        doReturn(myself).when(github).getMyself();
+        doReturn(fork).when(myself).getRepository(eq("fake-repo"));
+        doReturn(repository).when(plugin).getRemoteRepository(eq(service));
+        doReturn(fork).when(plugin).getRemoteForkRepository(eq(service));
+
+        doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
+        doReturn(false).when(fork).isFork();
+
+        doReturn(head).when(pr).getHead();
+        doReturn(null).when(head).getRepository();
+
+        doReturn(prQuery).when(repository).queryPullRequests();
+        doReturn(prQuery).when(prQuery).state(eq(GHIssueState.OPEN));
+        doReturn(prQueryList).when(prQuery).list();
+        doReturn(List.of(pr)).when(prQueryList).toList();
+
+        assertDoesNotThrow(() -> service.deleteFork(plugin));
         verify(fork, never()).delete();
     }
 

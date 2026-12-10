@@ -1203,7 +1203,9 @@ public class GHService {
         try {
             boolean hasPullRequest = originalRepo.queryPullRequests().state(GHIssueState.OPEN).list().toList().stream()
                     .peek(pr -> LOG.debug("Checking pull request: {}", pr.getHtmlUrl()))
-                    .anyMatch(pr -> pr.getHead().getRepository().getFullName().equals(forkRepo.getFullName()));
+                    .anyMatch(pr -> pr.getHead() != null
+                            && pr.getHead().getRepository() != null
+                            && pr.getHead().getRepository().getFullName().equals(forkRepo.getFullName()));
             if (hasPullRequest) {
                 LOG.debug("Found open pull request from {} to {}", forkRepo.getFullName(), originalRepo.getFullName());
                 return true;
