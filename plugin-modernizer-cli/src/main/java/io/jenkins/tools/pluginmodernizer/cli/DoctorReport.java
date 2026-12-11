@@ -28,6 +28,7 @@ public final class DoctorReport {
     private static final String MAVEN = "Maven";
     private static final String GITHUB = "GitHub";
     private static final String CACHE = "Cache";
+    private static final String USER_FILES = "User files";
     private static final String JDKS = "JDKs";
 
     private DoctorReport() {}
@@ -73,6 +74,8 @@ public final class DoctorReport {
                 cache != null && Files.isDirectory(Path.of(cache))
                         ? DoctorCheck.ok(CACHE, "Path", cache)
                         : DoctorCheck.info(CACHE, "Path", cache + " (created on first use)"));
+        checks.add(userDirectory("Settings", Settings.DEFAULT_CONFIG_PATH));
+        checks.add(userDirectory("Tasks", Settings.DEFAULT_STATE_PATH));
 
         checks.addAll(jdkChecks(JDK.all(), JDK::getSdkManHome, jdk -> {
             try {
@@ -82,6 +85,12 @@ public final class DoctorReport {
             }
         }));
         return checks;
+    }
+
+    private static DoctorCheck userDirectory(String name, Path path) {
+        return Files.isDirectory(path)
+                ? DoctorCheck.ok(USER_FILES, name, path.toString())
+                : DoctorCheck.info(USER_FILES, name, path + " (created on first use)");
     }
 
     /**

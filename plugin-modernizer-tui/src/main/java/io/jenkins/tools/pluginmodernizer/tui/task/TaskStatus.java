@@ -9,9 +9,13 @@ public enum TaskStatus {
     CANCELLING,
     SUCCEEDED,
     FAILED,
-    CANCELLED;
+    CANCELLED,
+    /**
+     * Queued or running when the terminal UI was closed
+     */
+    INTERRUPTED;
 
     public boolean isDone() {
-        return this == SUCCEEDED || this == FAILED || this == CANCELLED;
+        return this == SUCCEEDED || this == FAILED || this == CANCELLED || this == INTERRUPTED;
     }
 }

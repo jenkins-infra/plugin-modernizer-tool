@@ -36,6 +36,7 @@ import dev.tamboui.widgets.table.Cell;
 import dev.tamboui.widgets.table.Row;
 import io.jenkins.tools.pluginmodernizer.tui.task.Task;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskQueue;
+import io.jenkins.tools.pluginmodernizer.tui.task.TaskSpec;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskStatus;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -52,6 +53,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -104,11 +106,6 @@ public class InteractiveApp extends ToolkitApp {
             " █▀█ █▀▄▀█  ", //
             " █▀▀ █ ▀ █  ");
 
-    /**
-     * @param batch tasks queued together share a batch number
-     */
-    private record RecipeRun(String recipe, String plugin, boolean dryRun, int batch) {}
-
     private enum Prompt {
         NONE,
         COMMAND,
@@ -142,10 +139,6 @@ public class InteractiveApp extends ToolkitApp {
     private final ListElement<?> searchList;
 
     private final Map<Task, TaskStatus> lastStatus = new HashMap<>();
-    /** Recipe, plugin and batch of the tasks that apply a recipe */
-    private final Map<Task, RecipeRun> recipeRuns = new HashMap<>();
-    /** Plugin name or local path of the tasks that process a plugin */
-    private final Map<Task, String> taskPlugins = new HashMap<>();
 
     private int batches;
     private final List<Map.Entry<String, StyledElement<?>>> clickTargets = new ArrayList<>();
@@ -224,6 +217,13 @@ public class InteractiveApp extends ToolkitApp {
     public InteractiveApp(ModernizerBackend backend, TaskQueue queue) {
         this.backend = backend;
         this.queue = queue;
+        // Restored tasks keep their batch, so new batches must not join them
+        this.batches = queue.tasks().stream()
+                .map(Task::spec)
+                .filter(Objects::nonNull)
+                .mapToInt(TaskSpec::batch)
+                .max()
+                .orElse(0);
         this.logsList = list().id(LOGS)
                 .focusable()
                 .highlightSymbol("")
@@ -427,7 +427,7 @@ public class InteractiveApp extends ToolkitApp {
                     hints.add(new String[] {"R", "restart"});
                 }
                 addOpenLinkHint(hints);
-                if (selectedTask() != null && taskPlugins.containsKey(selectedTask())) {
+                if (selectedTask() != null && plugin(selectedTask()) != null) {
                     hints.add(new String[] {"i", "plugin status"});
                 }
                 hints.add(new String[] {"s", "skip/stop"});
@@ -548,7 +548,7 @@ public class InteractiveApp extends ToolkitApp {
         }
         String message = pending.isEmpty()
                 ? "All tasks are finished."
-                : String.join(" and ", pending) + ". Quitting stops the running task and skips the queued ones.";
+                : String.join(" and ", pending) + ". Quitting interrupts them, restart them in the next session.";
         return dialog(
                         " Quit? ",
                         clickTarget(
@@ -612,7 +612,7 @@ public class InteractiveApp extends ToolkitApp {
         if (Links.last(detailsTask.logs().snapshot()) != null) {
             hints.add(new String[] {"o", "open last link"});
         }
-        if (taskPlugins.containsKey(detailsTask)) {
+        if (plugin(detailsTask) != null) {
             hints.add(new String[] {"p", "copy path"});
         }
         hints.add(new String[] {"y", "copy logs"});
@@ -625,7 +625,7 @@ public class InteractiveApp extends ToolkitApp {
      */
     private Element taskDialog() {
         Task task = detailsTask;
-        RecipeRun run = recipeRuns.get(task);
+        TaskSpec run = recipeRun(task);
         Color color = statusColor(task.status());
         int textWidth = DETAILS_WIDTH - 4;
         List<Element> parts = new ArrayList<>();
@@ -640,7 +640,7 @@ public class InteractiveApp extends ToolkitApp {
         if (run == null) {
             parts.add(detailField("Name", task.name(), Color.WHITE));
             height++;
-            if (taskPlugins.containsKey(task)) {
+            if (plugin(task) != null) {
                 parts.add(sourcesField(task, textWidth));
                 height++;
             }
@@ -698,7 +698,7 @@ public class InteractiveApp extends ToolkitApp {
      * Where the sources of the task plugin are, shortened from the left so the end of the path stays visible
      */
     private RichTextElement sourcesField(Task task, int width) {
-        Path sources = backend.sources(taskPlugins.get(task));
+        Path sources = backend.sources(plugin(task));
         boolean cloned = Files.isDirectory(sources);
         String suffix = cloned ? "" : " (not cloned yet)";
         String path = shortenLeft(sources.toString(), width - 8 - suffix.length());
@@ -717,7 +717,7 @@ public class InteractiveApp extends ToolkitApp {
     }
 
     private void copySourcesPath(Task task) {
-        String plugin = taskPlugins.get(task);
+        String plugin = plugin(task);
         if (plugin == null) {
             notify("This task has no plugin sources", Color.GRAY);
             return;
@@ -1384,6 +1384,7 @@ public class InteractiveApp extends ToolkitApp {
                     case SUCCEEDED -> "done";
                     case FAILED -> "failed";
                     case CANCELLED -> task.hasStarted() ? "stopped" : "skipped";
+                    case INTERRUPTED -> "interrupted";
                 };
     }
 
@@ -1394,6 +1395,7 @@ public class InteractiveApp extends ToolkitApp {
             case SUCCEEDED -> "✓";
             case FAILED -> "✗";
             case CANCELLED -> task.hasStarted() ? "■" : "-";
+            case INTERRUPTED -> "↯";
         };
     }
 
@@ -1404,6 +1406,7 @@ public class InteractiveApp extends ToolkitApp {
             case SUCCEEDED -> Color.GREEN;
             case FAILED -> Color.RED;
             case CANCELLED -> Color.DARK_GRAY;
+            case INTERRUPTED -> ORANGE;
         };
     }
 
@@ -1706,7 +1709,7 @@ public class InteractiveApp extends ToolkitApp {
             return EventResult.HANDLED;
         }
         if (event.isChar('i')) {
-            String plugin = taskPlugins.get(task);
+            String plugin = plugin(task);
             if (plugin == null) {
                 notify("#%d has no plugin".formatted(task.id()), Color.GRAY);
             } else {
@@ -2159,8 +2162,8 @@ public class InteractiveApp extends ToolkitApp {
     /**
      * @return the recipe run of a dry-run task that succeeded, null otherwise
      */
-    private RecipeRun succeededDryRun(Task task) {
-        RecipeRun run = task == null ? null : recipeRuns.get(task);
+    private TaskSpec succeededDryRun(Task task) {
+        TaskSpec run = recipeRun(task);
         return run != null && run.dryRun() && task.status() == TaskStatus.SUCCEEDED ? run : null;
     }
 
@@ -2169,7 +2172,7 @@ public class InteractiveApp extends ToolkitApp {
      * successful dry-runs of the same batch, so a dry-run on a list of plugins becomes a run on the plugins that passed.
      */
     private void runForReal(Task task) {
-        RecipeRun dryRun = succeededDryRun(task);
+        TaskSpec dryRun = succeededDryRun(task);
         if (dryRun == null) {
             notify("Only a successful dry-run can be run for real", Color.GRAY);
             return;
@@ -2180,10 +2183,10 @@ public class InteractiveApp extends ToolkitApp {
                 .orElse(new RecipeInfo(dryRun.recipe(), ""));
         String plugins = queue.tasks().stream()
                 .filter(other -> {
-                    RecipeRun run = succeededDryRun(other);
+                    TaskSpec run = succeededDryRun(other);
                     return run != null && run.batch() == dryRun.batch();
                 })
-                .map(other -> recipeRuns.get(other).plugin())
+                .map(other -> other.spec().plugin())
                 .distinct()
                 .collect(Collectors.joining(" "));
         openApply(recipe, plugins, false);
@@ -2197,14 +2200,6 @@ public class InteractiveApp extends ToolkitApp {
         queue.restart(task)
                 .ifPresentOrElse(
                         again -> {
-                            RecipeRun run = recipeRuns.get(task);
-                            if (run != null) {
-                                recipeRuns.put(again, run);
-                            }
-                            String plugin = taskPlugins.get(task);
-                            if (plugin != null) {
-                                taskPlugins.put(again, plugin);
-                            }
                             selectBatch(again);
                             focus(TASKS);
                             notify("Queued #%d %s".formatted(again.id(), again.name()), SKY);
@@ -2341,9 +2336,8 @@ public class InteractiveApp extends ToolkitApp {
         Task first = null;
         Task last = null;
         for (String plugin : plugins) {
-            last = queue.submit(
-                    Action.FETCH_METADATA.label() + " " + displayName(plugin), () -> backend.fetchMetadata(plugin));
-            taskPlugins.put(last, plugin);
+            TaskSpec spec = TaskSpec.fetchMetadata(plugin);
+            last = queue.submit(Action.FETCH_METADATA.label() + " " + displayName(plugin), spec, backend.work(spec));
             first = first == null ? last : first;
         }
         selectBatch(first);
@@ -2383,11 +2377,8 @@ public class InteractiveApp extends ToolkitApp {
         int batch = ++batches;
         Task first = null;
         for (String plugin : plugins) {
-            Task task = queue.submit(
-                    "%s %s %s".formatted(mode, recipe, displayName(plugin)),
-                    () -> backend.applyRecipe(recipe, plugin, dryRun));
-            recipeRuns.put(task, new RecipeRun(recipe, plugin, dryRun, batch));
-            taskPlugins.put(task, plugin);
+            TaskSpec spec = TaskSpec.recipe(recipe, plugin, dryRun, batch);
+            Task task = queue.submit("%s %s %s".formatted(mode, recipe, displayName(plugin)), spec, backend.work(spec));
             first = first == null ? task : first;
         }
         selectBatch(first);
@@ -2419,8 +2410,6 @@ public class InteractiveApp extends ToolkitApp {
     private void notifyFinishedTasks() {
         List<Task> tasks = queue.tasks();
         lastStatus.keySet().retainAll(tasks);
-        recipeRuns.keySet().retainAll(tasks);
-        taskPlugins.keySet().retainAll(tasks);
         for (Task task : tasks) {
             TaskStatus status = task.status();
             TaskStatus previous = lastStatus.put(task, status);
@@ -2434,6 +2423,20 @@ public class InteractiveApp extends ToolkitApp {
         flash = message;
         flashColor = color;
         flashUntil = Instant.now().plus(FLASH_DURATION);
+    }
+
+    /**
+     * @return plugin name or local path processed by a task, null if it processes none
+     */
+    private static String plugin(Task task) {
+        return task == null || task.spec() == null ? null : task.spec().plugin();
+    }
+
+    /**
+     * @return what a task that applies a recipe does, null for other tasks
+     */
+    private static TaskSpec recipeRun(Task task) {
+        return task == null || task.spec() == null || !task.spec().isRecipe() ? null : task.spec();
     }
 
     private Task selectedTask() {

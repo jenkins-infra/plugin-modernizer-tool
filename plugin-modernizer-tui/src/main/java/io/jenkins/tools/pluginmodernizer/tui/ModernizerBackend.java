@@ -1,7 +1,9 @@
 package io.jenkins.tools.pluginmodernizer.tui;
 
+import io.jenkins.tools.pluginmodernizer.tui.task.TaskSpec;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.Callable;
 
 /**
  * Operations the terminal UI delegates to the modernizer
@@ -44,6 +46,18 @@ public interface ModernizerBackend {
      * @throws Exception if the plugin cannot be processed
      */
     boolean applyRecipe(String recipe, String plugin, boolean dryRun) throws Exception;
+
+    /**
+     * The work of a task
+     * @param spec what the task does
+     * @return the work, returning true on success
+     */
+    default Callable<Boolean> work(TaskSpec spec) {
+        return switch (spec.kind()) {
+            case FETCH_METADATA -> () -> fetchMetadata(spec.plugin());
+            case RECIPE -> () -> applyRecipe(spec.recipe(), spec.plugin(), spec.dryRun());
+        };
+    }
 
     /**
      * Directory holding the sources of a plugin: the directory itself for a local plugin, its clone in the cache

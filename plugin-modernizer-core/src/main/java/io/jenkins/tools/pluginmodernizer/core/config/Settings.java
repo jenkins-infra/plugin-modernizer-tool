@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
@@ -46,6 +47,17 @@ public class Settings {
 
     public static final Path DEFAULT_CACHE_PATH;
     public static final String CACHE_SUBDIR = "jenkins-plugin-modernizer-cli";
+
+    /**
+     * User settings, such as the theme of the terminal UI. Unlike the cache, never removed by the cleanup command.
+     */
+    public static final Path DEFAULT_CONFIG_PATH;
+
+    /**
+     * State kept between two sessions, such as the tasks of the terminal UI and their logs. Unlike the cache, never
+     * removed by the cleanup command.
+     */
+    public static final Path DEFAULT_STATE_PATH;
 
     public static final Path DEFAULT_MAVEN_HOME;
 
@@ -105,6 +117,8 @@ public class Settings {
         } else {
             DEFAULT_CACHE_PATH = Paths.get(cacheDirFromEnv, CACHE_SUBDIR);
         }
+        DEFAULT_CONFIG_PATH = userDirectory("CONFIG_DIR", "XDG_CONFIG_HOME", Paths.get(userBaseDir, ".config"));
+        DEFAULT_STATE_PATH = userDirectory("STATE_DIR", "XDG_STATE_HOME", Paths.get(userBaseDir, ".local", "state"));
         DEFAULT_MAVEN_HOME = getDefaultMavenHome();
         DEFAULT_MAVEN_LOCAL_REPO = getDefaultMavenLocalRepo();
         MAVEN_REWRITE_PLUGIN_VERSION = getRewritePluginVersion();
@@ -180,6 +194,24 @@ public class Settings {
                 .findFirst()
                 .orElseThrow(() ->
                         new ModernizerException("io.jenkins.tools.pluginmodernizer.FetchMetadata recipe not found"));
+    }
+
+    /**
+     * Directory of the modernizer in a base directory chosen from the environment
+     * @param variable variable of the modernizer, like {@code CACHE_DIR}
+     * @param xdgVariable XDG base directory variable, used when the modernizer variable is not set
+     * @param fallback base directory when no variable is set
+     * @return the {@link #CACHE_SUBDIR} directory in the base directory
+     */
+    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "The user chooses the directory")
+    static Path userDirectory(String variable, String xdgVariable, Path fallback) {
+        for (String name : List.of(variable, xdgVariable)) {
+            String value = System.getenv(name);
+            if (value != null && !value.isBlank()) {
+                return Paths.get(value, CACHE_SUBDIR);
+            }
+        }
+        return fallback.resolve(CACHE_SUBDIR);
     }
 
     private static Path getDefaultMavenHome() {
