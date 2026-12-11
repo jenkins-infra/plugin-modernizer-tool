@@ -254,4 +254,72 @@ class PluginPathConverterTest {
         assertEquals("my-plugin", plugin.getName());
         assertTrue(plugin.isLocal());
     }
+
+    @Test
+    void testSingleModuleMissingArtifactId(@TempDir Path tempDir) throws Exception {
+        Path pomFile = tempDir.resolve("pom.xml");
+        Files.writeString(pomFile, """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>io.jenkins.plugins</groupId>
+                <version>1.0.0-SNAPSHOT</version>
+                <packaging>hpi</packaging>
+            </project>
+            """);
+
+        PluginPathConverter converter = new PluginPathConverter();
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(tempDir.toString()));
+        assertTrue(exception.getMessage().contains("Path does not contain a valid Jenkins plugin"));
+    }
+
+    @Test
+    void testMultiModuleMissingArtifactId(@TempDir Path tempDir) throws Exception {
+        Path rootPom = tempDir.resolve("pom.xml");
+        Files.writeString(rootPom, """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>io.jenkins.plugins</groupId>
+                <artifactId>parent</artifactId>
+                <version>1.0.0-SNAPSHOT</version>
+                <packaging>pom</packaging>
+            </project>
+            """);
+
+        Path pluginDir = tempDir.resolve("plugin");
+        Files.createDirectories(pluginDir);
+        Files.writeString(pluginDir.resolve("pom.xml"), """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <packaging>hpi</packaging>
+            </project>
+            """);
+
+        PluginPathConverter converter = new PluginPathConverter();
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(tempDir.toString()));
+        assertTrue(exception.getMessage().contains("Plugin module does not contain valid artifactId"));
+    }
+
+    @Test
+    void testMissingPackagingWithoutHpiModule(@TempDir Path tempDir) throws Exception {
+        Path pomFile = tempDir.resolve("pom.xml");
+        Files.writeString(pomFile, """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>io.jenkins.plugins</groupId>
+                <artifactId>not-a-plugin</artifactId>
+                <version>1.0.0-SNAPSHOT</version>
+            </project>
+            """);
+
+        PluginPathConverter converter = new PluginPathConverter();
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(tempDir.toString()));
+        assertTrue(exception.getMessage().contains("Multi-module project detected"));
+    }
 }
