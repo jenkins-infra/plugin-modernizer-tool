@@ -106,6 +106,61 @@ class PluginModernizerTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testPrintResultsReportsNoChangeWithoutModifiedFiles(boolean dryRun) throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.hasErrors()).thenReturn(false);
+        when(plugin.getMetadata()).thenReturn(mock(PluginMetadata.class));
+        when(plugin.getModifiedFiles()).thenReturn(Set.of());
+        when(plugin.getLocalRepository()).thenReturn(Paths.get("test-plugin"));
+        when(config.isDryRun()).thenReturn(dryRun);
+
+        List<String> messages = invokePrintResults(plugin);
+
+        assertEquals(true, messages.contains("Recipe didn't make any change."));
+        assertEquals(false, messages.stream().anyMatch(message -> message.startsWith("Dry run mode.")));
+        assertEquals(false, messages.stream().anyMatch(message -> message.startsWith("Pull request was open")));
+        verify(plugin, never()).getRemoteRepository(any());
+    }
+
+    @Test
+    void testPrintResultsListsModifiedFilesInDryRun() throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.hasErrors()).thenReturn(false);
+        when(plugin.getMetadata()).thenReturn(mock(PluginMetadata.class));
+        when(plugin.getModifiedFiles()).thenReturn(Set.of(".gitignore"));
+        when(plugin.getLocalRepository()).thenReturn(Paths.get("test-plugin"));
+        when(config.isDryRun()).thenReturn(true);
+
+        List<String> messages = invokePrintResults(plugin);
+
+        assertEquals(true, messages.stream().anyMatch(message -> message.startsWith("Dry run mode.")));
+        assertEquals(true, messages.contains("Modified file: .gitignore"));
+        assertEquals(false, messages.contains("Recipe didn't make any change."));
+    }
+
+    private List<String> invokePrintResults(Plugin plugin) throws Exception {
+        java.lang.reflect.Method printResults = PluginModernizer.class.getDeclaredMethod("printResults", List.class);
+        printResults.setAccessible(true);
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(PluginModernizer.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            printResults.invoke(pluginModernizer, List.of(plugin));
+            return appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .toList();
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
     @Test
     void testValidate() {
         when(ghService.isConnected()).thenReturn(true);
