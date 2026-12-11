@@ -777,7 +777,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: org.jenkins-ci.plugins
       pluginArtifactId: jsch
-      pluginVersion: 0.2.16-95.v3eecb_55fa_b_78
+      pluginVersion: 2.28.3-111.v10294d67b_f72
       replaces:
         - groupId: com.github.mwiede
           artifactId: jsch
