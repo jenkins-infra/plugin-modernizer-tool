@@ -12,6 +12,7 @@ import io.jenkins.tools.pluginmodernizer.cli.converter.RecipeConverter;
 import io.jenkins.tools.pluginmodernizer.cli.options.EnvOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GitHubOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GlobalOptions;
+import io.jenkins.tools.pluginmodernizer.cli.store.FileTaskStore;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.impl.PluginModernizer;
@@ -23,6 +24,7 @@ import io.jenkins.tools.pluginmodernizer.tui.InteractiveApp;
 import io.jenkins.tools.pluginmodernizer.tui.ModernizerBackend;
 import io.jenkins.tools.pluginmodernizer.tui.PluginStatusInfo;
 import io.jenkins.tools.pluginmodernizer.tui.RecipeInfo;
+import io.jenkins.tools.pluginmodernizer.tui.task.TaskJournal;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskQueue;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -88,6 +90,7 @@ public class InteractiveCommand implements ICommand {
         java.util.logging.Logger root = java.util.logging.Logger.getLogger("");
         root.addHandler(handler);
         ConsoleLogFilter.mute(true);
+        TaskJournal journal = null;
         try {
             PluginModernizer modernizer = getModernizer();
             try {
@@ -98,10 +101,16 @@ public class InteractiveCommand implements ICommand {
                 LOG.error(e.getMessage());
                 return 1;
             }
-            new InteractiveApp(backend(modernizer, draft), queue).run();
+            ModernizerBackend backend = backend(modernizer, draft);
+            journal = TaskJournal.open(queue, new FileTaskStore(Settings.DEFAULT_STATE_PATH), backend::work);
+            new InteractiveApp(backend, queue).run();
         } finally {
             // Keep the console quiet while interrupted tasks wind down
             boolean stopped = queue.shutdown(SHUTDOWN_TIMEOUT);
+            if (journal != null) {
+                // After the shutdown, so the tasks that were queued or running are saved as interrupted
+                journal.close();
+            }
             root.removeHandler(handler);
             ConsoleLogFilter.mute(false);
             if (!stopped) {

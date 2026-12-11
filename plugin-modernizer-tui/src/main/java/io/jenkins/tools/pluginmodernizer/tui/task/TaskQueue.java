@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 
 /**
  * Run tasks one at a time, in queue order, on a single background thread.
@@ -20,6 +23,9 @@ public final class TaskQueue implements AutoCloseable {
     private final List<Task> tasks = new ArrayList<>();
     private final LogBuffer globalLogs = new LogBuffer(MAX_GLOBAL_LOG_LINES);
     private final AtomicInteger ids = new AtomicInteger();
+    /** Incremented when a task is added, moved, removed or changes status */
+    private final AtomicLong changes = new AtomicLong();
+
     private final Thread worker;
     private volatile Task running;
     private boolean closed;
@@ -35,14 +41,56 @@ public final class TaskQueue implements AutoCloseable {
      * @param work returns true on success
      * @return the queued task
      */
-    public synchronized Task submit(String name, Callable<Boolean> work) {
+    public Task submit(String name, Callable<Boolean> work) {
+        return submit(name, null, work);
+    }
+
+    /**
+     * Add a task at the end of the queue
+     * @param name name displayed in the task list
+     * @param spec what the task does, to queue it again in a later session, null if it cannot be
+     * @param work returns true on success
+     * @return the queued task
+     */
+    public synchronized Task submit(String name, TaskSpec spec, Callable<Boolean> work) {
         if (closed) {
             throw new IllegalStateException("Queue is closed");
         }
-        Task task = new Task(ids.incrementAndGet(), name, work);
+        Task task = new Task(ids.incrementAndGet(), name, spec, work, this::changed);
         tasks.add(task);
+        changed();
         notifyAll();
         return task;
+    }
+
+    /**
+     * Add the tasks of a previous session before the queued ones. None of them runs: those that were queued or running
+     * are interrupted and can be restarted.
+     * @param saved the tasks, in queue order
+     * @param works the work of a task, to restart it
+     * @param logs reads the logs of a task by id, called on first use of its logs
+     */
+    public synchronized void restore(
+            List<SavedTask> saved, Function<TaskSpec, Callable<Boolean>> works, IntFunction<List<String>> logs) {
+        List<Task> restored = new ArrayList<>();
+        for (SavedTask task : saved) {
+            Callable<Boolean> work = task.spec() == null
+                    ? () -> {
+                        throw new IllegalStateException("The task cannot be restarted");
+                    }
+                    : works.apply(task.spec());
+            restored.add(new Task(task, work, () -> logs.apply(task.id()), this::changed));
+            ids.accumulateAndGet(task.id(), Math::max);
+        }
+        tasks.addAll(0, restored);
+        changed();
+    }
+
+    /**
+     * @return a number that changes when a task is added, moved, removed or changes status
+     */
+    public long changes() {
+        return changes.get();
     }
 
     /**
@@ -54,7 +102,7 @@ public final class TaskQueue implements AutoCloseable {
         if (!task.status().isDone()) {
             return Optional.empty();
         }
-        return Optional.of(submit(task.name(), task.work()));
+        return Optional.of(submit(task.name(), task.spec(), task.work()));
     }
 
     /**
@@ -120,7 +168,9 @@ public final class TaskQueue implements AutoCloseable {
             return false;
         }
         task.ended(TaskStatus.CANCELLED);
-        return tasks.remove(task);
+        boolean removed = tasks.remove(task);
+        changed();
+        return removed;
     }
 
     /**
@@ -130,6 +180,7 @@ public final class TaskQueue implements AutoCloseable {
     public synchronized int clearFinished() {
         int before = tasks.size();
         tasks.removeIf(task -> task.status().isDone());
+        changed();
         return before - tasks.size();
     }
 
@@ -149,6 +200,7 @@ public final class TaskQueue implements AutoCloseable {
             if (tasks.get(i).status() == TaskStatus.QUEUED) {
                 tasks.set(from, tasks.get(i));
                 tasks.set(i, task);
+                changed();
                 return true;
             }
         }
@@ -156,14 +208,14 @@ public final class TaskQueue implements AutoCloseable {
     }
 
     /**
-     * Skip queued tasks, interrupt the running one and wait for it to stop
+     * Mark the queued and running tasks interrupted, stop the running one and wait for it to stop
      * @param timeout maximum time to wait
      * @return true if the worker stopped in time
      */
     public boolean shutdown(Duration timeout) {
         synchronized (this) {
             closed = true;
-            tasks.forEach(this::cancel);
+            tasks.forEach(Task::interrupt);
             notifyAll();
         }
         worker.interrupt();
@@ -172,8 +224,6 @@ public final class TaskQueue implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        // Report tasks still winding down as cancelled
-        tasks().forEach(task -> task.ended(TaskStatus.CANCELLED));
         return !worker.isAlive();
     }
 
@@ -208,6 +258,10 @@ public final class TaskQueue implements AutoCloseable {
                 Thread.interrupted();
             }
         }
+    }
+
+    private void changed() {
+        changes.incrementAndGet();
     }
 
     private Task next() {

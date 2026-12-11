@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -133,7 +134,7 @@ class TaskQueueTest {
     }
 
     @Test
-    void cancelsAllTasksOnShutdown() throws Exception {
+    void interruptsAllTasksOnShutdown() throws Exception {
         TaskQueue queue = new TaskQueue();
         Task running = queue.submit("running", () -> {
             Thread.sleep(Duration.ofMinutes(1));
@@ -143,8 +144,60 @@ class TaskQueueTest {
         awaitRunning(running);
 
         assertTrue(queue.shutdown(Duration.ofSeconds(5)));
-        assertEquals(TaskStatus.CANCELLED, running.status());
-        assertEquals(TaskStatus.CANCELLED, queued.status());
+        assertEquals(TaskStatus.INTERRUPTED, running.status());
+        assertEquals(TaskStatus.INTERRUPTED, queued.status());
+    }
+
+    @Test
+    void restoresTasksAsInterruptedAndRestartsThem() throws Exception {
+        try (TaskQueue queue = new TaskQueue()) {
+            Instant start = Instant.parse("2026-01-01T10:00:00Z");
+            TaskSpec spec = TaskSpec.recipe("AddCodeOwner", "git-client", true, 3);
+            List<String> runs = new CopyOnWriteArrayList<>();
+            queue.restore(
+                    List.of(
+                            new SavedTask(4, "done", TaskStatus.SUCCEEDED, spec, start, start.plusSeconds(5)),
+                            new SavedTask(7, "running", TaskStatus.RUNNING, spec, start, null),
+                            new SavedTask(9, "queued", TaskStatus.QUEUED, null, null, null)),
+                    restored -> () -> runs.add(restored.recipe()),
+                    id -> List.of("line of " + id));
+
+            List<Task> tasks = queue.tasks();
+            assertEquals(List.of(4, 7, 9), tasks.stream().map(Task::id).toList());
+            assertEquals(TaskStatus.SUCCEEDED, tasks.get(0).status());
+            assertEquals(Duration.ofSeconds(5), tasks.get(0).elapsed());
+            assertEquals(TaskStatus.INTERRUPTED, tasks.get(1).status());
+            assertEquals(Duration.ZERO, tasks.get(1).elapsed());
+            assertEquals(TaskStatus.INTERRUPTED, tasks.get(2).status());
+            assertFalse(tasks.get(2).hasStarted());
+            assertEquals(List.of("line of 7"), tasks.get(1).logs().snapshot());
+
+            // Restored tasks do not run on their own, and new ids follow the restored ones
+            Task again = queue.restart(tasks.get(1)).orElseThrow();
+            assertEquals(10, again.id());
+            assertEquals(spec, again.spec());
+            awaitDone(again);
+            assertEquals(List.of("AddCodeOwner"), runs);
+
+            Task broken = queue.restart(tasks.get(2)).orElseThrow();
+            awaitDone(broken);
+            assertEquals(TaskStatus.FAILED, broken.status());
+        }
+    }
+
+    @Test
+    void countsChanges() throws Exception {
+        try (TaskQueue queue = new TaskQueue()) {
+            long before = queue.changes();
+            Task task = queue.submit("task", () -> true);
+            awaitDone(task);
+            long done = queue.changes();
+            assertTrue(done > before);
+            task.logs().add("log lines are not a change of the list");
+            assertEquals(done, queue.changes());
+            queue.clearFinished();
+            assertTrue(queue.changes() > done);
+        }
     }
 
     @Test
