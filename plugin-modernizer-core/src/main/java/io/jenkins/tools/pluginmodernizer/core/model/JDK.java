@@ -25,7 +25,7 @@ public enum JDK {
      * When adding a JDK for an in-progress Java upgrade, not every constant needs {@code lts = true}
      * (for example an early-access or weekly build used only during migration).
      */
-    JAVA_8(8, true, null, "2.346.1", "1900.v9e128c991ef4"),
+    JAVA_8(8, true, null, "2.346.3", "1900.v9e128c991ef4"),
     JAVA_11(11, true, "2.164.1", "2.462.3", "2225.v04fa_3929c9b_5"),
     JAVA_17(17, true, "2.346.1", "2.541.3", null),
     JAVA_21(21, true, "2.426.1", null, null),
