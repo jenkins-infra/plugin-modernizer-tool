@@ -11,7 +11,7 @@
         "x86_64-linux"
       ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
-      version = "3442.v207b_e0d0f29d";
+      version = "3472.v74b_43525191b_";
       package = system:
         let
           pkgs = import nixpkgs { inherit system; };
@@ -19,10 +19,10 @@
           src = pkgs.fetchurl {
             url = "https://github.com/jenkins-infra/plugin-modernizer-tool/releases/download/${version}/jenkins-plugin-modernizer-${version}-${platform}";
             hash = if pkgs.stdenv.hostPlatform.isDarwin
-              then "sha256:79cf1bb8816b34cf36b65cf221098bc75f55861909ea8e9881b2aa956eebb2e7"
+              then "sha256:aafed102eda7c8a0ea5996a417205b0d0a26e22485cbb0ff3d0c314f364cdd27"
               else if pkgs.stdenv.hostPlatform.isAarch64
-              then "sha256:f585e30c63a815b965c8a03a41eac18c888481b26e05a04541bc7808cde8dab6"
-              else "sha256:921c59526d6fac7f3a3d0d0f4989041bdc2b11d159c48ea6465d890c2020e115";
+              then "sha256:8d241ed1a355229c6d76027f4ee158660741bffea8b89709b95ee2fb1ba05eff"
+              else "sha256:29bd95c20b22d8c40a3b140682d94bfeb1c55c3cdb789d741be56358b2abf945";
           };
         in
         pkgs.stdenvNoCC.mkDerivation {
