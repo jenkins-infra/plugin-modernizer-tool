@@ -27,6 +27,18 @@ public final class TaskQueue implements AutoCloseable {
     private final AtomicLong changes = new AtomicLong();
 
     private final Thread worker;
+    private static final ThreadLocal<Boolean> SILENT = ThreadLocal.withInitial(() -> false);
+
+    /**
+     * Run work whose outcome is shown in its own pane, so its log lines go to neither a task nor the global logs
+     */
+    public static Runnable silent(Runnable work) {
+        return () -> {
+            SILENT.set(true);
+            work.run();
+        };
+    }
+
     private volatile Task running;
     private boolean closed;
 
@@ -110,6 +122,9 @@ public final class TaskQueue implements AutoCloseable {
      * @param line the formatted line
      */
     public void log(String line) {
+        if (SILENT.get()) {
+            return;
+        }
         Task task = running;
         (task != null ? task.logs() : globalLogs).add(line);
     }
