@@ -2105,7 +2105,7 @@ public class InteractiveApp extends ToolkitApp {
         List<Row> rows = new ArrayList<>();
         if (plugins.isEmpty()) {
             String message = myPluginsLoading
-                    ? "Looking up your plugins and their health scores…"
+                    ? "Loading your plugins and their health scores…"
                     : myPluginsError != null
                             ? myPluginsError
                             : all.isEmpty() ? "No plugin found" : "No plugin matches " + query.strip();
@@ -2137,7 +2137,20 @@ public class InteractiveApp extends ToolkitApp {
                                 ? String.valueOf(plugins.size())
                                 : "%d/%d · filter: %s".formatted(plugins.size(), all.size(), query.strip()),
                         markedPlugins.isEmpty() ? "" : " · %d marked".formatted(markedPlugins.size()),
-                        myPluginsLoading && myPlugins != null ? " · reloading…" : "");
+                        myPluginsLoading ? (myPlugins != null ? " · reloading…" : " · loading…") : "");
+        if (plugins.isEmpty()) {
+            // A message, not plugins: one full width column without headers
+            return clickTarget(
+                    MY_PLUGINS,
+                    myPluginsTable
+                            .render(
+                                    title,
+                                    borderColor(MY_PLUGINS),
+                                    null,
+                                    List.of(Row.from(rows.getFirst().cells().getFirst())),
+                                    Constraint.fill())
+                            .fill());
+        }
         int nameWidth = Math.min(
                 40,
                 2
