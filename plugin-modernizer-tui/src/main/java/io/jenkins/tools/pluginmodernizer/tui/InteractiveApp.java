@@ -1237,8 +1237,7 @@ public class InteractiveApp extends ToolkitApp {
      */
     private boolean showsWorkspace(Action action) {
         String focused = focusedId();
-        return action == Action.MY_PLUGINS
-                || action == Action.RECIPES
+        return action == Action.RECIPES
                 || action == Action.FETCH_METADATA
                 || TASKS.equals(focused)
                 || LOGS.equals(focused);
