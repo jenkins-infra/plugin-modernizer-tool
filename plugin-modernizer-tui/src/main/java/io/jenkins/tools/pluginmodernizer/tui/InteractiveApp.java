@@ -13,6 +13,7 @@ import static dev.tamboui.toolkit.Toolkit.textInput;
 
 import dev.tamboui.layout.Constraint;
 import dev.tamboui.layout.Rect;
+import dev.tamboui.layout.Size;
 import dev.tamboui.style.Color;
 import dev.tamboui.style.Overflow;
 import dev.tamboui.style.Style;
@@ -26,6 +27,7 @@ import dev.tamboui.toolkit.elements.ListElement;
 import dev.tamboui.toolkit.elements.RichTextElement;
 import dev.tamboui.toolkit.elements.TextElement;
 import dev.tamboui.toolkit.event.EventResult;
+import dev.tamboui.toolkit.event.KeyEventHandler;
 import dev.tamboui.tui.TuiConfig;
 import dev.tamboui.tui.event.Event;
 import dev.tamboui.tui.event.KeyEvent;
@@ -100,6 +102,25 @@ public class InteractiveApp extends ToolkitApp {
     private static final Style MATCH_STYLE =
             Style.EMPTY.fg(Color.BLACK).bg(ORANGE).bold();
     private static final String TASKS_STRIP = "tasks-strip";
+    static final int MIN_WIDTH = 80;
+    static final int MIN_HEIGHT = 20;
+    /** Keys and commands listed by the help overlay */
+    static final List<String[]> HELP = List.of(
+            new String[] {"tab / shift-tab", "next / previous pane"},
+            new String[] {"esc", "back, clear a filter or a search"},
+            new String[] {"↑↓ j k", "move in a list"},
+            new String[] {"g / G", "top / bottom of the recipes"},
+            new String[] {":", "command prompt, with completion"},
+            new String[] {"/", "filter recipes or plugins, search the logs"},
+            new String[] {"n / N", "next / previous match in the logs"},
+            new String[] {"x / y", "clear / copy the logs shown"},
+            new String[] {"o", "open the last link of the logs"},
+            new String[] {"v", "select text with the mouse"},
+            new String[] {"K / J", "run a queued task earlier / later"},
+            new String[] {":tasks  :logs", "show the tasks or the logs"},
+            new String[] {"?", "this help"},
+            new String[] {"q / ctrl-c", "quit"});
+
     private static final Color KEY_BLUE = Color.rgb(45, 105, 160);
 
     private static final Duration FLASH_DURATION = Duration.ofSeconds(6);
@@ -129,12 +150,12 @@ public class InteractiveApp extends ToolkitApp {
     private final InputCompletion statusCompletion = new InputCompletion(statusInput, completer);
     private final InputCompletion promptCompletion =
             new InputCompletion(promptInput, new CommandCompleter(this::recipes, completer));
-    private final TableView actionsTable = new TableView(ACTIONS, this::onActionsKey);
-    private final TableView recipesTable = new TableView(RECIPES, this::onRecipesKey);
+    private final TableView actionsTable = new TableView(ACTIONS, tabbing(this::onActionsKey));
+    private final TableView recipesTable = new TableView(RECIPES, tabbing(this::onRecipesKey));
     private final TableView tasksTable = new TableView(TASKS, this::onTasksKey);
-    private final TableView doctorTable = new TableView(DOCTOR, this::onDoctorKey);
-    private final TableView statusTable = new TableView(STATUS, this::onStatusKey);
-    private final TableView myPluginsTable = new TableView(MY_PLUGINS, this::onMyPluginsKey);
+    private final TableView doctorTable = new TableView(DOCTOR, tabbing(this::onDoctorKey));
+    private final TableView statusTable = new TableView(STATUS, tabbing(this::onStatusKey));
+    private final TableView myPluginsTable = new TableView(MY_PLUGINS, tabbing(this::onMyPluginsKey));
     private final ListElement<?> logsList;
     /** Logs pane while searching: it scrolls to its selected line, the current match, instead of the end */
     private final ListElement<?> searchList;
@@ -203,6 +224,8 @@ public class InteractiveApp extends ToolkitApp {
     private boolean selectingText;
     /** Quit was asked while tasks are running or queued, and waits for a confirmation */
     private boolean confirmQuit;
+    /** The help overlay is open, any key closes it */
+    private boolean showHelp;
     /** Task shown in the details dialog, null when it is closed */
     private Task detailsTask;
     /** Text searched in the logs, empty without search */
@@ -254,6 +277,10 @@ public class InteractiveApp extends ToolkitApp {
     @Override
     protected Element render() {
         clickTargets.clear();
+        Size size = terminalSize();
+        if (size != null && (size.width() < MIN_WIDTH || size.height() < MIN_HEIGHT)) {
+            return tooSmall(size);
+        }
         notifyFinishedTasks();
         Action action = actions.get(actionsTable.selected());
         List<Element> rows = new ArrayList<>();
@@ -285,7 +312,48 @@ public class InteractiveApp extends ToolkitApp {
         if (detailsTask != null) {
             screen = stack(screen, taskDialog());
         }
+        if (showHelp) {
+            screen = stack(screen, helpDialog());
+        }
         return confirmQuit ? stack(screen, quitDialog()) : screen;
+    }
+
+    private Size terminalSize() {
+        try {
+            return runner().tuiRunner().terminal().size();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static Element tooSmall(Size size) {
+        return column(
+                spacer(),
+                text("Terminal too small").fg(ORANGE).bold().centered().length(1),
+                text("%d×%d, needs at least %d×%d".formatted(size.width(), size.height(), MIN_WIDTH, MIN_HEIGHT))
+                        .fg(Color.GRAY)
+                        .centered()
+                        .length(1),
+                spacer());
+    }
+
+    private Element helpDialog() {
+        int keyWidth = HELP.stream().mapToInt(help -> help[0].length()).max().orElse(0) + 2;
+        List<Element> lines = new ArrayList<>();
+        for (String[] help : HELP) {
+            lines.add(row(
+                            text(" ").length(1),
+                            text(help[0]).fg(SKY).bold().length(keyWidth),
+                            text(help[1]).fg(Color.WHITE).fill())
+                    .length(1));
+        }
+        lines.add(spacer(1));
+        lines.add(row(text(" ").length(1), keyHint("esc", "close"), spacer()).length(1));
+        return dialog(" Keys ", lines.toArray(Element[]::new))
+                .rounded()
+                .borderColor(ACCENT)
+                .width(64)
+                .length(lines.size() + 2);
     }
 
     // Header
@@ -464,9 +532,9 @@ public class InteractiveApp extends ToolkitApp {
             }
         }
         List<String[]> global = new ArrayList<>();
-        boolean typing =
-                PLUGIN.equals(focused) || STATUS_INPUT.equals(focused) || PROMPT.equals(focused) || applyRecipe != null;
+        boolean typing = typing();
         if (!typing) {
+            global.add(new String[] {"?", "help"});
             global.add(new String[] {":", "command"});
             if (LOGS.equals(focused)) {
                 global.add(new String[] {"/", "search logs"});
@@ -880,7 +948,7 @@ public class InteractiveApp extends ToolkitApp {
         return clickTarget(
                 ACTIONS,
                 actionsTable.render(
-                        " Actions ", borderColor(ACTIONS), null, rows, Constraint.fill(), Constraint.length(3)));
+                        " Actions ", borderColor(ACTIONS), null, rows, Constraint.fill(), Constraint.length(4)));
     }
 
     private Element fetchMetadataPane() {
@@ -901,7 +969,7 @@ public class InteractiveApp extends ToolkitApp {
                                         .borderColor(Color.DARK_GRAY)
                                         .focusedBorderColor(ACCENT)
                                         .onSubmit(this::submitPluginInput)
-                                        .onKeyEvent(pluginCompletion::onKey)
+                                        .onKeyEvent(tabbing(pluginCompletion::onKey))
                                         .length(3),
                                 pluginCompletion.render(),
                                 row(keyHint("enter", "adds a task to the queue"), spacer())
@@ -1049,7 +1117,7 @@ public class InteractiveApp extends ToolkitApp {
                                         .borderColor(Color.DARK_GRAY)
                                         .focusedBorderColor(ACCENT)
                                         .onSubmit(this::submitStatusInput)
-                                        .onKeyEvent(statusCompletion::onKey)
+                                        .onKeyEvent(tabbing(statusCompletion::onKey))
                                         .length(3)),
                         statusCompletion.render(),
                         clickTarget(
@@ -1194,6 +1262,47 @@ public class InteractiveApp extends ToolkitApp {
                                         .fill(),
                                 text(hint).fg(Color.GRAY).length(hint.length()))
                         .length(1));
+    }
+
+    /**
+     * Tab past the last pane, or shift-tab before the first, goes to the hidden tasks and logs, which shows them
+     */
+    private KeyEventHandler tabbing(KeyEventHandler handler) {
+        return event -> {
+            EventResult result = handler.handle(event);
+            if (result.isUnhandled() && (event.isFocusNext() || event.isFocusPrevious()) && cycleIntoWorkspace(event)) {
+                return EventResult.HANDLED;
+            }
+            return result;
+        };
+    }
+
+    private boolean cycleIntoWorkspace(KeyEvent key) {
+        if (prompt != Prompt.NONE) {
+            return false;
+        }
+        if (showsWorkspace(actions.get(actionsTable.selected()))) {
+            return false;
+        }
+        List<String> order = runner().focusManager().focusOrder();
+        String focused = focusedId();
+        if (order.isEmpty() || focused == null) {
+            return false;
+        }
+        if (key.isFocusNext() && focused.equals(order.getLast())) {
+            focus(TASKS);
+            return true;
+        }
+        if (key.isFocusPrevious() && focused.equals(order.getFirst())) {
+            focus(LOGS);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean typing() {
+        String focused = focusedId();
+        return PLUGIN.equals(focused) || STATUS_INPUT.equals(focused) || PROMPT.equals(focused) || applyRecipe != null;
     }
 
     private Element logsPane() {
@@ -1530,6 +1639,15 @@ public class InteractiveApp extends ToolkitApp {
             // Keys go to the dialog, which has the focus. Drop the rest, clicks included.
             return EventResult.HANDLED;
         }
+        if (showHelp) {
+            if (event instanceof KeyEvent key) {
+                if (key.isCtrlC()) {
+                    requestQuit();
+                }
+                showHelp = false;
+            }
+            return EventResult.HANDLED;
+        }
         if (detailsTask != null) {
             if (event instanceof KeyEvent key && key.isCtrlC()) {
                 requestQuit();
@@ -1565,6 +1683,10 @@ public class InteractiveApp extends ToolkitApp {
             } else {
                 focus(ACTIONS);
             }
+            return EventResult.HANDLED;
+        }
+        if (key.isChar('?') && !typing()) {
+            showHelp = true;
             return EventResult.HANDLED;
         }
         if (key.isChar('v')) {
