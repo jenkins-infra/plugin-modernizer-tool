@@ -269,7 +269,7 @@
                 <artifactItem>
                   <groupId>org.kohsuke.stapler</groupId>
                   <artifactId>stapler</artifactId>
-                  <version>2131.vc0a_560b_e7d9c</version>
+                  <version>2133.vd6511db_61f26</version>
                 </artifactItem>
                 <dependency>
                   <groupId>jakarta.servlet</groupId>
