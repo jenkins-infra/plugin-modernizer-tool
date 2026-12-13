@@ -1218,7 +1218,9 @@ public class InteractiveApp extends ToolkitApp {
 
     private StyledElement<?> tasksPane() {
         List<Task> tasks = queue.tasks();
-        List<Row> rows = tasks.stream().map(InteractiveApp::taskRow).toList();
+        List<Row> rows = tasks.isEmpty()
+                ? List.of(Row.from("", "", "No tasks yet", "").style(Style.EMPTY.fg(Color.DARK_GRAY)))
+                : tasks.stream().map(InteractiveApp::taskRow).toList();
         return clickTarget(
                 TASKS,
                 tasksTable.render(
@@ -1963,7 +1965,7 @@ public class InteractiveApp extends ToolkitApp {
             return;
         }
         doctorRunning = true;
-        Thread.ofPlatform().daemon().name("doctor").start(() -> {
+        Thread.ofPlatform().daemon().name("doctor").start(TaskQueue.silent(() -> {
             List<DoctorCheck> checks;
             try {
                 checks = List.copyOf(backend.doctor());
@@ -1973,7 +1975,7 @@ public class InteractiveApp extends ToolkitApp {
             doctorCheckedAt = Instant.now();
             doctorChecks = checks;
             doctorRunning = false;
-        });
+        }));
     }
 
     private EventResult onStatusKey(KeyEvent event) {
@@ -2073,7 +2075,7 @@ public class InteractiveApp extends ToolkitApp {
             return;
         }
         myPluginsLoading = true;
-        Thread.ofPlatform().daemon().name("my-plugins").start(() -> {
+        Thread.ofPlatform().daemon().name("my-plugins").start(TaskQueue.silent(() -> {
             try {
                 myPlugins = List.copyOf(backend.maintainedPlugins());
                 myPluginsError = null;
@@ -2082,7 +2084,7 @@ public class InteractiveApp extends ToolkitApp {
             } finally {
                 myPluginsLoading = false;
             }
-        });
+        }));
     }
 
     /**
@@ -2260,7 +2262,7 @@ public class InteractiveApp extends ToolkitApp {
             statusInfo = null;
         }
         statusTable.reset();
-        Thread.ofPlatform().daemon().name("status").start(() -> {
+        Thread.ofPlatform().daemon().name("status").start(TaskQueue.silent(() -> {
             PluginStatusInfo info;
             try {
                 info = backend.status(plugin);
@@ -2282,7 +2284,7 @@ public class InteractiveApp extends ToolkitApp {
                 statusInfo = info;
                 statusLoading = null;
             }
-        });
+        }));
     }
 
     private void openApply(RecipeInfo recipe, String plugins, boolean dryRun) {
