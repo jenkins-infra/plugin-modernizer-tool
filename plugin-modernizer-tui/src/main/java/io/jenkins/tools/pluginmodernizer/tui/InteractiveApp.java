@@ -99,6 +99,7 @@ public class InteractiveApp extends ToolkitApp {
 
     private static final Style MATCH_STYLE =
             Style.EMPTY.fg(Color.BLACK).bg(ORANGE).bold();
+    private static final String TASKS_STRIP = "tasks-strip";
     private static final Color KEY_BLUE = Color.rgb(45, 105, 160);
 
     private static final Duration FLASH_DURATION = Duration.ofSeconds(6);
@@ -270,7 +271,11 @@ public class InteractiveApp extends ToolkitApp {
                             case DOCTOR -> doctorPane();
                         })
                 .fill(2));
-        rows.add(row(tasksPane().length(44), logsPane()).fill(3));
+        if (showsWorkspace(action)) {
+            rows.add(row(tasksPane().length(44), logsPane()).fill(3));
+        } else if (!queue.tasks().isEmpty()) {
+            rows.add(tasksStrip());
+        }
         rows.add(statusLine(action));
         rows.add(keyBar());
         Element screen = column(rows.toArray(Element[]::new));
@@ -468,8 +473,10 @@ public class InteractiveApp extends ToolkitApp {
             } else if (!RECIPES.equals(focused) && !MY_PLUGINS.equals(focused)) {
                 global.add(new String[] {"/", "filter recipes"});
             }
-            global.add(new String[] {"x", "clear logs"});
-            global.add(new String[] {"y", "copy logs"});
+            if (showsWorkspace(actions.get(actionsTable.selected()))) {
+                global.add(new String[] {"x", "clear logs"});
+                global.add(new String[] {"y", "copy logs"});
+            }
             global.add(new String[] {"v", selectingText ? "end selection" : "select text"});
         }
         if (applyRecipe == null && !PROMPT.equals(focused)) {
@@ -1157,6 +1164,38 @@ public class InteractiveApp extends ToolkitApp {
                         Constraint.length(6)));
     }
 
+    /**
+     * Tasks and logs take most of the screen, so they are only shown for the actions that queue tasks, or when focused
+     */
+    private boolean showsWorkspace(Action action) {
+        String focused = focusedId();
+        return action == Action.MY_PLUGINS
+                || action == Action.RECIPES
+                || action == Action.FETCH_METADATA
+                || TASKS.equals(focused)
+                || LOGS.equals(focused);
+    }
+
+    /**
+     * One line in place of the tasks and logs panes: the last task, clicked to open the tasks
+     */
+    private Element tasksStrip() {
+        List<Task> tasks = queue.tasks();
+        Task last = tasks.getLast();
+        String label = " Tasks · %d ".formatted(tasks.size());
+        String hint = " :tasks to show ";
+        return clickTarget(
+                TASKS_STRIP,
+                row(
+                                text(label).fg(SKY).bold().length(label.length()),
+                                text("· #%d %s %s".formatted(last.id(), statusLabel(last), last.name()))
+                                        .fg(statusColor(last.status()))
+                                        .ellipsis()
+                                        .fill(),
+                                text(hint).fg(Color.GRAY).length(hint.length()))
+                        .length(1));
+    }
+
     private Element logsPane() {
         Task task = selectedTask();
         List<String> lines = shownLogs();
@@ -1532,11 +1571,12 @@ public class InteractiveApp extends ToolkitApp {
             toggleTextSelection();
             return EventResult.HANDLED;
         }
-        if (key.isChar('y')) {
+        boolean logsShown = showsWorkspace(actions.get(actionsTable.selected()));
+        if (key.isChar('y') && logsShown) {
             copyLogs();
             return EventResult.HANDLED;
         }
-        if (key.isChar('x')) {
+        if (key.isChar('x') && logsShown) {
             clearLogs();
             return EventResult.HANDLED;
         }
@@ -2461,6 +2501,10 @@ public class InteractiveApp extends ToolkitApp {
                 }
                 if (target.getKey().equals(CLEAR_LOGS)) {
                     clearLogs();
+                    break;
+                }
+                if (target.getKey().equals(TASKS_STRIP)) {
+                    focus(TASKS);
                     break;
                 }
                 focus(target.getKey());
