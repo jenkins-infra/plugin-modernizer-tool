@@ -117,6 +117,9 @@ public class JdkFetcher {
     private void downloadAndSetupJdk(int jdkVersion, Path extractionDir) throws IOException, InterruptedException {
         LOG.info("Downloading the JDK...");
         Path downloadedFile = downloadJdk(jdkVersion);
+        if (downloadedFile == null) {
+            throw new IOException("No downloadable JDK release found for version " + jdkVersion);
+        }
         LOG.info("Download successful");
 
         LOG.info("Extracting...");
@@ -155,7 +158,7 @@ public class JdkFetcher {
      * @throws InterruptedException If the operation is interrupted.
      */
     @SuppressFBWarnings(value = "URLCONNECTION_SSRF_FD", justification = "false positive")
-    private Path downloadJdk(int jdkVersion) throws IOException, InterruptedException {
+    Path downloadJdk(int jdkVersion) throws IOException, InterruptedException {
         String downloadUrl = fetchLatestReleaseUrl(jdkVersion);
         if (downloadUrl != null) {
             Path downloadPath = cacheDir.resolve(".jdks").resolve("jdk" + jdkVersion + getExtension(downloadUrl));

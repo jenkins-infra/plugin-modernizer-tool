@@ -3,6 +3,7 @@ package io.jenkins.tools.pluginmodernizer.core.utils;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -70,6 +71,21 @@ public class JdkFetcherTest {
         assertFalse(
                 modulesPerms.contains(PosixFilePermission.OWNER_EXECUTE),
                 "non-executable archive entries must stay non-executable after extract");
+    }
+
+    @Test
+    void downloadAndSetupJdkFailsWhenDownloadReturnsNull() throws Exception {
+        JdkFetcher fetcher = new JdkFetcher(tempDir) {
+            @Override
+            Path downloadJdk(int jdkVersion) {
+                return null;
+            }
+        };
+        Path extractionDir = tempDir.resolve("plugin-modernizer-jdk-17");
+        IOException error =
+                assertThrows(IOException.class, () -> invokeDownloadAndSetupJdk(fetcher, 17, extractionDir));
+        assertTrue(error.getMessage().contains("No downloadable JDK release found"), error.getMessage());
+        assertFalse(Files.isDirectory(extractionDir), "extraction dir should not be created");
     }
 
     @Test
@@ -175,6 +191,19 @@ public class JdkFetcherTest {
         tar.putArchiveEntry(entry);
         tar.write(bytes);
         tar.closeArchiveEntry();
+    }
+
+    private void invokeDownloadAndSetupJdk(JdkFetcher fetcher, int jdkVersion, Path extractionDir) throws Exception {
+        Method method = JdkFetcher.class.getDeclaredMethod("downloadAndSetupJdk", int.class, Path.class);
+        method.setAccessible(true);
+        try {
+            method.invoke(fetcher, jdkVersion, extractionDir);
+        } catch (InvocationTargetException e) {
+            if (e.getCause() instanceof Exception ex) {
+                throw ex;
+            }
+            throw e;
+        }
     }
 
     private void invokeExtractTarGz(Path tarGz, Path extractionDir) throws Exception {
