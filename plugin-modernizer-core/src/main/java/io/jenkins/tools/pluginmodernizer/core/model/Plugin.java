@@ -700,7 +700,13 @@ public class Plugin {
                 name,
                 this.getJDK().getMajor());
         maven.invokeGoal(
-                this, "compile", "-Dhpi.validate.skip=true", "-Dmaven.antrun.skip=true", "-Dmaven.javadoc.skip=true");
+                this,
+                "process-test-classes",
+                "-Denforcer.skip=true",
+                "-Dhpi.validate.skip=true",
+                "-Dmaven.antrun.skip=true",
+                "-Dmaven.javadoc.skip=true",
+                "-Dmaven.repo.local=" + config.getMavenLocalRepo());
         if (!hasErrors()) {
             LOG.info("Done");
         }

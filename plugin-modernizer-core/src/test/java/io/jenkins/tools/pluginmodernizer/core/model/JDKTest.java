@@ -48,7 +48,7 @@ public class JDKTest {
 
     @Test
     public void maxCoreVersionBaselines() {
-        assertEquals("2.346.1", JDK.JAVA_8.getMaxCoreVersion());
+        assertEquals("2.346.3", JDK.JAVA_8.getMaxCoreVersion());
         assertEquals("2.462.3", JDK.JAVA_11.getMaxCoreVersion());
         assertEquals("2.541.3", JDK.JAVA_17.getMaxCoreVersion());
         assertNull(JDK.JAVA_21.getMaxCoreVersion());
@@ -79,7 +79,7 @@ public class JDKTest {
         assertEquals(JDK.JAVA_8, JDK.min());
         assertEquals(JDK.JAVA_8, JDK.min(Set.of(JDK.values())));
         assertEquals(JDK.JAVA_8, JDK.min(Set.of(JDK.values()), "2.164.1"));
-        assertEquals(JDK.JAVA_8, JDK.min(Set.of(JDK.values()), "2.346.1"));
+        assertEquals(JDK.JAVA_8, JDK.min(Set.of(JDK.values()), "2.346.3"));
         assertEquals(JDK.JAVA_11, JDK.min(Set.of(JDK.values()), "2.361.1"));
         assertEquals(JDK.JAVA_11, JDK.min(Set.of(JDK.values()), "2.462.3"));
         assertEquals(JDK.JAVA_17, JDK.min(Set.of(JDK.values()), "2.479.3"));

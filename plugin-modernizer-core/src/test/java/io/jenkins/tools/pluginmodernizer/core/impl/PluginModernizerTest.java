@@ -95,7 +95,11 @@ class PluginModernizerTest {
         logger.addAppender(appender);
         try {
             process.invoke(pluginModernizer, plugin);
-            verify(plugin).verify(mavenInvoker);
+            var build = inOrder(plugin);
+            build.verify(plugin).withJDK(JDK.JAVA_21);
+            build.verify(plugin).compile(mavenInvoker);
+            build.verify(plugin).runOpenRewrite(mavenInvoker);
+            build.verify(plugin).verify(mavenInvoker);
             assertEquals(!verificationFails, appender.list.stream().anyMatch(event -> event.getFormattedMessage()
                     .equals("Plugin test-plugin verified successfully with JDK 21")));
             assertEquals(verificationFails, appender.list.stream().anyMatch(event -> event.getFormattedMessage()

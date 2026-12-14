@@ -486,6 +486,19 @@ public class FetchMetadataTest implements RewriteTest {
     }
 
     @Test
+    void explicitJava8DoesNotNeedPomFallback(TestInfo testInfo) {
+        rewriteRun(
+                spec -> spec.recipe(new FetchMetadata(testInfo.getDisplayName())),
+                groovy(
+                        "buildPlugin(configurations: [[platform: 'linux', jdk: 8]])",
+                        spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())),
+                pomXml(POM_XML));
+        PluginMetadata metadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertEquals(Set.of(JDK.JAVA_8), metadata.getJdks());
+        assertFalse(metadata.needsJdkFallback());
+    }
+
+    @Test
     void testPluginWithJenkinsfileWithJdkInfoConfiguration(TestInfo testInfo) {
         rewriteRun(
                 recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),

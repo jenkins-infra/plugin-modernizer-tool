@@ -148,8 +148,7 @@ public class MavenInvoker {
      */
     private String[] getSingleRecipeArgs(Plugin plugin, Recipe recipe, boolean exportDatatables) {
         List<String> goals = new ArrayList<>();
-        String goal = recipe.isSkipVerification() ? "runNoFork" : "run";
-        goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":" + goal);
+        goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":runNoFork");
         goals.add("-Denforcer.skip=true");
         goals.add("-Dhpi.validate.skip=true");
         goals.add("-Dmaven.antrun.skip=true");
