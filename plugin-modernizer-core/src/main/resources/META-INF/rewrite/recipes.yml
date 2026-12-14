@@ -512,7 +512,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: joda-time-api
-      pluginVersion: 2.15.1-211.ve499f52b_da_33
+      pluginVersion: 2.15.2-217.veb_c26565f52f
       replaces:
         - groupId: joda-time
           artifactId: joda-time
