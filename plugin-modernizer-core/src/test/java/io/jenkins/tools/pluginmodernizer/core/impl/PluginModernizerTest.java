@@ -26,6 +26,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
@@ -35,6 +36,7 @@ import java.util.Set;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
@@ -625,6 +627,45 @@ class PluginModernizerTest {
         verify(plugin).commit(ghService);
         verify(plugin, never()).addError(any(), any());
         return plugin;
+    }
+
+    @Test
+    void testJenkinsfileFallbackReadsMavenPomDirectoryInMultiModulePlugin(@TempDir Path tempDir) throws Exception {
+        Path repoDir = tempDir.resolve("repo");
+        Path moduleDir = repoDir.resolve("plugin");
+        Files.createDirectories(moduleDir);
+        Files.writeString(repoDir.resolve("pom.xml"), "<project><packaging>pom</packaging></project>");
+        Files.writeString(
+                moduleDir.resolve("pom.xml"),
+                "<project><properties><jenkins.version>2.479.3</jenkins.version></properties></project>");
+
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.isLocal()).thenReturn(true);
+        when(plugin.hasMetadata()).thenReturn(true);
+        when(plugin.getMetadata()).thenReturn(metadata);
+        when(plugin.getLocalRepository()).thenReturn(repoDir);
+        when(plugin.getMavenPomDirectory()).thenReturn(moduleDir);
+        when(metadata.getJdks()).thenReturn(Set.of(JDK.getImplicit()));
+        when(metadata.getProperties()).thenReturn(Map.of());
+        when(config.isSkipMetadata()).thenReturn(true);
+        when(config.isSkipVerification()).thenReturn(true);
+        doAnswer(invocation -> {
+                    when(plugin.hasErrors()).thenReturn(true);
+                    return null;
+                })
+                .when(plugin)
+                .runOpenRewrite(mavenInvoker);
+
+        java.lang.reflect.Method process = PluginModernizer.class.getDeclaredMethod("process", Plugin.class);
+        process.setAccessible(true);
+        process.invoke(pluginModernizer, plugin);
+
+        JDK expectedJdk = JDK.get("2.479.3").stream().findFirst().orElseThrow();
+        verify(plugin).getMavenPomDirectory();
+        verify(metadata).setJdks(Set.of(expectedJdk));
+        verify(metadata).save();
     }
 
     private Recipe createMockRecipe(String name, String description) {
