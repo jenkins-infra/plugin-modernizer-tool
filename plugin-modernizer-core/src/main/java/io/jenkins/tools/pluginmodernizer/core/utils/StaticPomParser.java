@@ -139,4 +139,48 @@ public class StaticPomParser {
             return false;
         }
     }
+
+    /**
+     * Return the plugin Java major version from pom properties when present.
+     * @return the Java major version or null if not found or not parseable
+     */
+    public Integer getPluginJavaMajor() {
+        String[] properties = {
+            "/project/properties/java.version",
+            "/project/properties/java.level",
+            "/project/properties/maven.compiler.release",
+            "/project/properties/maven.compiler.source",
+            "/project/properties/maven.compiler.target"
+        };
+        for (String property : properties) {
+            String value = evaluateXPath(property, "java property");
+            if (value == null) {
+                continue;
+            }
+            Integer major = parseJavaMajor(value.trim());
+            if (major != null) {
+                return major;
+            }
+        }
+        return null;
+    }
+
+    private static Integer parseJavaMajor(String value) {
+        if (value.startsWith("1.")) {
+            try {
+                return Integer.parseInt(value.substring(2));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        try {
+            String digits = value.split("[^0-9]", 2)[0];
+            if (digits.isEmpty()) {
+                return null;
+            }
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
 }
