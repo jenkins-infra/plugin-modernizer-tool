@@ -65,6 +65,16 @@ class PluginModernizerTest {
         MockitoAnnotations.openMocks(this);
     }
 
+    @Test
+    void implicitJdkFallbackReadsModulePomForMultiModulePlugins() {
+        Plugin plugin = mock(Plugin.class);
+        Path repositoryRoot = Paths.get("/repo");
+        Path hpiModule = repositoryRoot.resolve("plugin");
+        when(plugin.getMavenPomDirectory()).thenReturn(hpiModule);
+        when(plugin.getLocalRepository()).thenReturn(repositoryRoot);
+        assertEquals(hpiModule.resolve("pom.xml"), pluginModernizer.pomForImplicitJdkFallback(plugin));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void testVerificationSuccessMessage(boolean verificationFails) throws Exception {

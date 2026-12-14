@@ -492,8 +492,8 @@ public class PluginModernizer {
             if (plugin.getMetadata().getJdks().stream().allMatch(jdk -> jdk.equals(JDK.getImplicit()))) {
                 LOG.info(
                         "Plugin look outdated or without Jenkinsfile. Or fail it's parsing, falling back to jenkins.version");
-                StaticPomParser parser = new StaticPomParser(
-                        plugin.getLocalRepository().resolve("pom.xml").toString());
+                StaticPomParser parser =
+                        new StaticPomParser(pomForImplicitJdkFallback(plugin).toString());
                 String jenkinsVersion = parser.getJenkinsVersion();
                 String baseline = parser.getBaseline();
                 if (baseline != null && jenkinsVersion != null && jenkinsVersion.contains("${jenkins.baseline}")) {
@@ -821,6 +821,10 @@ public class PluginModernizer {
      * Compile a plugin
      * @param plugin The plugin to compile
      */
+    Path pomForImplicitJdkFallback(Plugin plugin) {
+        return plugin.getMavenPomDirectory().resolve("pom.xml");
+    }
+
     private JDK compilePlugin(Plugin plugin) {
         PluginMetadata metadata = plugin.getMetadata();
         JDK jdk = JDK.min(metadata.getJdks(), metadata.getJenkinsVersion());
