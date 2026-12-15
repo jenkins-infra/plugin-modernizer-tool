@@ -450,6 +450,23 @@ public class FetchMetadataTest implements RewriteTest {
     }
 
     @Test
+    void ignoresNullForkCountLiteral(TestInfo testInfo) throws Exception {
+        rewriteRun(
+                recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),
+                groovy("""
+                         buildPlugin(
+                         forkCount: null,
+                         configurations: [
+                                [platform: 'linux', jdk: 21],
+                         ])
+                         """, spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+
+        PluginMetadata pluginMetadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertNotNull(pluginMetadata, "Plugin metadata was not written by the recipe");
+        assertNull(pluginMetadata.getForkCount());
+    }
+
+    @Test
     @Issue("https://github.com/jenkins-infra/plugin-modernizer-tool/issues/580")
     void testWithJenkinsfileOnlyShebangAndComment(TestInfo testInfo) {
         rewriteRun(
