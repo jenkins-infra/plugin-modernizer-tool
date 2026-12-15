@@ -138,7 +138,7 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                 }
 
                 // If we limit the number of JDK to save build resources
-                if (totalJdk < DEFAULT_TOTAL_JDK) {
+                if (totalJdk != null && totalJdk < DEFAULT_TOTAL_JDK) {
 
                     model.platformConfigs = model.platformConfigs.stream()
                             .sorted((a, b) ->
@@ -240,11 +240,11 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                             }
                             break;
                         case "forkCount":
-                            if (entry.getValue() instanceof J.Literal) {
-                                assert ((J.Literal) entry.getValue()).getValue() != null;
-                                this.forkCount = ((J.Literal) entry.getValue())
-                                        .getValue()
-                                        .toString();
+                            if (entry.getValue() instanceof J.Literal forkCountLiteral) {
+                                Object forkCountValue = forkCountLiteral.getValue();
+                                if (forkCountValue != null) {
+                                    this.forkCount = forkCountValue.toString();
+                                }
                             }
                             break;
                         default:
@@ -286,9 +286,11 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                                 key = keyValue.toString();
                             }
                         }
-                        if ("platform".equals(key) && entry.getValue() instanceof J.Literal) {
-                            assert ((J.Literal) entry.getValue()).getValue() != null;
-                            platform = ((J.Literal) entry.getValue()).getValue().toString();
+                        if ("platform".equals(key) && entry.getValue() instanceof J.Literal platformLiteral) {
+                            Object platformValue = platformLiteral.getValue();
+                            if (platformValue != null) {
+                                platform = platformValue.toString();
+                            }
                         } else if ("jdk".equals(key) && entry.getValue() instanceof J.Literal) {
                             Object jdkValue = ((J.Literal) entry.getValue()).getValue();
                             if (jdkValue instanceof Number) {
