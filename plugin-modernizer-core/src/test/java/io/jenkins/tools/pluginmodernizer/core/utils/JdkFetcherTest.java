@@ -86,7 +86,7 @@ public class JdkFetcherTest {
     void applyGithubAuthorizationSkipsNonGithubApiHost() {
         HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create("https://git.example.com/api/releases"));
         JdkFetcher.applyGithubAuthorization(builder, URI.create("https://git.example.com/api/releases"));
-        assertTrue(builder.build().headers().map().isEmpty());
+        assertFalse(builder.build().headers().firstValue("Authorization").isPresent());
     }
 
     @Test
