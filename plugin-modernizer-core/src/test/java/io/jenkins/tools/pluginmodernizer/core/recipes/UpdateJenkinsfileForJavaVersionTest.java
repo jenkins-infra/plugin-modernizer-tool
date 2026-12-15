@@ -335,4 +335,57 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                         ])
                         """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
     }
+
+    @Test
+    void shouldHandleNullTotalJdk() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25, (Integer) null)),
+                // language=groovy
+                groovy("""
+                        buildPlugin(
+                          configurations: [
+                            [platform: 'linux', jdk: 21],
+                            [platform: 'windows', jdk: 17]
+                          ]
+                        )
+                        """, """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 21],
+                            [platform: 'windows', jdk: 17],
+                        ])
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldHandleNullForkCount() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        buildPlugin(
+                          forkCount: null,
+                          configurations: [
+                            [platform: 'linux', jdk: 21]
+                          ]
+                        )
+                        """, """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 21],
+                        ])
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
 }
