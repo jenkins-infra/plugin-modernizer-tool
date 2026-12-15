@@ -196,12 +196,15 @@ public class JdkFetcher {
     private String fetchLatestReleaseUrl(int jdkVersion) throws IOException, InterruptedException {
         String latestUrl =
                 String.format("%s/temurin%s-binaries/releases", Settings.ADOPTIUM_GITHUB_API_URL, jdkVersion);
+        URI releasesUri = URI.create(latestUrl);
         HttpClient client = HttpClient.newHttpClient();
-        HttpRequest request =
-                HttpRequest.newBuilder().uri(URI.create(latestUrl)).build();
+        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder().uri(releasesUri);
+        applyGithubAuthorization(requestBuilder, releasesUri);
+        HttpRequest request = requestBuilder.build();
 
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() == 200) {
+        int statusCode = response.statusCode();
+        if (statusCode == 200) {
             JsonArray releases = JsonParser.parseString(response.body()).getAsJsonArray();
             for (JsonElement releaseElement : releases) {
                 JsonObject release = releaseElement.getAsJsonObject();
@@ -211,10 +214,37 @@ public class JdkFetcher {
                     return url;
                 }
             }
-        } else {
-            LOG.error("Failed to fetch releases. HTTP Status Code: {}", response.statusCode());
+            return null;
         }
+        if (statusCode == 403 || statusCode == 429) {
+            throw new IOException(githubReleasesFetchFailureMessage(statusCode));
+        }
+        LOG.error("Failed to fetch releases. HTTP Status Code: {}", statusCode);
         return null;
+    }
+
+    /**
+     * Attach GitHub API authentication when the configured API host is the public GitHub API.
+     */
+    static void applyGithubAuthorization(HttpRequest.Builder requestBuilder, URI requestUri) {
+        if (Settings.GITHUB_TOKEN == null || Settings.GITHUB_TOKEN.isBlank()) {
+            return;
+        }
+        if (!"api.github.com".equalsIgnoreCase(Settings.GITHUB_API_URL.getHost())) {
+            return;
+        }
+        if (!"api.github.com".equalsIgnoreCase(requestUri.getHost())) {
+            return;
+        }
+        requestBuilder
+                .header("Authorization", "Bearer " + Settings.GITHUB_TOKEN)
+                .header("Accept", "application/vnd.github+json");
+    }
+
+    static String githubReleasesFetchFailureMessage(int statusCode) {
+        return "Failed to fetch JDK releases from GitHub (HTTP "
+                + statusCode
+                + "). GitHub API rate limit may be exceeded without authentication; set GH_TOKEN, GITHUB_TOKEN, or PLUGIN_MODERNIZER_GH_TOKEN.";
     }
 
     /**

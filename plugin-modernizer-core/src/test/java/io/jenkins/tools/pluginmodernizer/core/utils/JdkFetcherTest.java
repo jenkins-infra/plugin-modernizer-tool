@@ -12,6 +12,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -71,6 +73,20 @@ public class JdkFetcherTest {
         assertFalse(
                 modulesPerms.contains(PosixFilePermission.OWNER_EXECUTE),
                 "non-executable archive entries must stay non-executable after extract");
+    }
+
+    @Test
+    void githubReleasesFetchFailureMessageMentionsToken() {
+        String message = JdkFetcher.githubReleasesFetchFailureMessage(403);
+        assertTrue(message.contains("403"));
+        assertTrue(message.contains("GH_TOKEN"));
+    }
+
+    @Test
+    void applyGithubAuthorizationSkipsNonGithubApiHost() {
+        HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create("https://git.example.com/api/releases"));
+        JdkFetcher.applyGithubAuthorization(builder, URI.create("https://git.example.com/api/releases"));
+        assertTrue(builder.build().headers().map().isEmpty());
     }
 
     @Test
