@@ -139,6 +139,10 @@ public class GHService {
         return github != null;
     }
 
+    GitHubBuilder newGitHubBuilder() {
+        return new GitHubBuilder().withEndpoint(config.getGithubApiUrl().toString());
+    }
+
     /**
      * Connect to GitHub using the GitHub auth token
      */
@@ -167,13 +171,12 @@ public class GHService {
                 String jwtToken = JWTUtils.getJWT(config, Settings.GITHUB_APP_PRIVATE_KEY_FILE);
 
                 // Get the GitHub App
-                this.app = new GitHubBuilder().withJwtToken(jwtToken).build().getApp();
+                this.app = newGitHubBuilder().withJwtToken(jwtToken).build().getApp();
                 GHAppInstallationToken appInstallationToken = this.app
                         .getInstallationById(config.getGithubAppSourceInstallationId())
                         .createToken()
                         .create();
-                github = new GitHubBuilder()
-                        .withEndpoint(config.getGithubApiUrl().toString())
+                github = newGitHubBuilder()
                         .withAppInstallationToken(appInstallationToken.getToken())
                         .build();
                 LOG.debug("Connected to GitHub using GitHub App");
@@ -181,10 +184,8 @@ public class GHService {
             // Connect with token
             else {
                 LOG.debug("Connecting to GitHub using token...");
-                github = new GitHubBuilder()
-                        .withEndpoint(config.getGithubApiUrl().toString())
-                        .withOAuthToken(Settings.GITHUB_TOKEN)
-                        .build();
+                github =
+                        newGitHubBuilder().withOAuthToken(Settings.GITHUB_TOKEN).build();
             }
             GHUser user = getCurrentUser();
             if (user == null) {
@@ -232,10 +233,10 @@ public class GHService {
         }
         try {
             String jwtToken = JWTUtils.getJWT(config, Settings.GITHUB_APP_PRIVATE_KEY_FILE);
-            GHApp app = new GitHubBuilder().withJwtToken(jwtToken).build().getApp();
+            GHApp app = newGitHubBuilder().withJwtToken(jwtToken).build().getApp();
             GHAppInstallationToken appInstallationToken =
                     app.getInstallationById(installationId).createToken().create();
-            github = new GitHubBuilder()
+            github = newGitHubBuilder()
                     .withAppInstallationToken(appInstallationToken.getToken())
                     .build();
             this.app = app;
