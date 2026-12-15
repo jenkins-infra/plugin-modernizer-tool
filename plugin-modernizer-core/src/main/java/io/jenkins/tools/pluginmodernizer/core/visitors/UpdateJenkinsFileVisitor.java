@@ -206,7 +206,7 @@ public class UpdateJenkinsFileVisitor extends GroovyIsoVisitor<ExecutionContext>
                         && mapEntry.getKey() instanceof J.Literal key
                         && "forkCount".equals(key.getValue())
                         && ((mapEntry.getValue() instanceof J.Literal value
-                                        && !value.getValue().equals(forkCount))
+                                        && !Objects.equals(value.getValue(), forkCount))
                                 || mapEntry.getValue() instanceof J.Identifier));
     }
 
