@@ -169,7 +169,8 @@ public class PluginTest {
                         "verify",
                         "-Dhpi.validate.skip=true",
                         "-Dmaven.antrun.skip=true",
-                        "-Dmaven.javadoc.skip=true");
+                        "-Dmaven.javadoc.skip=true",
+                        "-Dcheckstyle.skip=true");
         verifyNoMoreInteractions(mavenInvoker);
     }
 
