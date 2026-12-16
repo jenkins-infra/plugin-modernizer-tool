@@ -175,6 +175,20 @@ public class StaticPomParserTest {
     }
 
     @Test
+    void prefersCompilerReleaseOverStaleJavaVersion() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <project>
+                  <properties>
+                    <java.version>8</java.version>
+                    <maven.compiler.release>21</maven.compiler.release>
+                  </properties>
+                </project>
+                """);
+        assertEquals(21, new StaticPomParser(pom.toString()).getPluginJavaMajor());
+    }
+
+    @Test
     void readsPluginJavaMajorFromJavaLevelOneDotEight() throws Exception {
         Path pom = tempDir.resolve("pom.xml");
         Files.writeString(pom, """

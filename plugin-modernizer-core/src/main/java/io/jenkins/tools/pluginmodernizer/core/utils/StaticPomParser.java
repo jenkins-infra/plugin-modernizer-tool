@@ -141,16 +141,18 @@ public class StaticPomParser {
     }
 
     /**
-     * Return the plugin Java major version from pom properties when present.
+     * Return the plugin Java major version from module pom properties when present.
+     * Compiler release/source/target are checked before java.version because a stale
+     * java.version can remain after a parent upgrade while compiler settings reflect the build.
      * @return the Java major version or null if not found or not parseable
      */
     public Integer getPluginJavaMajor() {
         String[] properties = {
-            "/project/properties/java.version",
-            "/project/properties/java.level",
             "/project/properties/maven.compiler.release",
             "/project/properties/maven.compiler.source",
-            "/project/properties/maven.compiler.target"
+            "/project/properties/maven.compiler.target",
+            "/project/properties/java.version",
+            "/project/properties/java.level"
         };
         for (String property : properties) {
             String value = evaluateXPath(property, "java property");
