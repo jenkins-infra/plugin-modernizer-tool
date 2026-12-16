@@ -122,7 +122,7 @@ public class JdkFetcher {
         lastReleasesHttpStatus = 0;
         Path downloadedFile = downloadJdk(jdkVersion);
         if (downloadedFile == null) {
-            if (lastReleasesHttpStatus == 403 || lastReleasesHttpStatus == 429) {
+            if (lastReleasesHttpStatus == 401 || lastReleasesHttpStatus == 403 || lastReleasesHttpStatus == 429) {
                 throw new IOException(githubReleasesFetchFailureMessage(lastReleasesHttpStatus));
             }
             throw new IOException("No downloadable JDK release found for version " + jdkVersion);
@@ -211,6 +211,14 @@ public class JdkFetcher {
 
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
         int statusCode = response.statusCode();
+        if (statusCode == 401 && Settings.GITHUB_TOKEN != null && !Settings.GITHUB_TOKEN.isBlank()) {
+            LOG.warn(
+                    "GitHub API returned 401 for Adoptium releases with the configured token; retrying without Authorization");
+            HttpRequest anonymousRequest =
+                    HttpRequest.newBuilder().uri(releasesUri).build();
+            response = client.send(anonymousRequest, HttpResponse.BodyHandlers.ofString());
+            statusCode = response.statusCode();
+        }
         if (statusCode == 200) {
             JsonArray releases = JsonParser.parseString(response.body()).getAsJsonArray();
             for (JsonElement releaseElement : releases) {
@@ -223,7 +231,7 @@ public class JdkFetcher {
             }
             return null;
         }
-        if (statusCode == 403 || statusCode == 429) {
+        if (statusCode == 401 || statusCode == 403 || statusCode == 429) {
             lastReleasesHttpStatus = statusCode;
             LOG.error("Failed to fetch releases. HTTP Status Code: {}", statusCode);
             return null;
