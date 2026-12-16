@@ -2,6 +2,7 @@ package io.jenkins.tools.pluginmodernizer.core.recipes;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
+import java.util.Optional;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
@@ -63,11 +64,8 @@ public class UpgradeJenkinsTestHarnessVersion extends Recipe {
                     latestCompatibleVersion = Settings.getJenkinsTestHarnessVersion();
                 }
 
-                String configuredVersion = document.getRoot()
-                        .getChild("properties")
-                        .flatMap(properties -> properties.getChild("jenkins-test-harness.version"))
-                        .flatMap(Xml.Tag::getValue)
-                        .orElse(null);
+                String configuredVersion =
+                        findConfiguredVersion(document.getRoot()).orElse(null);
 
                 if (configuredVersion == null
                         || new ComparableVersion(configuredVersion)
@@ -89,6 +87,21 @@ public class UpgradeJenkinsTestHarnessVersion extends Recipe {
                         .visitNonNull(document, ctx);
 
                 return super.visitDocument(document, ctx);
+            }
+
+            private Optional<String> findConfiguredVersion(Xml.Tag tag) {
+                Optional<String> directValue = tag.getName().equals("properties")
+                        ? tag.getChild("jenkins-test-harness.version").flatMap(Xml.Tag::getValue)
+                        : Optional.empty();
+                if (directValue.isPresent()) {
+                    return directValue;
+                }
+                return tag.getChildren().stream()
+                        .filter(Xml.Tag.class::isInstance)
+                        .map(Xml.Tag.class::cast)
+                        .map(this::findConfiguredVersion)
+                        .flatMap(Optional::stream)
+                        .findFirst();
             }
         };
     }
