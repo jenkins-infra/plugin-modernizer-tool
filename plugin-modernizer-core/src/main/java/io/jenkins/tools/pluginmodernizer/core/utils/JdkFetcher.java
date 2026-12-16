@@ -41,6 +41,9 @@ public class JdkFetcher {
 
     private final Path cacheDir;
 
+    /** Last HTTP status from the Adoptium releases API, used for error messages. */
+    private int lastReleasesHttpStatus;
+
     public JdkFetcher(Path cacheDir) {
         this.cacheDir = cacheDir;
     }
@@ -116,8 +119,12 @@ public class JdkFetcher {
      */
     private void downloadAndSetupJdk(int jdkVersion, Path extractionDir) throws IOException, InterruptedException {
         LOG.info("Downloading the JDK...");
+        lastReleasesHttpStatus = 0;
         Path downloadedFile = downloadJdk(jdkVersion);
         if (downloadedFile == null) {
+            if (lastReleasesHttpStatus == 403 || lastReleasesHttpStatus == 429) {
+                throw new IOException(githubReleasesFetchFailureMessage(lastReleasesHttpStatus));
+            }
             throw new IOException("No downloadable JDK release found for version " + jdkVersion);
         }
         LOG.info("Download successful");
@@ -217,7 +224,9 @@ public class JdkFetcher {
             return null;
         }
         if (statusCode == 403 || statusCode == 429) {
-            throw new IOException(githubReleasesFetchFailureMessage(statusCode));
+            lastReleasesHttpStatus = statusCode;
+            LOG.error("Failed to fetch releases. HTTP Status Code: {}", statusCode);
+            return null;
         }
         LOG.error("Failed to fetch releases. HTTP Status Code: {}", statusCode);
         return null;
