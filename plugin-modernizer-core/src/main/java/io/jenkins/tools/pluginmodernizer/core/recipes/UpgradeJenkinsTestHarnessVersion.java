@@ -2,6 +2,7 @@ package io.jenkins.tools.pluginmodernizer.core.recipes;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
+import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
@@ -62,10 +63,21 @@ public class UpgradeJenkinsTestHarnessVersion extends Recipe {
                     latestCompatibleVersion = Settings.getJenkinsTestHarnessVersion();
                 }
 
-                document = (Xml.Document)
-                        new ChangePropertyValue("jenkins-test-harness.version", latestCompatibleVersion, false, false)
-                                .getVisitor()
-                                .visitNonNull(document, ctx);
+                String configuredVersion = document.getRoot()
+                        .getChild("properties")
+                        .flatMap(properties -> properties.getChild("jenkins-test-harness.version"))
+                        .flatMap(Xml.Tag::getValue)
+                        .orElse(null);
+
+                if (configuredVersion == null
+                        || new ComparableVersion(configuredVersion)
+                                        .compareTo(new ComparableVersion(latestCompatibleVersion))
+                                < 0) {
+                    document = (Xml.Document) new ChangePropertyValue(
+                                    "jenkins-test-harness.version", latestCompatibleVersion, false, false)
+                            .getVisitor()
+                            .visitNonNull(document, ctx);
+                }
 
                 LOG.info("Removing redundant dependencies of jenkins-test-harness if any...");
                 document = (Xml.Document) new RemoveRedundantDependencyVersions(
