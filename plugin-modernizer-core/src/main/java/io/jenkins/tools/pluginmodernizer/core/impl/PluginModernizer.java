@@ -856,6 +856,14 @@ public class PluginModernizer {
         return jdk;
     }
 
+    /**
+     * Chooses the JDK for post-recipe verification.
+     * <p>
+     * Module POM properties are only a fallback for legacy or in-flight upgrades where the plugin
+     * still declares {@code java.version} / compiler settings. When those properties are removed
+     * (for example after {@code RemoveExtraMavenProperties}), {@link #jdkFromPom(Plugin)} returns
+     * null and the metadata minimum applies.
+     */
     JDK resolveVerificationJdk(Plugin plugin, PluginMetadata metadata) {
         JDK jdk;
         if (metadata.getJdks() == null || metadata.getJdks().isEmpty()) {

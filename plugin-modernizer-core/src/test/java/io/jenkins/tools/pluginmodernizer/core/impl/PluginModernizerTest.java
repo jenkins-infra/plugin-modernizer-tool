@@ -76,14 +76,14 @@ class PluginModernizerTest {
     }
 
     @Test
-    void resolveVerificationJdkPrefersPomJavaOverStaleMetadataMinimum(@org.junit.jupiter.api.io.TempDir Path tempDir)
+    void resolveVerificationJdkUsesLegacyPomJavaWhenMetadataStillOnJava8(@org.junit.jupiter.api.io.TempDir Path tempDir)
             throws Exception {
         Path pom = tempDir.resolve("pom.xml");
         java.nio.file.Files.writeString(pom, """
                 <project>
                   <properties>
-                    <java.version>21</java.version>
-                    <jenkins.version>2.479.3</jenkins.version>
+                    <java.level>11</java.level>
+                    <jenkins.version>2.277.1</jenkins.version>
                   </properties>
                 </project>
                 """);
@@ -94,9 +94,9 @@ class PluginModernizerTest {
 
         PluginMetadata metadata = new PluginMetadata();
         metadata.setJdks(Set.of(JDK.JAVA_8));
-        metadata.setJenkinsVersion("2.479.3");
+        metadata.setJenkinsVersion("2.277.1");
 
-        assertEquals(JDK.JAVA_21, pluginModernizer.resolveVerificationJdk(plugin, metadata));
+        assertEquals(JDK.JAVA_11, pluginModernizer.resolveVerificationJdk(plugin, metadata));
     }
 
     @ParameterizedTest
