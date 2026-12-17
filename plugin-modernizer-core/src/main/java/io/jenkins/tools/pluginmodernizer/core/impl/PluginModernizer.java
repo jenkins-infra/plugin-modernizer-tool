@@ -281,11 +281,24 @@ public class PluginModernizer {
      * Entry point to start the plugin modernization process
      */
     public void start() {
+        startWithResult();
+    }
+
+    /**
+     * @return true if all plugins were processed successfully or intentionally skipped
+     */
+    public boolean startWithResult() {
         prepare();
         LOG.debug("Plugins: {}", config.getPlugins());
         List<Plugin> plugins = getPlugins();
-        plugins.forEach(this::process);
+        boolean success = true;
+        for (Plugin plugin : plugins) {
+            if (!process(plugin)) {
+                success = false;
+            }
+        }
         printResults(plugins);
+        return success;
     }
 
     /**
@@ -374,7 +387,7 @@ public class PluginModernizer {
      * Process a plugin
      * @param plugin The plugin to process
      */
-    private void process(Plugin plugin) {
+    private boolean process(Plugin plugin) {
         boolean earlySkip = false;
         try {
 
@@ -388,7 +401,7 @@ public class PluginModernizer {
                 LOG.info("Plugin {} not found in update center. Skipping.", plugin.getName());
                 // Don't add error to plugin object to avoid directory creation through logging discriminator
                 earlySkip = true;
-                return;
+                return true;
             }
 
             // Determine repo name
@@ -406,12 +419,12 @@ public class PluginModernizer {
                         + "Example:\n"
                         + "  java -jar ./plugin-modernizer-cli/target/jenkins-plugin-modernizer-999999-SNAPSHOT.jar run --plugins="
                         + plugin.getName() + " --recipe=<your-recipe> --allow-deprecated-plugins");
-                return;
+                return true;
             }
             if (plugin.isArchived(ghService)) {
                 LOG.info("Plugin {} is archived. Skipping.", plugin.getName());
                 plugin.addError("Plugin is archived");
-                return;
+                return true;
             }
             if (config.isSkipVerification()) {
                 LOG.info("Skipping verification for plugin {}", plugin.getName());
@@ -427,7 +440,7 @@ public class PluginModernizer {
 
             if (plugin.hasErrors()) {
                 LOG.info("Plugin {} has errors. Will not process this plugin.", plugin.getName());
-                return;
+                return false;
             }
 
             // Set the metadata from cache if available
@@ -485,7 +498,7 @@ public class PluginModernizer {
                 LOG.info(
                         "Skipping plugin {} due to metadata/precondition errors. Check logs for more details.",
                         plugin.getName());
-                return;
+                return false;
             }
 
             // Handle outdated plugin or unparsable Jenkinsfile
@@ -545,7 +558,7 @@ public class PluginModernizer {
                 LOG.warn(
                         "Skipping plugin {} due to openrewrite recipes errors. Check logs for more details.",
                         plugin.getName());
-                return;
+                return false;
             }
 
             // Verify plugin
@@ -561,7 +574,7 @@ public class PluginModernizer {
                         "Plugin {} failed verification after modernization. Check logs for more details.",
                         plugin.getName());
                 if (!config.isDryRun()) {
-                    return;
+                    return false;
                 }
                 // In dry-run mode we are only previewing changes, so clear the error and
                 // continue so the diff is still displayed to the user.
@@ -642,6 +655,7 @@ public class PluginModernizer {
                 }
             }
         }
+        return !plugin.hasErrors();
     }
 
     /**
