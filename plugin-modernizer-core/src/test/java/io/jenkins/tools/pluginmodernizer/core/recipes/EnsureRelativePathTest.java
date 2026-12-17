@@ -208,4 +208,49 @@ public class EnsureRelativePathTest implements RewriteTest {
                 </project>
                 """));
     }
+
+    @Test
+    void clearNonEmptyRelativePathWithCd() {
+        rewriteRun(
+                // language=yaml
+                yaml("""
+                    ---
+                    """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                // language=xml
+                pomXml("""
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>4.88</version>
+                    <relativePath>../pom.xml</relativePath>
+                  </parent>
+                  <artifactId>empty</artifactId>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                </project>
+                """, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>4.88</version>
+                    <relativePath/>
+                  </parent>
+                  <artifactId>empty</artifactId>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                </project>
+                """));
+    }
 }
