@@ -15,6 +15,7 @@ import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
+import io.jenkins.tools.pluginmodernizer.core.model.OptOutPluginsData;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
 import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
@@ -551,6 +552,75 @@ class PluginModernizerTest {
         verify(plugin, never()).runOpenRewrite(any());
         assertEquals(true, appender.list.stream().anyMatch(event -> event.getFormattedMessage()
                 .equals("Plugin test-plugin has errors. Will not process this plugin.")));
+    }
+
+    @Test
+    void testDryRunWithModifiedFilesDropsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(true, false, Set.of("pom.xml"));
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager).remove(Path.of("test-plugin"), CacheManager.PLUGIN_METADATA_CACHE_KEY);
+        // The metadata in memory is still used by the rest of the run
+        verify(plugin, never()).setMetadata(any());
+    }
+
+    @Test
+    void testDryRunWithoutChangesKeepsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(true, false, Set.of());
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager, never()).remove(any(), any());
+    }
+
+    @Test
+    void testDryRunOfLocalPluginKeepsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(true, true, Set.of("pom.xml"));
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager, never()).remove(any(), any());
+    }
+
+    @Test
+    void testNormalRunKeepsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(false, false, Set.of("pom.xml"));
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager, never()).remove(any(), any());
+    }
+
+    private Plugin processPluginWithCachedMetadata(boolean dryRun, boolean local, Set<String> modifiedFiles)
+            throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        OptOutPluginsData optOutPluginsData = mock(OptOutPluginsData.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.isLocal()).thenReturn(local);
+        when(plugin.hasMetadata()).thenReturn(true);
+        when(plugin.getMetadata()).thenReturn(metadata);
+        when(plugin.getModifiedFiles()).thenReturn(Set.of());
+        when(metadata.getJdks()).thenReturn(Set.of(JDK.JAVA_21));
+        when(metadata.getJenkinsVersion()).thenReturn("2.479.3");
+        when(metadata.getProperties()).thenReturn(Map.of());
+        when(pluginService.existsInUpdateCenter(plugin)).thenReturn(true);
+        when(pluginService.getOptOutPluginsData()).thenReturn(optOutPluginsData);
+        when(optOutPluginsData.getOptedOutPlugins()).thenReturn(List.of());
+        when(config.isDryRun()).thenReturn(dryRun);
+        when(config.isSkipMetadata()).thenReturn(true);
+        // The modified files are only known once the changes are collected by the commit step
+        doAnswer(invocation -> {
+                    when(plugin.getModifiedFiles()).thenReturn(modifiedFiles);
+                    return null;
+                })
+                .when(plugin)
+                .commit(ghService);
+
+        java.lang.reflect.Method process = PluginModernizer.class.getDeclaredMethod("process", Plugin.class);
+        process.setAccessible(true);
+        process.invoke(pluginModernizer, plugin);
+
+        verify(plugin).commit(ghService);
+        verify(plugin, never()).addError(any(), any());
+        return plugin;
     }
 
     private Recipe createMockRecipe(String name, String description) {
