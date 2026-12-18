@@ -8,6 +8,8 @@ import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
@@ -59,6 +61,85 @@ public class EnsureRelativePathTest implements RewriteTest {
                   </repositories>
                 </project>
                 """));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "<relativePath>..</relativePath>", "<relativePath>../pom.xml</relativePath>"})
+    void preserveLocalParent(String relativePath) {
+        rewriteRun(
+                pomXml("""
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <modules>
+                    <module>child</module>
+                  </modules>
+                </project>
+                """, spec -> spec.path("pom.xml")),
+                pomXml("""
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>example</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                    %s
+                  </parent>
+                  <artifactId>child</artifactId>
+                </project>
+                """.formatted(relativePath), spec -> spec.path("child/pom.xml")));
+    }
+
+    @Test
+    void disableLookupWhenDefaultPathPointsToAggregatorInsteadOfParent() {
+        rewriteRun(
+                pomXml("""
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>example</groupId>
+                  <artifactId>aggregator</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <modules>
+                    <module>parent</module>
+                    <module>child</module>
+                  </modules>
+                </project>
+                """, spec -> spec.path("pom.xml")),
+                pomXml("""
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                </project>
+                """, spec -> spec.path("parent/pom.xml")),
+                pomXml("""
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>example</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+                </project>
+                """, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>example</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                    <relativePath />
+                  </parent>
+                  <artifactId>child</artifactId>
+                </project>
+                """, spec -> spec.path("child/pom.xml")));
     }
 
     @Test
