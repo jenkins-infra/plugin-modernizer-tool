@@ -597,6 +597,15 @@ public class PluginModernizer {
                 }
                 plugin.commit(ghService);
 
+                // A dry run does not commit the changes and the next run resets the sources,
+                // so the metadata collected after modernization must not stay in the cache
+                if (config.isDryRun()
+                        && !plugin.isLocal()
+                        && !plugin.getModifiedFiles().isEmpty()) {
+                    LOG.debug("Removing cached metadata of plugin {} modified by a dry run", plugin.getName());
+                    cacheManager.remove(Path.of(plugin.getName()), CacheManager.PLUGIN_METADATA_CACHE_KEY);
+                }
+
                 boolean isOptOutPlugin = pluginService
                         .getOptOutPluginsData()
                         .getOptedOutPlugins()
