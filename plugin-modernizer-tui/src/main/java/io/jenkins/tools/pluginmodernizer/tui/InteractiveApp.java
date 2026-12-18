@@ -822,24 +822,64 @@ public class InteractiveApp extends ToolkitApp {
     }
 
     /**
+     * Wraps text on word boundaries for multi-line table cells and dialogs.
+     */
+    static List<String> wrapTextLines(String text, int width) {
+        if (width < 1) {
+            return List.of(text == null ? "" : text);
+        }
+        String stripped = text == null ? "" : text.strip();
+        if (stripped.isEmpty()) {
+            return List.of("");
+        }
+        List<String> lines = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        int used = 0;
+        for (String word : stripped.split("\\s+")) {
+            int length = word.length();
+            if (used > 0 && used + 1 + length > width) {
+                lines.add(current.toString());
+                current.setLength(0);
+                used = 0;
+            }
+            if (used > 0) {
+                current.append(' ');
+                used++;
+            }
+            while (length > width) {
+                if (!current.isEmpty()) {
+                    lines.add(current.toString());
+                    current.setLength(0);
+                    used = 0;
+                }
+                lines.add(word.substring(0, width));
+                word = word.substring(width);
+                length = word.length();
+            }
+            current.append(word);
+            used += length;
+        }
+        if (!current.isEmpty()) {
+            lines.add(current.toString());
+        }
+        return lines;
+    }
+
+    static String wrapText(String text, int width) {
+        return String.join("\n", wrapTextLines(text, width));
+    }
+
+    /**
      * Lines a text takes once wrapped on words, to size the dialog
      */
     static int wrappedLines(String text, int width) {
-        int lines = 1;
-        int used = 0;
-        for (String word : text.strip().split("\\s+")) {
-            int length = word.length();
-            if (used > 0 && used + 1 + length > width) {
-                lines++;
-                used = 0;
-            }
-            used += (used > 0 ? 1 : 0) + length;
-            while (used > width) {
-                lines++;
-                used -= width;
-            }
-        }
-        return lines;
+        return wrapTextLines(text, width).size();
+    }
+
+    private int myPluginsMessageWidth() {
+        Size size = terminalSize();
+        int width = size == null ? MIN_WIDTH : size.width();
+        return Math.max(20, width - 6);
     }
 
     private void openDetails(Task task) {
@@ -2107,7 +2147,7 @@ public class InteractiveApp extends ToolkitApp {
             String message = myPluginsLoading
                     ? "Loading your plugins and their health scores…"
                     : myPluginsError != null
-                            ? myPluginsError
+                            ? wrapText(myPluginsError, myPluginsMessageWidth())
                             : all.isEmpty() ? "No plugin found" : "No plugin matches " + query.strip();
             rows.add(Row.from(
                     Cell.from(message).style(Style.EMPTY.fg(myPluginsError != null ? Color.YELLOW : Color.GRAY)),
