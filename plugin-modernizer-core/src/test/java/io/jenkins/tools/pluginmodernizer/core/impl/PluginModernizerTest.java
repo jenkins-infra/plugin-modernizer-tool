@@ -1,8 +1,11 @@
 package io.jenkins.tools.pluginmodernizer.core.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -15,6 +18,7 @@ import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
+import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.OptOutPluginsData;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
@@ -628,5 +632,36 @@ class PluginModernizerTest {
         when(recipe.getName()).thenReturn(name);
         when(recipe.getDescription()).thenReturn(description);
         return recipe;
+    }
+
+    @Test
+    void dryRunDoesNotNeedTheOptOutList() {
+        Plugin plugin = Plugin.build("badge");
+        when(config.isDryRun()).thenReturn(true);
+        // The list cannot be downloaded, as when the network times out
+        when(pluginService.getOptOutPluginsData()).thenThrow(new ModernizerException("Unable to fetch data"));
+
+        assertFalse(pluginModernizer.isOptedOut(plugin));
+        verify(pluginService, never()).getOptOutPluginsData();
+    }
+
+    @Test
+    void realRunChecksTheOptOutList() {
+        OptOutPluginsData optOut = mock(OptOutPluginsData.class);
+        when(optOut.getOptedOutPlugins()).thenReturn(List.of("badge"));
+        when(pluginService.getOptOutPluginsData()).thenReturn(optOut);
+        when(config.isDryRun()).thenReturn(false);
+
+        assertTrue(pluginModernizer.isOptedOut(Plugin.build("badge")));
+        assertFalse(pluginModernizer.isOptedOut(Plugin.build("timestamper")));
+    }
+
+    @Test
+    void realRunStillFailsWhenTheOptOutListCannotBeDownloaded() {
+        // Without the list a real run could open a pull request on a plugin that opted out, so it must not continue
+        when(config.isDryRun()).thenReturn(false);
+        when(pluginService.getOptOutPluginsData()).thenThrow(new ModernizerException("Unable to fetch data"));
+
+        assertThrows(ModernizerException.class, () -> pluginModernizer.isOptedOut(Plugin.build("badge")));
     }
 }

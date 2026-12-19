@@ -384,6 +384,20 @@ public class PluginModernizer {
     }
 
     /**
+     * Check if the plugin has opted out of receiving pull requests.
+     * A dry run never forks, pushes or opens a pull request, so it does not need the opt-out list.
+     * Skipping it there means a failed download of the list cannot discard a dry run that otherwise succeeded.
+     * @param plugin The plugin
+     * @return true if the plugin has opted out and this is not a dry run
+     */
+    boolean isOptedOut(Plugin plugin) {
+        if (config.isDryRun()) {
+            return false;
+        }
+        return pluginService.getOptOutPluginsData().getOptedOutPlugins().contains(plugin.getName());
+    }
+
+    /**
      * Process a plugin
      * @param plugin The plugin to process
      */
@@ -606,10 +620,7 @@ public class PluginModernizer {
                     cacheManager.remove(Path.of(plugin.getName()), CacheManager.PLUGIN_METADATA_CACHE_KEY);
                 }
 
-                boolean isOptOutPlugin = pluginService
-                        .getOptOutPluginsData()
-                        .getOptedOutPlugins()
-                        .contains(plugin.getName());
+                boolean isOptOutPlugin = isOptedOut(plugin);
                 // Only fork/push/PR if we have any changes and the plugin hasn't opted out for receiving PRs or
                 // override the default behaviour
                 if (!plugin.getModifiedFiles().isEmpty() && (!isOptOutPlugin || config.isOverrideOptOutPlugins())) {
