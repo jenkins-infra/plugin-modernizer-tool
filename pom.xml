@@ -53,7 +53,7 @@
     <micrometer.version>1.18.0</micrometer.version>
     <slf4j.version>2.0.20</slf4j.version>
     <logback.version>1.6.10</logback.version>
-    <quarkus.platform.version>4.0.1</quarkus.platform.version>
+    <quarkus.platform.version>4.0.2</quarkus.platform.version>
     <common.io.version>2.22.0</common.io.version>
     <common.lang3.version>3.22.0</common.lang3.version>
     <common.text.version>1.15.0</common.text.version>
