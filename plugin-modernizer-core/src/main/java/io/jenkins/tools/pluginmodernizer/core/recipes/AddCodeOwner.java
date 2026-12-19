@@ -39,6 +39,9 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
 
     private static final String FILE_PATH = ".github/CODEOWNERS";
 
+    private static final List<Path> CODEOWNERS_PATHS =
+            List.of(Paths.get(FILE_PATH), Paths.get("CODEOWNERS"), Paths.get("docs/CODEOWNERS"));
+
     @Option(
             displayName = "Plugin artifact ID",
             description = "Update center plugin artifact ID used to derive the developer team name.",
@@ -73,10 +76,10 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
             public Tree visit(@Nullable Tree tree, ExecutionContext ctx, Cursor parent) {
                 SourceFile sourceFile = (SourceFile) requireNonNull(tree);
                 Path sourcePath = sourceFile.getSourcePath();
-                if (sourcePath != null) {
-                    Path fileNamePath = sourcePath.getFileName();
-                    if (fileNamePath != null && "CODEOWNERS".equals(fileNamePath.toString())) {
-                        acc.foundFile = true;
+                if (sourcePath != null && CODEOWNERS_PATHS.contains(sourcePath)) {
+                    if (acc.codeownersPath == null
+                            || CODEOWNERS_PATHS.indexOf(sourcePath) < CODEOWNERS_PATHS.indexOf(acc.codeownersPath)) {
+                        acc.codeownersPath = sourcePath;
                     }
                 }
                 return sourceFile;
@@ -86,7 +89,7 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
 
     @Override
     public Collection<SourceFile> generate(Scanned acc, ExecutionContext ctx) {
-        if (acc.foundFile || !acc.hasValidTeamName()) {
+        if (acc.codeownersPath != null || !acc.hasValidTeamName()) {
             return emptyList();
         }
         PlainTextParser parser = new PlainTextParser();
@@ -98,15 +101,15 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Scanned acc) {
-        return Preconditions.check(acc.hasValidTeamName(), new PlainTextVisitor<>() {
+        return Preconditions.check(acc.codeownersPath != null && acc.hasValidTeamName(), new PlainTextVisitor<>() {
             @Override
             public PlainText visitText(PlainText plainText, ExecutionContext ctx) {
-                if (!Paths.get(FILE_PATH).equals(plainText.getSourcePath())) {
+                if (acc.codeownersPath == null || !acc.codeownersPath.equals(plainText.getSourcePath())) {
                     return plainText;
                 }
                 String text = plainText.getText();
                 if (acc.presentIn(text)) {
-                    return plainText;
+                    return moveToStandardPath(plainText);
                 }
                 boolean endsWithNewLine = text.endsWith("\n");
                 List<String> lines = new LinkedList<>();
@@ -133,10 +136,15 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
                     if (endsWithNewLine) {
                         updated += "\n";
                     }
-                    return plainText.withText(updated);
+                    return moveToStandardPath(plainText.withText(updated));
                 }
             }
         });
+    }
+
+    private static PlainText moveToStandardPath(PlainText plainText) {
+        Path targetPath = Paths.get(FILE_PATH);
+        return targetPath.equals(plainText.getSourcePath()) ? plainText : plainText.withSourcePath(targetPath);
     }
 
     static String teamNameForArtifactId(String artifactId) {
@@ -152,7 +160,9 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
 
     public static class Scanned {
         private final String artifactId;
-        boolean foundFile;
+
+        @Nullable
+        Path codeownersPath;
 
         public Scanned(String artifactId) {
             this.artifactId = artifactId;
