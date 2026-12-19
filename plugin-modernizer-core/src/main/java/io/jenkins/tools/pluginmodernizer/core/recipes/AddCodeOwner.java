@@ -109,7 +109,7 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
                 }
                 String text = plainText.getText();
                 if (acc.presentIn(text)) {
-                    return plainText;
+                    return moveToStandardPath(plainText);
                 }
                 boolean endsWithNewLine = text.endsWith("\n");
                 List<String> lines = new LinkedList<>();
@@ -136,10 +136,15 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
                     if (endsWithNewLine) {
                         updated += "\n";
                     }
-                    return plainText.withText(updated);
+                    return moveToStandardPath(plainText.withText(updated));
                 }
             }
         });
+    }
+
+    private static PlainText moveToStandardPath(PlainText plainText) {
+        Path targetPath = Paths.get(FILE_PATH);
+        return targetPath.equals(plainText.getSourcePath()) ? plainText : plainText.withSourcePath(targetPath);
     }
 
     static String teamNameForArtifactId(String artifactId) {
