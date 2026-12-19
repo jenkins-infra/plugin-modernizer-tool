@@ -185,8 +185,18 @@ def validate_metadata(file_path):
             raise ValueError("Invalid PR")
 
 
+def get_metadata_files(files):
+    """Return metadata JSON files that have not been removed."""
+    return [
+        file.filename
+        for file in files
+        if file.status != "removed"
+        and file.filename.endswith(".json")
+        and "/modernization-metadata/" in file.filename
+    ]
+
+
 # Process changed JSON files in the PR
-files = pr.get_files()
-for file in files:
-    if file.filename.endswith(".json") and "/modernization-metadata/" in file.filename:
-        validate_metadata(file.filename)
+if __name__ == "__main__":
+    for filename in get_metadata_files(pr.get_files()):
+        validate_metadata(filename)
