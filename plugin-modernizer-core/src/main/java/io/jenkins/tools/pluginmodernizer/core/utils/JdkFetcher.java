@@ -41,6 +41,9 @@ public class JdkFetcher {
 
     private final Path cacheDir;
 
+    /** Last HTTP status from the Adoptium releases API, used for error messages. */
+    private int lastReleasesHttpStatus;
+
     public JdkFetcher(Path cacheDir) {
         this.cacheDir = cacheDir;
     }
@@ -116,7 +119,14 @@ public class JdkFetcher {
      */
     private void downloadAndSetupJdk(int jdkVersion, Path extractionDir) throws IOException, InterruptedException {
         LOG.info("Downloading the JDK...");
+        lastReleasesHttpStatus = 0;
         Path downloadedFile = downloadJdk(jdkVersion);
+        if (downloadedFile == null) {
+            if (lastReleasesHttpStatus == 401 || lastReleasesHttpStatus == 403 || lastReleasesHttpStatus == 429) {
+                throw new IOException(githubReleasesFetchFailureMessage(lastReleasesHttpStatus));
+            }
+            throw new IOException("No downloadable JDK release found for version " + jdkVersion);
+        }
         LOG.info("Download successful");
 
         LOG.info("Extracting...");
@@ -155,7 +165,7 @@ public class JdkFetcher {
      * @throws InterruptedException If the operation is interrupted.
      */
     @SuppressFBWarnings(value = "URLCONNECTION_SSRF_FD", justification = "false positive")
-    private Path downloadJdk(int jdkVersion) throws IOException, InterruptedException {
+    Path downloadJdk(int jdkVersion) throws IOException, InterruptedException {
         String downloadUrl = fetchLatestReleaseUrl(jdkVersion);
         if (downloadUrl != null) {
             Path downloadPath = cacheDir.resolve(".jdks").resolve("jdk" + jdkVersion + getExtension(downloadUrl));
@@ -193,12 +203,23 @@ public class JdkFetcher {
     private String fetchLatestReleaseUrl(int jdkVersion) throws IOException, InterruptedException {
         String latestUrl =
                 String.format("%s/temurin%s-binaries/releases", Settings.ADOPTIUM_GITHUB_API_URL, jdkVersion);
+        URI releasesUri = URI.create(latestUrl);
         HttpClient client = HttpClient.newHttpClient();
-        HttpRequest request =
-                HttpRequest.newBuilder().uri(URI.create(latestUrl)).build();
+        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder().uri(releasesUri);
+        applyGithubAuthorization(requestBuilder, releasesUri);
+        HttpRequest request = requestBuilder.build();
 
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() == 200) {
+        int statusCode = response.statusCode();
+        if (statusCode == 401 && Settings.GITHUB_TOKEN != null && !Settings.GITHUB_TOKEN.isBlank()) {
+            LOG.warn(
+                    "GitHub API returned 401 for Adoptium releases with the configured token; retrying without Authorization");
+            HttpRequest anonymousRequest =
+                    HttpRequest.newBuilder().uri(releasesUri).build();
+            response = client.send(anonymousRequest, HttpResponse.BodyHandlers.ofString());
+            statusCode = response.statusCode();
+        }
+        if (statusCode == 200) {
             JsonArray releases = JsonParser.parseString(response.body()).getAsJsonArray();
             for (JsonElement releaseElement : releases) {
                 JsonObject release = releaseElement.getAsJsonObject();
@@ -208,10 +229,39 @@ public class JdkFetcher {
                     return url;
                 }
             }
-        } else {
-            LOG.error("Failed to fetch releases. HTTP Status Code: {}", response.statusCode());
+            return null;
         }
+        if (statusCode == 401 || statusCode == 403 || statusCode == 429) {
+            lastReleasesHttpStatus = statusCode;
+            LOG.error("Failed to fetch releases. HTTP Status Code: {}", statusCode);
+            return null;
+        }
+        LOG.error("Failed to fetch releases. HTTP Status Code: {}", statusCode);
         return null;
+    }
+
+    /**
+     * Attach GitHub API authentication when the configured API host is the public GitHub API.
+     */
+    static void applyGithubAuthorization(HttpRequest.Builder requestBuilder, URI requestUri) {
+        if (Settings.GITHUB_TOKEN == null || Settings.GITHUB_TOKEN.isBlank()) {
+            return;
+        }
+        if (!"api.github.com".equalsIgnoreCase(Settings.GITHUB_API_URL.getHost())) {
+            return;
+        }
+        if (!"api.github.com".equalsIgnoreCase(requestUri.getHost())) {
+            return;
+        }
+        requestBuilder
+                .header("Authorization", "Bearer " + Settings.GITHUB_TOKEN)
+                .header("Accept", "application/vnd.github+json");
+    }
+
+    static String githubReleasesFetchFailureMessage(int statusCode) {
+        return "Failed to fetch JDK releases from GitHub (HTTP "
+                + statusCode
+                + "). GitHub API rate limit may be exceeded without authentication; set GH_TOKEN, GITHUB_TOKEN, or PLUGIN_MODERNIZER_GH_TOKEN.";
     }
 
     /**

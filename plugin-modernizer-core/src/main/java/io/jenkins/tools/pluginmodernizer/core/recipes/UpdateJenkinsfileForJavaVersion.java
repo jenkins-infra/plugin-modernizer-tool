@@ -138,7 +138,7 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                 }
 
                 // If we limit the number of JDK to save build resources
-                if (totalJdk < DEFAULT_TOTAL_JDK) {
+                if (totalJdk != null && totalJdk < DEFAULT_TOTAL_JDK) {
 
                     model.platformConfigs = model.platformConfigs.stream()
                             .sorted((a, b) ->
@@ -241,10 +241,10 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                             break;
                         case "forkCount":
                             if (entry.getValue() instanceof J.Literal) {
-                                assert ((J.Literal) entry.getValue()).getValue() != null;
-                                this.forkCount = ((J.Literal) entry.getValue())
-                                        .getValue()
-                                        .toString();
+                                Object value = ((J.Literal) entry.getValue()).getValue();
+                                if (value != null) {
+                                    this.forkCount = value.toString();
+                                }
                             }
                             break;
                         default:

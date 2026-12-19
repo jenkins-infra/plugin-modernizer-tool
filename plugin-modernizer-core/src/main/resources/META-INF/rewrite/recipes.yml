@@ -456,7 +456,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: json-api
-      pluginVersion: 20260814-226.v20f9685d642c
+      pluginVersion: 20261213-235.v45ea_a_9ef118b_
       replaces:
         - groupId: org.json
           artifactId: json
@@ -512,7 +512,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: joda-time-api
-      pluginVersion: 2.15.1-211.ve499f52b_da_33
+      pluginVersion: 2.15.2-217.veb_c26565f52f
       replaces:
         - groupId: joda-time
           artifactId: joda-time
@@ -560,7 +560,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: commons-compress-api
-      pluginVersion: 1.28.0-100.v784338f94806
+      pluginVersion: 1.28.0-102.v104d2c701f9a_
       replaces:
         - groupId: org.apache.commons
           artifactId: commons-compress
