@@ -145,4 +145,65 @@ class AddCodeOwnerTest implements RewriteTest {
             sourceSpecs.path(ArchetypeCommonFile.CODEOWNERS.getPath());
         }));
     }
+
+    @Test
+    void updatesRootCodeOwnersWhenPresent() {
+        rewriteRun(
+                spec -> spec.recipe(new AddCodeOwner("empty")),
+                pomXml("""
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <name>Empty pom</name>
+                        </project>
+                        """),
+                text("""
+                        * @my-custom-team
+                        """, """
+                        * @jenkinsci/empty-plugin-developers
+                        * @my-custom-team
+                        """, sourceSpecs -> sourceSpecs.path("CODEOWNERS")));
+    }
+
+    @Test
+    void shouldNotModifyRootCodeOwnersIfTeamAlreadyPresent() {
+        rewriteRun(
+                spec -> spec.recipe(new AddCodeOwner("empty")),
+                pomXml("""
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <name>Empty pom</name>
+                        </project>
+                        """),
+                text("* @jenkinsci/empty-plugin-developers", sourceSpecs -> sourceSpecs.path("CODEOWNERS")));
+    }
+
+    @Test
+    void updatesDocsCodeOwnersWhenPresent() {
+        rewriteRun(
+                spec -> spec.recipe(new AddCodeOwner("empty")),
+                pomXml("""
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <name>Empty pom</name>
+                        </project>
+                        """),
+                text("""
+                        * @my-custom-team
+                        """, """
+                        * @jenkinsci/empty-plugin-developers
+                        * @my-custom-team
+                        """, sourceSpecs -> sourceSpecs.path("docs/CODEOWNERS")));
+    }
 }
