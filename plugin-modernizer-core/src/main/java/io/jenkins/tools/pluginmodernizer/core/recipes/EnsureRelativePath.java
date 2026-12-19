@@ -71,10 +71,11 @@ public class EnsureRelativePath extends ScanningRecipe<StringBuilder> {
                             .withPrefix(maybeChild.get().getPrefix());
                     if (maybeRelativePath.isPresent()) {
                         Xml.Tag existingRelativePath = maybeRelativePath.get();
-                        // Skip if already correct
-                        if (existingRelativePath
-                                .getBeforeTagDelimiterPrefix()
-                                .equals(relativePathTag.getBeforeTagDelimiterPrefix())) {
+                        // Skip if already correct (self-closing with matching delimiter prefix)
+                        if (existingRelativePath.getClosing() == null
+                                && existingRelativePath
+                                        .getBeforeTagDelimiterPrefix()
+                                        .equals(relativePathTag.getBeforeTagDelimiterPrefix())) {
                             return tag;
                         }
                         contents.remove(maybeRelativePath.get());
