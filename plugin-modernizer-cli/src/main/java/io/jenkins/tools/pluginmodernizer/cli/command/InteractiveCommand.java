@@ -137,7 +137,8 @@ public class InteractiveCommand implements ICommand {
                         .sorted()
                         .map(recipe -> new RecipeInfo(
                                 recipe.getName().replace(Settings.RECIPE_FQDN_PREFIX + ".", ""),
-                                recipe.getDescription()))
+                                recipe.getDescription(),
+                                recipe.getTags()))
                         .toList();
             }
 

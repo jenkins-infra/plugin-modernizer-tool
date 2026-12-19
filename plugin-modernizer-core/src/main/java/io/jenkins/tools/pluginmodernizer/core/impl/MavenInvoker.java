@@ -268,8 +268,10 @@ public class MavenInvoker {
             }
             request.setBatchMode(true);
             request.setNoTransferProgress(false);
+            // Maven and the JVM write warnings to stderr (for example JDK deprecation notices) even when the
+            // build succeeds, so a line on stderr is not an error. A failed build is detected from the exit code.
             request.setErrorHandler((message) -> {
-                LOG.error(plugin.getMarker(), String.format("Something went wrong when running maven: %s", message));
+                LOG.warn(plugin.getMarker(), "Maven stderr: {}", message);
             });
             request.setOutputHandler((message) -> {
                 LOG.info(plugin.getMarker(), message);
