@@ -50,7 +50,7 @@
     <jenkins.core.minimum.version>2.568.3</jenkins.core.minimum.version>
     <openrewrite.bom.version>3.37.0</openrewrite.bom.version>
     <openrewrite.maven.plugin.version>6.46.1</openrewrite.maven.plugin.version>
-    <micrometer.version>1.18.0</micrometer.version>
+    <micrometer.version>1.18.1</micrometer.version>
     <slf4j.version>2.0.20</slf4j.version>
     <logback.version>1.6.10</logback.version>
     <quarkus.platform.version>4.0.1</quarkus.platform.version>
