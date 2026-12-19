@@ -1026,7 +1026,9 @@ public class InteractiveApp extends ToolkitApp {
         List<RecipeInfo> shown = recipes.stream()
                 .filter(recipe -> query.isEmpty()
                         || recipe.name().toLowerCase(Locale.ROOT).contains(query)
-                        || recipe.description().toLowerCase(Locale.ROOT).contains(query))
+                        || recipe.description().toLowerCase(Locale.ROOT).contains(query)
+                        || recipe.tags().stream()
+                                .anyMatch(tag -> tag.toLowerCase(Locale.ROOT).contains(query)))
                 .toList();
         shownRecipes = shown;
         int nameWidth = Math.min(
