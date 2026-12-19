@@ -25,6 +25,18 @@ class InteractiveAppTest {
     }
 
     @Test
+    void wrapTextJoinsWrappedLines() {
+        String error =
+                "No plugins found for this GitHub user. Set PLUGIN_MODERNIZER_MAINTAINER or --maintained-by to your Jenkins account ID";
+        String wrapped = InteractiveApp.wrapText(error, 40);
+        assertTrue(wrapped.contains("\n"));
+        assertTrue(wrapped.contains("PLUGIN_MODERNIZER_MAINTAINER"));
+        assertEquals(
+                InteractiveApp.wrappedLines(error, 40),
+                InteractiveApp.wrapTextLines(error, 40).size());
+    }
+
+    @Test
     void keepsShortPaths() {
         assertEquals("/cache/git/sources", InteractiveApp.shortenLeft("/cache/git/sources", 20));
     }
