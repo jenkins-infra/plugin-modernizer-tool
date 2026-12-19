@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.test.SourceSpecs.text;
 
@@ -147,7 +148,7 @@ class AddCodeOwnerTest implements RewriteTest {
     }
 
     @Test
-    void updatesRootCodeOwnersWhenPresent() {
+    void movesAndUpdatesRootCodeOwnersWhenPresent() {
         rewriteRun(
                 spec -> spec.recipe(new AddCodeOwner("empty")),
                 pomXml("""
@@ -165,11 +166,12 @@ class AddCodeOwnerTest implements RewriteTest {
                         """, """
                         * @jenkinsci/empty-plugin-developers
                         * @my-custom-team
-                        """, sourceSpecs -> sourceSpecs.path("CODEOWNERS")));
+                        """, sourceSpecs -> sourceSpecs.path("CODEOWNERS").afterRecipe(pt ->
+                        assertEquals(ArchetypeCommonFile.CODEOWNERS.getPath(), pt.getSourcePath()))));
     }
 
     @Test
-    void shouldNotModifyRootCodeOwnersIfTeamAlreadyPresent() {
+    void movesRootCodeOwnersWhenTeamAlreadyPresent() {
         rewriteRun(
                 spec -> spec.recipe(new AddCodeOwner("empty")),
                 pomXml("""
@@ -182,11 +184,15 @@ class AddCodeOwnerTest implements RewriteTest {
                           <name>Empty pom</name>
                         </project>
                         """),
-                text("* @jenkinsci/empty-plugin-developers", sourceSpecs -> sourceSpecs.path("CODEOWNERS")));
+                text(
+                        "* @jenkinsci/empty-plugin-developers",
+                        "* @jenkinsci/empty-plugin-developers",
+                        sourceSpecs -> sourceSpecs.path("CODEOWNERS").afterRecipe(pt ->
+                                assertEquals(ArchetypeCommonFile.CODEOWNERS.getPath(), pt.getSourcePath()))));
     }
 
     @Test
-    void updatesDocsCodeOwnersWhenPresent() {
+    void movesAndUpdatesDocsCodeOwnersWhenPresent() {
         rewriteRun(
                 spec -> spec.recipe(new AddCodeOwner("empty")),
                 pomXml("""
@@ -204,6 +210,7 @@ class AddCodeOwnerTest implements RewriteTest {
                         """, """
                         * @jenkinsci/empty-plugin-developers
                         * @my-custom-team
-                        """, sourceSpecs -> sourceSpecs.path("docs/CODEOWNERS")));
+                        """, sourceSpecs -> sourceSpecs.path("docs/CODEOWNERS").afterRecipe(pt ->
+                        assertEquals(ArchetypeCommonFile.CODEOWNERS.getPath(), pt.getSourcePath()))));
     }
 }
