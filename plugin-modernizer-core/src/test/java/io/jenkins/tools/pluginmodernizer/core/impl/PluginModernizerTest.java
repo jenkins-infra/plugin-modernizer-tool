@@ -17,13 +17,16 @@ import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
+import io.jenkins.tools.pluginmodernizer.core.model.DiffStats;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.OptOutPluginsData;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
+import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
 import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
+import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import java.net.URL;
 import java.nio.file.Path;
@@ -333,6 +336,25 @@ class PluginModernizerTest {
     }
 
     @Test
+    void testStartWithCampaignIdReconfiguresBeforeProcessing() {
+        when(ghService.isConnected()).thenReturn(true);
+        Recipe recipe = mock(Recipe.class);
+        when(recipe.getName()).thenReturn("TestRecipe");
+        when(config.getRecipe()).thenReturn(recipe);
+        when(config.getCampaignId()).thenReturn("java-21-baseline");
+        when(config.getCachePath()).thenReturn(Paths.get("cache-path"));
+        when(config.getMavenHome()).thenReturn(Paths.get("maven-home"));
+        when(config.getMavenLocalRepo()).thenReturn(Paths.get("maven-local-repo"));
+
+        pluginModernizer.start(List.of(), recipe, false, "java-21-baseline");
+
+        var order = inOrder(config, ghService, cacheManager);
+        order.verify(config).reconfigure(recipe, false, "java-21-baseline");
+        order.verify(ghService).validate();
+        order.verify(cacheManager).init();
+    }
+
+    @Test
     void testDiscardPreconditionOnlyMetadata() throws Exception {
         java.lang.reflect.Method discard =
                 PluginModernizer.class.getDeclaredMethod("discardPreconditionOnlyMetadata", Plugin.class);
@@ -474,6 +496,59 @@ class PluginModernizerTest {
         } catch (Exception e) {
             fail("Should not throw exception when plugin metadata is null: " + e.getMessage());
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "java-21-baseline"})
+    void testCollectModernizationMetadata_PopulatesCampaignId(String campaignId) throws Exception {
+        Path cacheRoot = java.nio.file.Files.createTempDirectory("modernizer-metadata-test");
+        CacheManager localCache = new CacheManager(cacheRoot);
+        localCache.init();
+
+        Recipe recipe = new Recipe();
+        recipe.setName("io.jenkins.tools.pluginmodernizer.UpgradeParent");
+        recipe.setDisplayName("Upgrade parent");
+        recipe.setDescription("Upgrade parent POM");
+        recipe.setTags(Set.of("parent"));
+
+        Config realConfig = Config.builder()
+                .withRecipe(recipe)
+                .withCampaignId(campaignId.isEmpty() ? null : campaignId)
+                .build();
+
+        Plugin plugin = Plugin.build("test-plugin").withConfig(realConfig);
+        PluginMetadata metadata = new PluginMetadata();
+        metadata.setPluginName("test-plugin");
+        metadata.setJenkinsVersion("2.479.3");
+        plugin.setMetadata(metadata);
+        plugin.setJenkinsVersion("2.479.3");
+        plugin.setEffectiveBaseline("2.479");
+        plugin.setPullRequestUrl("https://github.com/jenkinsci/test-plugin/pull/1");
+
+        PluginModernizer modernizer = new PluginModernizer();
+        for (var field : PluginModernizer.class.getDeclaredFields()) {
+            field.setAccessible(true);
+            switch (field.getName()) {
+                case "config" -> field.set(modernizer, realConfig);
+                case "cacheManager" -> field.set(modernizer, localCache);
+                case "ghService" -> field.set(modernizer, ghService);
+                case "pluginService" -> field.set(modernizer, pluginService);
+                default -> {}
+            }
+        }
+        when(pluginService.extractVersion(plugin)).thenReturn("1.0.0");
+        when(ghService.getRepository(plugin, RepoType.PLUGIN)).thenThrow(new PluginProcessingException("skip", plugin));
+        when(ghService.getDiffStats(plugin, false)).thenReturn(new DiffStats(3, 1, 2));
+
+        java.lang.reflect.Method method =
+                PluginModernizer.class.getDeclaredMethod("collectModernizationMetadata", Plugin.class);
+        method.setAccessible(true);
+        method.invoke(modernizer, plugin);
+
+        assertEquals(
+                campaignId.isEmpty() ? null : campaignId,
+                plugin.getModernizationMetadata().getCampaignId());
+        assertEquals("open", plugin.getModernizationMetadata().getPullRequestStatus());
     }
 
     @Test

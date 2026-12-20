@@ -129,4 +129,28 @@ public class ConfigTest {
 
         assertTrue(config.isDryRun());
     }
+
+    @Test
+    public void testConfigBuilderCampaignId() {
+        assertNull(Config.builder().build().getCampaignId());
+        assertNull(Config.builder().withCampaignId("   ").build().getCampaignId());
+        assertEquals(
+                "java-21-baseline",
+                Config.builder().withCampaignId(" java-21-baseline ").build().getCampaignId());
+    }
+
+    @Test
+    public void testReconfigureWithCampaignId() {
+        Recipe recipe = Mockito.mock(Recipe.class);
+        Mockito.doReturn("recipe1").when(recipe).getName();
+        Config config = Config.builder().withRecipe(recipe).build();
+
+        config.reconfigure(recipe, true, "repo-hygiene");
+        assertEquals("repo-hygiene", config.getCampaignId());
+        assertTrue(config.isDryRun());
+
+        config.reconfigure(recipe, false);
+        assertNull(config.getCampaignId());
+        assertFalse(config.isDryRun());
+    }
 }
