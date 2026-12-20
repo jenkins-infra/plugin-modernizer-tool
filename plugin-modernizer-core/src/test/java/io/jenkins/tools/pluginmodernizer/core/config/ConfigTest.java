@@ -145,9 +145,16 @@ public class ConfigTest {
         Mockito.doReturn("recipe1").when(recipe).getName();
         Config config = Config.builder().withRecipe(recipe).build();
 
-        config.reconfigure(recipe, true, "repo-hygiene");
+        config.reconfigure(recipe, true, " repo-hygiene ");
         assertEquals("repo-hygiene", config.getCampaignId());
         assertTrue(config.isDryRun());
+
+        config.reconfigure(recipe, true, "   ");
+        assertNull(config.getCampaignId());
+        assertTrue(config.isDryRun());
+
+        config.reconfigure(recipe, true, "java-21-baseline");
+        assertEquals("java-21-baseline", config.getCampaignId());
 
         config.reconfigure(recipe, false);
         assertNull(config.getCampaignId());

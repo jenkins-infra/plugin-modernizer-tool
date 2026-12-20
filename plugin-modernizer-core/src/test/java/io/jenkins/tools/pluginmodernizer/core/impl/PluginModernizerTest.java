@@ -38,6 +38,7 @@ import java.util.Set;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
@@ -355,6 +356,33 @@ class PluginModernizerTest {
     }
 
     @Test
+    void testConsecutiveCampaignAndStandaloneRunsClearCampaignId() throws Exception {
+        when(ghService.isConnected()).thenReturn(true);
+        Recipe recipe = new Recipe();
+        recipe.setName("TestRecipe");
+        Config realConfig = Config.builder().withRecipe(recipe).build();
+
+        PluginModernizer modernizer = new PluginModernizer();
+        for (var field : PluginModernizer.class.getDeclaredFields()) {
+            field.setAccessible(true);
+            switch (field.getName()) {
+                case "config" -> field.set(modernizer, realConfig);
+                case "mavenInvoker" -> field.set(modernizer, mavenInvoker);
+                case "ghService" -> field.set(modernizer, ghService);
+                case "pluginService" -> field.set(modernizer, pluginService);
+                case "cacheManager" -> field.set(modernizer, cacheManager);
+                default -> {}
+            }
+        }
+
+        modernizer.start(List.of(), recipe, false, "java-21-baseline");
+        assertEquals("java-21-baseline", realConfig.getCampaignId());
+
+        modernizer.start(List.of(), recipe, false);
+        assertNull(realConfig.getCampaignId());
+    }
+
+    @Test
     void testDiscardPreconditionOnlyMetadata() throws Exception {
         java.lang.reflect.Method discard =
                 PluginModernizer.class.getDeclaredMethod("discardPreconditionOnlyMetadata", Plugin.class);
@@ -500,8 +528,8 @@ class PluginModernizerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"", "java-21-baseline"})
-    void testCollectModernizationMetadata_PopulatesCampaignId(String campaignId) throws Exception {
-        Path cacheRoot = java.nio.file.Files.createTempDirectory("modernizer-metadata-test");
+    void testCollectModernizationMetadata_PopulatesCampaignId(String campaignId, @TempDir Path cacheRoot)
+            throws Exception {
         CacheManager localCache = new CacheManager(cacheRoot);
         localCache.init();
 
