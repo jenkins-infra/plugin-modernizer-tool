@@ -42,7 +42,17 @@ public enum DetachedPlugins {
             Set.of("hudson.security.LDAPSecurityRealm", "hudson.security.GeneralizedTime")),
     PAM_AUTH(
             "pam-auth", "1.467", "1.0", "org.jenkins-ci.plugins", Set.of(), Set.of("hudson.security.PAMSecurityRealm")),
-    MAILER("mailer", "1.493", "1.2", "org.jenkins-ci.plugins", Set.of(), Set.of("hudson.tasks.Mailer")),
+    MAILER(
+            "mailer",
+            "1.493",
+            "1.2",
+            "org.jenkins-ci.plugins",
+            Set.of(),
+            Set.of(
+                    "hudson.tasks.Mailer",
+                    "hudson.tasks.MailAddressResolver",
+                    "hudson.tasks.MailMessageIdAction",
+                    "hudson.tasks.MailSender")),
     MATRIX_AUTH(
             "matrix-auth",
             "1.534",
@@ -66,13 +76,16 @@ public enum DetachedPlugins {
             "1.0",
             "org.jenkins-ci.plugins",
             Set.of("hudson.matrix"),
-            Set.of("hudson.matrix.MatrixProject")),
+            Set.of(
+                    "hudson.matrix.MatrixProject",
+                    "hudson.tasks.test.MatrixTestResult",
+                    "hudson.tasks.test.TestResultAggregator")),
     JUNIT(
             "junit",
             "1.576",
             "1.0",
             "org.jenkins-ci.plugins",
-            Set.of(),
+            Set.of("hudson.tasks.junit", "hudson.tasks.test"),
             Set.of("hudson.tasks.junit.JUnitResultArchiver")),
     BOUNCYCASTLE_API(
             "bouncycastle-api",
@@ -89,13 +102,19 @@ public enum DetachedPlugins {
             Set.of(),
             Set.of("hudson.slaves.CommandLauncher", "hudson.slaves.CommandConnector")),
     JDK_TOOL("jdk-tool", "2.111", "1.0", "org.jenkins-ci.plugins", Set.of(), Set.of("hudson.tools.JDKInstaller")),
-    JAXB("jaxb", "2.162", "2.3.0", "io.jenkins.plugins", Set.of(), Set.of("javax.xml.bind.JAXBContext")),
+    JAXB(
+            "jaxb",
+            "2.162",
+            "2.3.0",
+            "io.jenkins.plugins",
+            Set.of("javax.xml.bind"),
+            Set.of("javax.xml.bind.JAXBContext")),
     TRILEAD_API(
             "trilead-api",
             "2.184",
             "1.0.4",
             "org.jenkins-ci.plugins",
-            Set.of(),
+            Set.of("com.trilead.ssh2"),
             Set.of("com.trilead.ssh2.Connection", "com.trilead.ssh2.Session")),
     SSHD(
             "sshd",
@@ -109,14 +128,14 @@ public enum DetachedPlugins {
             "2.330",
             "1.2.0-2",
             "io.jenkins.plugins",
-            Set.of(),
+            Set.of("javax.activation"),
             Set.of("javax.activation.DataHandler")),
     JAVAX_MAIL_API(
             "javax-mail-api",
             "2.330",
             "1.6.2-5",
             "io.jenkins.plugins",
-            Set.of(),
+            Set.of("javax.mail"),
             Set.of(
                     "jenkins.plugins.javax.activation.CommandMapInitializer",
                     "jenkins.plugins.javax.activation.FileTypeMapInitializer")),
@@ -173,5 +192,16 @@ public enum DetachedPlugins {
 
     public Set<String> getClassNames() {
         return classNames;
+    }
+
+    /**
+     * Whether the plugin provides a class.
+     * @param className The class name, with '$' before the name of a nested class
+     * @return True if the class is listed or is in one of the plugin's packages or their subpackages
+     */
+    public boolean provides(String className) {
+        String topLevelClass = className.split("\\$", 2)[0];
+        return classNames.contains(topLevelClass)
+                || packageName.stream().anyMatch(name -> topLevelClass.startsWith(name + "."));
     }
 }

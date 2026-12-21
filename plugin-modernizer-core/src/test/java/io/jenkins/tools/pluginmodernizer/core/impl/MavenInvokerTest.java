@@ -6,6 +6,9 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
@@ -31,6 +34,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.openrewrite.CsvDataTableStore;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.table.SourcesFileResults;
+import org.slf4j.LoggerFactory;
 
 /**
  * Test for {@link MavenInvoker}.
@@ -191,5 +195,37 @@ public class MavenInvokerTest {
         ArgumentCaptor<InvocationRequest> captor = ArgumentCaptor.forClass(InvocationRequest.class);
         verify(invoker).execute(captor.capture());
         return captor.getValue().getArgs();
+    }
+
+    @Test
+    void stderrLinesAreLoggedAsWarningsNotErrors() throws MavenInvocationException {
+        when(config.getRecipe()).thenReturn(recipe("io.jenkins.tools.pluginmodernizer.UpgradeBomVersion", "chore"));
+        mavenInvoker.invokeRewrite(plugin);
+        ArgumentCaptor<InvocationRequest> captor = ArgumentCaptor.forClass(InvocationRequest.class);
+        verify(invoker).execute(captor.capture());
+
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(MavenInvoker.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        String line = "WARNING: A terminally deprecated method in sun.misc.Unsafe has been called";
+        try {
+            // A JDK warning that Maven prints on stderr during a successful build
+            captor.getValue().getErrorHandler(null).consumeLine(line);
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        assertThat(appender.list)
+                .filteredOn(event -> event.getFormattedMessage().contains(line))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(event.getFormattedMessage()).doesNotContain("Something went wrong");
+                });
     }
 }
