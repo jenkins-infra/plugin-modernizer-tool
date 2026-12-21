@@ -125,8 +125,15 @@ public class AddDetachedPluginDependency extends ScanningRecipe<Map<Path, Set<St
         if (sourcePath == null) {
             return Path.of("");
         }
-        for (int i = 0; i < sourcePath.getNameCount(); i++) {
-            if ("src".equals(sourcePath.getName(i).toString())) {
+        if ("pom.xml".equals(sourcePath.getFileName().toString())) {
+            Path parent = sourcePath.getParent();
+            return parent == null ? Path.of("") : parent;
+        }
+        for (int i = sourcePath.getNameCount() - 1; i >= 0; i--) {
+            if ("src".equals(sourcePath.getName(i).toString())
+                    && i + 1 < sourcePath.getNameCount()
+                    && Set.of("main", "test", "it")
+                            .contains(sourcePath.getName(i + 1).toString())) {
                 return i == 0 ? Path.of("") : sourcePath.subpath(0, i);
             }
         }

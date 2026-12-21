@@ -852,6 +852,13 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
                           <groupId>example</groupId>
                           <artifactId>plugin</artifactId>
                           <version>1.0.0</version>
+                        </project>
+                        """, """
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>plugin</artifactId>
+                          <version>1.0.0</version>
                           <dependencies>
                             <dependency>
                               <groupId>org.jenkins-ci.plugins</groupId>
@@ -860,7 +867,7 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
                             </dependency>
                           </dependencies>
                         </project>
-                        """, spec -> spec.path("plugin/pom.xml")),
+                        """, spec -> spec.path("src/plugin/pom.xml")),
                 java("""
                         package example;
 
@@ -869,7 +876,7 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
                         class UsesMailer {
                             Mailer mailer;
                         }
-                        """, spec -> spec.path("plugin/src/main/java/example/UsesMailer.java")),
+                        """, spec -> spec.path("src/plugin/src/main/java/example/UsesMailer.java")),
                 srcTestJava(java("package hudson.tasks; public class Mailer {}")));
     }
 }
