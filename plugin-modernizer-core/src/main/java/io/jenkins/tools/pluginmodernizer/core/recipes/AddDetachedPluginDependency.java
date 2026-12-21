@@ -1,12 +1,16 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
 import io.jenkins.tools.pluginmodernizer.core.model.DetachedPlugins;
+import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.ScanningRecipe;
+import org.openrewrite.SourceFile;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
@@ -16,7 +20,7 @@ import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class AddDetachedPluginDependency extends ScanningRecipe<Set<String>> {
+public class AddDetachedPluginDependency extends ScanningRecipe<Map<Path, Set<String>>> {
 
     /**
      * Logger
@@ -48,15 +52,15 @@ public class AddDetachedPluginDependency extends ScanningRecipe<Set<String>> {
     }
 
     @Override
-    public Set<String> getInitialValue(ExecutionContext ctx) {
-        return new HashSet<>();
+    public Map<Path, Set<String>> getInitialValue(ExecutionContext ctx) {
+        return new HashMap<>();
     }
 
     /**
      * Detect usage of detached plugins.
      */
     @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Set<String> acc) {
+    public TreeVisitor<?, ExecutionContext> getScanner(Map<Path, Set<String>> acc) {
         return new JavaIsoVisitor<>() {
             @Override
             public J.Import visitImport(J.Import importStmt, ExecutionContext ctx) {
@@ -69,7 +73,9 @@ public class AddDetachedPluginDependency extends ScanningRecipe<Set<String>> {
                                         .compareTo(new ComparableVersion(plugin.getLastCoreRelease()))
                                 > 0) {
                             LOG.debug("Detected usage of detached plugin: {}", plugin.getPluginId());
-                            acc.add(plugin.getPluginId());
+                            SourceFile sourceFile = (SourceFile) getCursor().firstEnclosingOrThrow(SourceFile.class);
+                            acc.computeIfAbsent(modulePath(sourceFile.getSourcePath()), ignored -> new HashSet<>())
+                                    .add(plugin.getPluginId());
                         }
                     }
                 }
@@ -82,11 +88,12 @@ public class AddDetachedPluginDependency extends ScanningRecipe<Set<String>> {
      * Add dependencies to pom.xml if they were detected.
      */
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Set<String> acc) {
+    public TreeVisitor<?, ExecutionContext> getVisitor(Map<Path, Set<String>> acc) {
         return new MavenIsoVisitor<>() {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                for (String pluginId : acc) {
+                Set<String> pluginIds = acc.getOrDefault(modulePath(document.getSourcePath()), Set.of());
+                for (String pluginId : pluginIds) {
                     // A detached plugin must not depend on itself
                     if (pluginId.equals(getResolutionResult().getPom().getArtifactId())) {
                         continue;
@@ -112,5 +119,18 @@ public class AddDetachedPluginDependency extends ScanningRecipe<Set<String>> {
                 return super.visitDocument(document, ctx);
             }
         };
+    }
+
+    private static Path modulePath(Path sourcePath) {
+        if (sourcePath == null) {
+            return Path.of("");
+        }
+        for (int i = 0; i < sourcePath.getNameCount(); i++) {
+            if ("src".equals(sourcePath.getName(i).toString())) {
+                return i == 0 ? Path.of("") : sourcePath.subpath(0, i);
+            }
+        }
+        Path parent = sourcePath.getParent();
+        return parent == null ? Path.of("") : parent;
     }
 }

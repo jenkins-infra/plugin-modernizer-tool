@@ -7,6 +7,9 @@ import static org.openrewrite.java.Assertions.srcTestJava;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
@@ -86,12 +89,14 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
     private static Set<String> detect(String importedClass) {
         ExecutionContext ctx = new InMemoryExecutionContext();
         AddDetachedPluginDependency recipe = new AddDetachedPluginDependency("2.440.3");
-        Set<String> detected = recipe.getInitialValue(ctx);
+        Map<Path, Set<String>> detected = recipe.getInitialValue(ctx);
         JavaParser.fromJavaVersion()
                 .build()
                 .parse(ctx, "import " + importedClass + ";\nclass Usage {}")
                 .forEach(source -> recipe.getScanner(detected).visit(source, ctx));
-        return detected;
+        Set<String> result = new HashSet<>();
+        detected.values().forEach(result::addAll);
+        return result;
     }
 
     @Test
@@ -825,5 +830,46 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
                     }
                 }
                 """)));
+    }
+
+    @Test
+    void addsDependencyOnlyToUsingModuleAndNotAggregator() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new AddDetachedPluginDependency("2.440.3")),
+                pomXml("""
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1.0.0</version>
+                          <packaging>pom</packaging>
+                        </project>
+                        """, spec -> spec.path("pom.xml")),
+                pomXml("""
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>plugin</artifactId>
+                          <version>1.0.0</version>
+                          <dependencies>
+                            <dependency>
+                              <groupId>org.jenkins-ci.plugins</groupId>
+                              <artifactId>mailer</artifactId>
+                              <version>RELEASE</version>
+                            </dependency>
+                          </dependencies>
+                        </project>
+                        """, spec -> spec.path("plugin/pom.xml")),
+                java("""
+                        package example;
+
+                        import hudson.tasks.Mailer;
+
+                        class UsesMailer {
+                            Mailer mailer;
+                        }
+                        """, spec -> spec.path("plugin/src/main/java/example/UsesMailer.java")),
+                srcTestJava(java("package hudson.tasks; public class Mailer {}")));
     }
 }
