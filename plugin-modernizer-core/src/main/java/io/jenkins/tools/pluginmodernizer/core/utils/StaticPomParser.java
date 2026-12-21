@@ -89,6 +89,22 @@ public class StaticPomParser {
     }
 
     /**
+     * Return the parent version of the POM file.
+     * @return the parent version or null if not found
+     */
+    public String getParentVersion() {
+        return evaluateXPath("/project/parent/version", "parent version");
+    }
+
+    /**
+     * Return if the POM has a properties section at the top level.
+     * @return true if the POM has a properties section
+     */
+    public boolean hasProperties() {
+        return evaluateXPath("name(/project/properties)", "properties") != null;
+    }
+
+    /**
      * Return the Jenkins baseline of the POM file.
      * @return the Jenkins baseline or null if not found
      */

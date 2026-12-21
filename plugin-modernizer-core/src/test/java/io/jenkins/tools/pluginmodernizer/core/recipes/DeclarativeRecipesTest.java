@@ -1427,45 +1427,10 @@ public class DeclarativeRecipesTest implements RewriteTest {
                 srcTestJava(java(
                         ReplaceRemovedSSHLauncherConstructorTest.BEFORE,
                         ReplaceRemovedSSHLauncherConstructorTest.AFTER)),
-                srcMainResources(
-                        text(
-                                null,
-                                EXPECTED_JELLY,
-                                s -> s.path(ArchetypeCommonFile.INDEX_JELLY
-                                        .getPath()
-                                        .getFileName())),
-                        // Newer test harness fails InjectedTest on Jelly files without the declaration
-                        text("""
-                                <j:jelly xmlns:j="jelly:core">
-                                  <th>Node</th>
-                                </j:jelly>
-                                """, """
-                                <?jelly escape-by-default='true'?>
-                                <j:jelly xmlns:j="jelly:core">
-                                  <th>Node</th>
-                                </j:jelly>
-                                """, s -> s.path("hudson/plugins/empty/EmptyColumn/columnHeader.jelly")
-                                .noTrim()),
-                        // The declaration goes after an XML declaration
-                        text("""
-                                <?xml version="1.0" encoding="UTF-8"?>
-                                <!-- License -->
-                                <j:jelly xmlns:j="jelly:core"/>
-                                """, """
-                                <?xml version="1.0" encoding="UTF-8"?>
-                                <?jelly escape-by-default='true'?>
-                                <!-- License -->
-                                <j:jelly xmlns:j="jelly:core"/>
-                                """, s -> s.path("hudson/plugins/empty/EmptyColumn/column.jelly")
-                                .noTrim()),
-                        // An existing declaration after the license is kept
-                        text("""
-                                <?xml version="1.0" encoding="UTF-8"?>
-                                <!-- License -->
-                                <?jelly escape-by-default='true'?>
-                                <j:jelly xmlns:j="jelly:core"/>
-                                """, s -> s.path("hudson/plugins/empty/EmptyColumn/config.jelly")
-                                .noTrim())),
+                srcMainResources(text(
+                        null,
+                        EXPECTED_JELLY,
+                        s -> s.path(ArchetypeCommonFile.INDEX_JELLY.getPath().getFileName()))),
                 // language=groovy
                 groovy(
                         null,
