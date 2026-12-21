@@ -170,7 +170,7 @@ export GH_OWNER=your_github_username
 
 The CLI also support GitHub app installation for CI scenario.
 
-The app must be installed on the owner's and target account and a private key generated and downloaded in PEM format.
+The app must be installed on both the source and target accounts, and a private key must be generated and downloaded in PEM format.
 
 From there you need to save both ID of installation (found on URL)
 
