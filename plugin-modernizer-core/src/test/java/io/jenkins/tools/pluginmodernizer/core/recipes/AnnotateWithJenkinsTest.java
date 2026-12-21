@@ -15,6 +15,59 @@ import org.openrewrite.test.RewriteTest;
 @Execution(ExecutionMode.CONCURRENT)
 public class AnnotateWithJenkinsTest implements RewriteTest {
     @Test
+    void passesRuleToHelper() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins())
+                            .parser(parser)
+                            .expectedCyclesThatMakeChanges(1)
+                            .cycles(1);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.junit.Test;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            @Test
+                            public void myTestMethod() {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+
+                            @Test
+                            public void myTestMethodWithParam(String str) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+                        import org.junit.Test;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            @Test
+                            public void myTestMethod(JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+
+                            @Test
+                            public void myTestMethodWithParam(String str, JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void shouldAddWithJenkinsAnnotationWhenRuleWithJenkinsRuleIsUsedAndPassJenkinsRuleAsParameter() {
         rewriteRun(
                 spec -> {

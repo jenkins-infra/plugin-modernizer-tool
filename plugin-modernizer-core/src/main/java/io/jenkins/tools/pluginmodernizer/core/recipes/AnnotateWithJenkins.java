@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.ScanningRecipe;
@@ -161,7 +162,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
 
                 // Add parameter JenkinsRule <variableName> to all the methods that uses <variableName>.something
                 String jenkinsRuleFieldName = acc.get(fullyQualifiedClassName);
-                classDecl = addParamJenkinsRule(classDecl, jenkinsRuleFieldName);
+                classDecl = addParamJenkinsRule(classDecl, jenkinsRuleFieldName, fullyQualifiedClassName);
                 return super.visitClassDeclaration(classDecl, ctx);
             }
 
@@ -180,12 +181,31 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
             if (acc.containsKey(superClassFullyQualifiedName)) {
                 String jenkinsRuleFieldName = acc.get(superClassFullyQualifiedName);
                 maybeAddImport("org.jvnet.hudson.test.JenkinsRule");
-                classDecl = addParamJenkinsRule(classDecl, jenkinsRuleFieldName);
+                classDecl = addParamJenkinsRule(classDecl, jenkinsRuleFieldName, superClassFullyQualifiedName);
             }
             return super.visitClassDeclaration(classDecl, ctx);
         }
 
-        private J.ClassDeclaration addParamJenkinsRule(J.ClassDeclaration classDecl, String jenkinsRuleFieldName) {
+        private boolean referencesRule(J.Block body, String fieldName, String declaringClass) {
+            AtomicBoolean found = new AtomicBoolean();
+            new JavaIsoVisitor<AtomicBoolean>() {
+                @Override
+                public J.Identifier visitIdentifier(J.Identifier identifier, AtomicBoolean result) {
+                    JavaType.Variable field = identifier.getFieldType();
+                    if (field != null
+                            && fieldName.equals(field.getName())
+                            && field.getOwner() instanceof JavaType.FullyQualified owner
+                            && declaringClass.equals(owner.getFullyQualifiedName())) {
+                        result.set(true);
+                    }
+                    return identifier;
+                }
+            }.visit(body, found);
+            return found.get();
+        }
+
+        private J.ClassDeclaration addParamJenkinsRule(
+                J.ClassDeclaration classDecl, String jenkinsRuleFieldName, String declaringClass) {
             classDecl = classDecl.withBody(classDecl
                     .getBody()
                     .withStatements(classDecl.getBody().getStatements().stream()
@@ -193,9 +213,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
                                 if (statement instanceof J.MethodDeclaration) {
                                     J.MethodDeclaration methodDecl = (J.MethodDeclaration) statement;
                                     if (methodDecl.getBody() != null
-                                            && methodDecl.getBody().getStatements().stream()
-                                                    .anyMatch(stmt ->
-                                                            stmt.print().contains(jenkinsRuleFieldName + "."))) {
+                                            && referencesRule(methodDecl.getBody(), jenkinsRuleFieldName, declaringClass)) {
                                         LOG.info(
                                                 "JenkinsRule {} parameter added to: {}",
                                                 jenkinsRuleFieldName,
