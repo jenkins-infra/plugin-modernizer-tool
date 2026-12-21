@@ -99,6 +99,11 @@ public class Settings {
 
     public static final String REMEDIATION_PLUGIN_PARENT_VERSION;
 
+    /**
+     * Default jenkins.version of the remediation plugin parent, the oldest core the remediated pom builds against
+     */
+    public static final String REMEDIATION_JENKINS_VERSION;
+
     public static final List<Recipe> AVAILABLE_RECIPES;
 
     public static final Recipe FETCH_METADATA_RECIPE;
@@ -166,6 +171,7 @@ public class Settings {
         }
 
         REMEDIATION_PLUGIN_PARENT_VERSION = getRemediationPluginParentVersion();
+        REMEDIATION_JENKINS_VERSION = readProperty("remediation.jenkins.version", "versions.properties");
 
         // Get recipes module
         try (InputStream inputStream = Settings.class.getResourceAsStream("/" + Settings.RECIPE_DATA_YAML_PATH)) {

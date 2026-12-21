@@ -1140,6 +1140,29 @@ public class TemplateUtilsTest {
     }
 
     @Test
+    void java8DescriptionMentionsJellyEscapingOnlyWhenApplied() {
+        Plugin plugin = Plugin.build("example");
+        Recipe recipe = new Recipe();
+        recipe.setName("io.jenkins.tools.pluginmodernizer.UpgradeToLatestJava8CoreVersion");
+        recipe.setDisplayName("Upgrade to latest LTS core version supporting Java 8");
+        recipe.setDescription("Upgrade to latest LTS core version supporting Java 8.");
+
+        plugin.setAppliedRecipes(Set.of("io.jenkins.tools.pluginmodernizer.core.recipes.EnsureJellyEscapeByDefault"));
+        String body = TemplateUtils.renderPullRequestBody(plugin, recipe);
+        assertThat(body)
+                .contains(
+                        "<summary>Upgrade to latest LTS core version supporting Java 8</summary>",
+                        "## Jelly views escape by default",
+                        "`${...}` expressions in these views are HTML escaped",
+                        "`<j:out value=\"${...}\"/>`");
+
+        plugin.setAppliedRecipes(Set.of("io.jenkins.tools.pluginmodernizer.core.recipes.UpgradeJenkinsVersion"));
+        body = TemplateUtils.renderPullRequestBody(plugin, recipe);
+        assertThat(body).contains("<summary>Upgrade to latest LTS core version supporting Java 8</summary>");
+        assertThat(body).doesNotContain("escape-by-default");
+    }
+
+    @Test
     void junit5DescriptionIncludesOnlySmallMigrationChanges() {
         Plugin plugin = Plugin.build("example");
         plugin.setAppliedRecipes(Set.of(

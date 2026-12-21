@@ -940,6 +940,7 @@ tags: ['developer']
 recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureRelativePath
   - io.jenkins.tools.pluginmodernizer.EnsureIndexJelly
+  - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureJellyEscapeByDefault
   - io.jenkins.tools.pluginmodernizer.core.recipes.UpdateScmUrl
   - io.jenkins.tools.pluginmodernizer.AddPluginsBom
   - org.openrewrite.maven.UpgradeParentVersion:
