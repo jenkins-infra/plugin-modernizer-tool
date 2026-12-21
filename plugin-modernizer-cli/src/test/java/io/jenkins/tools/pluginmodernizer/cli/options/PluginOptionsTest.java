@@ -1,6 +1,7 @@
 package io.jenkins.tools.pluginmodernizer.cli.options;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,8 +10,11 @@ import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.platform.commons.util.ReflectionUtils;
 import picocli.CommandLine;
 
@@ -94,5 +98,57 @@ public class PluginOptionsTest {
     @Test
     public void testMaintainedByExcludesPluginList() {
         assertThrows(ModernizerException.class, () -> parse("--maintained-by", "--plugins", "git"));
+    }
+
+    @Test
+    public void testDefaultFallbackSetsDryRun(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>io.jenkins.plugins</groupId>
+                    <artifactId>local-test-plugin</artifactId>
+                    <version>1.0.0-SNAPSHOT</version>
+                    <packaging>hpi</packaging>
+                </project>
+                """);
+
+        Config.Builder builder = Config.builder();
+        PluginOptions pluginOptions = new PluginOptions(tempDir.toString());
+        pluginOptions.config(builder);
+
+        Config config = builder.build();
+        assertTrue(config.isDryRun(), "Implicit local plugin fallback should enable dry-run");
+        assertEquals(1, config.getPlugins().size());
+        assertEquals("local-test-plugin", config.getPlugins().get(0).getName());
+        assertTrue(config.getPlugins().get(0).isLocal());
+    }
+
+    @Test
+    public void testExplicitRemotePluginDoesNotSetDryRun() {
+        Config config = parse("--plugins", "one-plugin");
+        assertFalse(config.isDryRun(), "Remote plugin should not force dry-run");
+    }
+
+    @Test
+    public void testNegativeTopPluginsThrowsException() {
+        ModernizerException ex =
+                assertThrows(ModernizerException.class, () -> parse("--top-plugins", "-5"));
+        assertTrue(ex.getMessage().contains("non-negative"));
+    }
+
+    @Test
+    public void testNegativeTopPluginsWithMaintainedByThrowsException() {
+        assertThrows(ModernizerException.class, () -> parse("--maintained-by", "--top-plugins", "-1"));
+    }
+
+    @Test
+    public void testPluginPathOptionDescription() {
+        CommandLine cmd = new CommandLine(new Holder());
+        CommandLine.Model.OptionSpec pluginPathSpec = cmd.getCommandSpec().findOption("--plugin-path");
+        CommandLine.Model.OptionSpec pluginFileSpec = cmd.getCommandSpec().findOption("--plugin-file");
+        assertFalse(
+                pluginPathSpec.description()[0].equals(pluginFileSpec.description()[0]),
+                "--plugin-path description should not match --plugin-file description");
     }
 }

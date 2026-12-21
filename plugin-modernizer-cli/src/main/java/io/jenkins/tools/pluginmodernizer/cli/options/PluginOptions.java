@@ -46,7 +46,7 @@ public final class PluginOptions implements IOption {
      */
     @CommandLine.Option(
             names = {"--plugin-path"},
-            description = "Path to the file that contains a list of plugins.",
+            description = "Path to a local plugin directory.",
             converter = PluginPathConverter.class)
     private Plugin pluginPath;
 
@@ -84,8 +84,31 @@ public final class PluginOptions implements IOption {
                     "Keep only the plugins with one of these labels in the update center, like api-plugin. The labels come from the topics of the repositories.")
     private List<String> labels;
 
+    /**
+     * Default path used when no plugin option is provided
+     */
+    private final String defaultPluginPath;
+
+    /**
+     * Default constructor used by Picocli.
+     */
+    public PluginOptions() {
+        this(".");
+    }
+
+    /**
+     * Package-private constructor for testing the fallback plugin path.
+     * @param defaultPluginPath Default path used when no plugin option is provided
+     */
+    PluginOptions(String defaultPluginPath) {
+        this.defaultPluginPath = defaultPluginPath;
+    }
+
     @Override
     public void config(Config.Builder builder) {
+        if (topPluginsCount < 0) {
+            throw new ModernizerException("--top-plugins must be non-negative");
+        }
         builder.withPluginLabels(
                 labels == null ? List.of() : labels.stream().map(String::strip).toList());
         if (maintainedBy != null) {
@@ -110,13 +133,17 @@ public final class PluginOptions implements IOption {
                     "--top-plugins cannot be combined with --plugins, --plugin-file, or --plugin-path");
         }
         if (topPluginsCount <= 0) {
-            builder.withPlugins(getEffectivePlugins());
+            List<Plugin> effectivePlugins = getEffectivePlugins();
+            builder.withPlugins(effectivePlugins);
+            effectivePlugins.stream()
+                    .filter(Plugin::isLocal)
+                    .findFirst()
+                    .ifPresent(localPlugin -> {
+                        LOG.info("Running in dry-run because of local plugin: {}", localPlugin);
+                        builder.withDryRun(true);
+                    });
         }
         builder.withTopPluginsCount(topPluginsCount);
-        if (pluginPath != null) {
-            LOG.info("Running in dry-run because of local plugin: {}", pluginPath);
-            builder.withDryRun(true);
-        }
     }
 
     /**
@@ -138,7 +165,7 @@ public final class PluginOptions implements IOption {
         // Use current folder as plugin if no plugin is provided
         if (effectivePlugins.isEmpty()) {
             try {
-                return List.of(new PluginPathConverter().convert("."));
+                return List.of(new PluginPathConverter().convert(defaultPluginPath));
             } catch (Exception e) {
                 throw new ModernizerException("Current directory doesn't seem to contains a plugin", e);
             }
