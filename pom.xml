@@ -75,7 +75,6 @@
     <error.prone.version>2.53.0</error.prone.version>
     <checker.qual.version>4.5.0</checker.qual.version>
     <jakarta.inject.version>2.0.1</jakarta.inject.version>
-    <jwt.version>0.13.0</jwt.version>
     <bouncycastle.version>1.87</bouncycastle.version>
     <maven.surefire.version>3.7.0</maven.surefire.version>
     <maven.failsafe.version>3.7.0</maven.failsafe.version>
@@ -155,21 +154,6 @@
         <groupId>gg.jte</groupId>
         <artifactId>jte</artifactId>
         <version>${jte.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>io.jsonwebtoken</groupId>
-        <artifactId>jjwt-api</artifactId>
-        <version>${jwt.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>io.jsonwebtoken</groupId>
-        <artifactId>jjwt-gson</artifactId>
-        <version>${jwt.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>io.jsonwebtoken</groupId>
-        <artifactId>jjwt-impl</artifactId>
-        <version>${jwt.version}</version>
       </dependency>
       <dependency>
         <groupId>jakarta.inject</groupId>
