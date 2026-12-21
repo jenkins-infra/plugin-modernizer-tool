@@ -158,6 +158,8 @@ class EnsureJellyEscapeByDefaultTest implements RewriteTest {
             "<?xml version=\"1.0\"?>\r\n<j:jelly xmlns:j=\"jelly:core\"/>\r\n",
             "<!-- License -->\n<j:jelly xmlns:j=\"jelly:core\"/>\n",
             "\uFEFF<j:jelly xmlns:j=\"jelly:core\"/>\n",
+            "<?xml version=\"1.0\"?>\n<!DOCTYPE j:jelly [ <!ENTITY a \"]>\"> ] >\n<j:jelly xmlns:j=\"jelly:core\"/>\n",
+            "<?xml version=\"1.0\"?>\r<j:jelly xmlns:j=\"jelly:core\"/>\r",
         };
         SAXParserFactory factory = SAXParserFactory.newInstance();
         factory.setNamespaceAware(true);
@@ -168,6 +170,38 @@ class EnsureJellyEscapeByDefaultTest implements RewriteTest {
             assertEquals(
                     true, output.contains(JellyEscapeByDefaultVisitor.DECLARATION), "Declaration missing in " + output);
         }
+    }
+
+    @Test
+    void addsDeclarationWhenTheFirstInstructionOnlyHasASimilarName() {
+        rewriteRun(text(
+                "<?jelly escape-by-defaulted='false'?>\n<j:jelly xmlns:j=\"jelly:core\"/>\n",
+                "<?jelly escape-by-default='true'?>\n<?jelly escape-by-defaulted='false'?>\n"
+                        + "<j:jelly xmlns:j=\"jelly:core\"/>\n",
+                s -> s.path(JELLY_PATH).noTrim()));
+    }
+
+    @Test
+    void addsDeclarationAfterADoctypeWithABracketInItsSystemId() {
+        assertEquals(
+                "<?jelly escape-by-default='true'?>\n<!DOCTYPE j:jelly SYSTEM \"foo[bar.dtd\">\n<j:jelly/>\n",
+                JellyEscapeByDefaultVisitor.addDeclaration("<!DOCTYPE j:jelly SYSTEM \"foo[bar.dtd\">\n<j:jelly/>\n"));
+    }
+
+    @Test
+    void addsDeclarationAfterAnInternalSubsetClosedWithSpace() {
+        assertEquals(
+                "<?xml version=\"1.0\"?>\n<?jelly escape-by-default='true'?>\n"
+                        + "<!DOCTYPE j:jelly [ <!ENTITY a \"]>\"> <!-- ] > --> ] >\n<j:jelly/>\n",
+                JellyEscapeByDefaultVisitor.addDeclaration(
+                        "<?xml version=\"1.0\"?>\n<!DOCTYPE j:jelly [ <!ENTITY a \"]>\"> <!-- ] > --> ] >\n<j:jelly/>\n"));
+    }
+
+    @Test
+    void keepsCrOnlyLineEndings() {
+        assertEquals(
+                "<?xml version=\"1.0\"?>\r<?jelly escape-by-default='true'?>\r<j:jelly/>\r",
+                JellyEscapeByDefaultVisitor.addDeclaration("<?xml version=\"1.0\"?>\r<j:jelly/>\r"));
     }
 
     @Test

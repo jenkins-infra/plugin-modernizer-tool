@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.visitors;
 
+import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.text.PlainTextVisitor;
@@ -15,6 +16,11 @@ public class JellyEscapeByDefaultVisitor extends PlainTextVisitor<ExecutionConte
      * The processing instruction to add.
      */
     public static final String DECLARATION = "<?jelly escape-by-default='true'?>";
+
+    /**
+     * The escape-by-default attribute of a jelly instruction.
+     */
+    private static final Pattern ESCAPE_BY_DEFAULT = Pattern.compile("\\sescape-by-default\\s*=");
 
     @Override
     public PlainText visitText(PlainText text, ExecutionContext ctx) {
@@ -47,7 +53,7 @@ public class JellyEscapeByDefaultVisitor extends PlainTextVisitor<ExecutionConte
                     xmlDeclarationEnd = end + 2;
                 } else if (hasTarget(instruction, "jelly")) {
                     // Only the first jelly instruction counts, as in the test harness
-                    if (instruction.contains("escape-by-default")) {
+                    if (ESCAPE_BY_DEFAULT.matcher(instruction).find()) {
                         return content;
                     }
                     break;
@@ -60,13 +66,11 @@ public class JellyEscapeByDefaultVisitor extends PlainTextVisitor<ExecutionConte
                 }
                 index = end + 3;
             } else if (content.startsWith("<!DOCTYPE", index)) {
-                int bracket = content.indexOf('[', index);
-                int close = content.indexOf('>', index);
-                int end = bracket >= 0 && bracket < close ? content.indexOf("]>", bracket) : close;
+                int end = doctypeEnd(content, index);
                 if (end < 0) {
                     return content;
                 }
-                index = content.indexOf('>', end) + 1;
+                index = end;
             } else {
                 break;
             }
@@ -75,7 +79,7 @@ public class JellyEscapeByDefaultVisitor extends PlainTextVisitor<ExecutionConte
         if (!content.startsWith("<", index)) {
             return content;
         }
-        String newline = content.contains("\r\n") ? "\r\n" : "\n";
+        String newline = content.contains("\r\n") ? "\r\n" : content.contains("\r") ? "\r" : "\n";
         if (xmlDeclarationEnd >= 0) {
             return content.substring(0, xmlDeclarationEnd)
                     + newline
@@ -83,6 +87,40 @@ public class JellyEscapeByDefaultVisitor extends PlainTextVisitor<ExecutionConte
                     + content.substring(xmlDeclarationEnd);
         }
         return content.substring(0, start) + DECLARATION + newline + content.substring(start);
+    }
+
+    /**
+     * Find the end of a doctype declaration, skipping quoted literals, comments and the internal subset.
+     * @param content The content of the file
+     * @param index The index of {@code <!DOCTYPE}
+     * @return The index after the closing {@code >}, or -1 if there is none
+     */
+    private static int doctypeEnd(String content, int index) {
+        char quote = 0;
+        boolean subset = false;
+        for (int i = index + "<!DOCTYPE".length(); i < content.length(); i++) {
+            char c = content.charAt(i);
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if (subset && content.startsWith("<!--", i)) {
+                int end = content.indexOf("-->", i + 4);
+                if (end < 0) {
+                    return -1;
+                }
+                i = end + 2;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '[') {
+                subset = true;
+            } else if (c == ']') {
+                subset = false;
+            } else if (c == '>' && !subset) {
+                return i + 1;
+            }
+        }
+        return -1;
     }
 
     private static boolean hasTarget(String instruction, String target) {
