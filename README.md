@@ -168,7 +168,7 @@ export GH_OWNER=your_github_username
 > The GitHub owner can be either a personal account or an organization.
 >
 
-The CLI also support GitHub app installation for CI scenario.
+The CLI also supports GitHub App installation for CI scenarios.
 
 The app must be installed on both the source and target accounts, and a private key must be generated and downloaded in PEM format.
 

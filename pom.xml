@@ -53,7 +53,7 @@
     <micrometer.version>1.18.1</micrometer.version>
     <slf4j.version>2.0.20</slf4j.version>
     <logback.version>1.6.10</logback.version>
-    <quarkus.platform.version>4.0.1</quarkus.platform.version>
+    <quarkus.platform.version>4.0.2</quarkus.platform.version>
     <common.io.version>2.22.0</common.io.version>
     <common.lang3.version>3.22.0</common.lang3.version>
     <common.text.version>1.15.0</common.text.version>
@@ -78,7 +78,7 @@
     <jwt.version>0.13.0</jwt.version>
     <bouncycastle.version>1.87</bouncycastle.version>
     <maven.surefire.version>3.7.0</maven.surefire.version>
-    <maven.failsafe.version>3.6.1</maven.failsafe.version>
+    <maven.failsafe.version>3.7.0</maven.failsafe.version>
     <testcontainers.version>1.21.4</testcontainers.version>
     <testcontainers.git.version>0.16.0</testcontainers.git.version>
     <apache.mina.version>2.20.1</apache.mina.version>
