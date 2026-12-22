@@ -1,6 +1,5 @@
 package io.jenkins.tools.pluginmodernizer.core.visitors;
 
-import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.text.PlainTextVisitor;
@@ -18,9 +17,9 @@ public class JellyEscapeByDefaultVisitor extends PlainTextVisitor<ExecutionConte
     public static final String DECLARATION = "<?jelly escape-by-default='true'?>";
 
     /**
-     * The escape-by-default attribute of a jelly instruction.
+     * The attribute that turns on escaping.
      */
-    private static final Pattern ESCAPE_BY_DEFAULT = Pattern.compile("\\sescape-by-default\\s*=");
+    private static final String ESCAPE_BY_DEFAULT = "escape-by-default";
 
     @Override
     public PlainText visitText(PlainText text, ExecutionContext ctx) {
@@ -53,7 +52,7 @@ public class JellyEscapeByDefaultVisitor extends PlainTextVisitor<ExecutionConte
                     xmlDeclarationEnd = end + 2;
                 } else if (hasTarget(instruction, "jelly")) {
                     // Only the first jelly instruction counts, as in the test harness
-                    if (ESCAPE_BY_DEFAULT.matcher(instruction).find()) {
+                    if (hasAttribute(instruction, "jelly", ESCAPE_BY_DEFAULT)) {
                         return content;
                     }
                     break;
@@ -121,6 +120,53 @@ public class JellyEscapeByDefaultVisitor extends PlainTextVisitor<ExecutionConte
             }
         }
         return -1;
+    }
+
+    /**
+     * Check whether an instruction has an attribute, reading its pseudo attributes one by one so text inside a
+     * quoted value never counts.
+     * @param instruction The text between {@code <?} and {@code ?>}
+     * @param target The target of the instruction
+     * @param attribute The attribute name
+     * @return true if the attribute is set, false if not or if the attributes cannot be read
+     */
+    private static boolean hasAttribute(String instruction, String target, String attribute) {
+        int length = instruction.length();
+        int i = target.length();
+        while (true) {
+            i = skipWhitespace(instruction, i);
+            int nameStart = i;
+            while (i < length && !Character.isWhitespace(instruction.charAt(i)) && instruction.charAt(i) != '=') {
+                i++;
+            }
+            if (i == nameStart) {
+                return false;
+            }
+            String name = instruction.substring(nameStart, i);
+            i = skipWhitespace(instruction, i);
+            if (i >= length || instruction.charAt(i) != '=') {
+                return false;
+            }
+            i = skipWhitespace(instruction, i + 1);
+            if (i >= length || (instruction.charAt(i) != '\'' && instruction.charAt(i) != '"')) {
+                return false;
+            }
+            int valueEnd = instruction.indexOf(instruction.charAt(i), i + 1);
+            if (valueEnd < 0) {
+                return false;
+            }
+            if (name.equals(attribute)) {
+                return true;
+            }
+            i = valueEnd + 1;
+        }
+    }
+
+    private static int skipWhitespace(String text, int index) {
+        while (index < text.length() && Character.isWhitespace(text.charAt(index))) {
+            index++;
+        }
+        return index;
     }
 
     private static boolean hasTarget(String instruction, String target) {

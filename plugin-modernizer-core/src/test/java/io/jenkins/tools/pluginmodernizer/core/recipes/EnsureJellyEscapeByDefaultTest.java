@@ -182,6 +182,20 @@ class EnsureJellyEscapeByDefaultTest implements RewriteTest {
     }
 
     @Test
+    void addsDeclarationWhenTheAttributeIsOnlyInsideAnotherValue() {
+        assertEquals(
+                "<?jelly escape-by-default='true'?>\n<?jelly note=\" escape-by-default='false'\"?>\n<j:jelly/>\n",
+                JellyEscapeByDefaultVisitor.addDeclaration(
+                        "<?jelly note=\" escape-by-default='false'\"?>\n<j:jelly/>\n"));
+    }
+
+    @Test
+    void keepsADeclarationThatComesAfterAnotherAttribute() {
+        String content = "<?jelly trim = 'false'  escape-by-default = \"true\"?>\n<j:jelly/>\n";
+        assertEquals(content, JellyEscapeByDefaultVisitor.addDeclaration(content));
+    }
+
+    @Test
     void addsDeclarationAfterADoctypeWithABracketInItsSystemId() {
         assertEquals(
                 "<?jelly escape-by-default='true'?>\n<!DOCTYPE j:jelly SYSTEM \"foo[bar.dtd\">\n<j:jelly/>\n",
