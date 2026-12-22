@@ -4,8 +4,8 @@ import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 
+import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.List;
@@ -36,11 +36,6 @@ import org.openrewrite.text.PlainTextVisitor;
  * listed in rewrite-jenkins {@code teams.properties}.
  */
 public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
-
-    private static final String FILE_PATH = ".github/CODEOWNERS";
-
-    private static final List<Path> CODEOWNERS_PATHS =
-            List.of(Paths.get(FILE_PATH), Paths.get("CODEOWNERS"), Paths.get("docs/CODEOWNERS"));
 
     @Option(
             displayName = "Plugin artifact ID",
@@ -76,9 +71,10 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
             public Tree visit(@Nullable Tree tree, ExecutionContext ctx, Cursor parent) {
                 SourceFile sourceFile = (SourceFile) requireNonNull(tree);
                 Path sourcePath = sourceFile.getSourcePath();
-                if (sourcePath != null && CODEOWNERS_PATHS.contains(sourcePath)) {
+                if (sourcePath != null && ArchetypeCommonFile.CODEOWNERS.same(sourcePath)) {
+                    List<Path> orderedPaths = List.copyOf(ArchetypeCommonFile.CODEOWNERS.getPaths());
                     if (acc.codeownersPath == null
-                            || CODEOWNERS_PATHS.indexOf(sourcePath) < CODEOWNERS_PATHS.indexOf(acc.codeownersPath)) {
+                            || orderedPaths.indexOf(sourcePath) < orderedPaths.indexOf(acc.codeownersPath)) {
                         acc.codeownersPath = sourcePath;
                     }
                 }
@@ -95,7 +91,7 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
         PlainTextParser parser = new PlainTextParser();
         String line = "* " + acc.teamName() + "\n";
         return parser.parse(line)
-                .map(brandNewFile -> (PlainText) brandNewFile.withSourcePath(Paths.get(FILE_PATH)))
+                .map(brandNewFile -> (PlainText) brandNewFile.withSourcePath(ArchetypeCommonFile.CODEOWNERS.getPath()))
                 .collect(toList());
     }
 
@@ -143,7 +139,7 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
     }
 
     private static PlainText moveToStandardPath(PlainText plainText) {
-        Path targetPath = Paths.get(FILE_PATH);
+        Path targetPath = ArchetypeCommonFile.CODEOWNERS.getPath();
         return targetPath.equals(plainText.getSourcePath()) ? plainText : plainText.withSourcePath(targetPath);
     }
 
