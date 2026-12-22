@@ -157,9 +157,8 @@ public class PluginModernizer {
 
     /**
      * The plugins of the maintainer. With a configured Jenkins account ID, the plugins listing it as a developer in the
-     * update center. Otherwise, when authenticated with a token, the plugins whose repository the user of the token
-     * can push to: the Jenkins account ID can differ from the GitHub login, so it is not guessed from it. A GitHub App
-     * acts for an organization and needs a configured maintainer.
+     * update center. Otherwise, the plugins whose repository the user of the token can push to: the Jenkins account ID
+     * can differ from the GitHub login, so it is not guessed from it.
      * @return the plugins, sorted by name
      * @throws ModernizerException if the maintainer is unknown or maintains no plugin
      */
@@ -174,10 +173,6 @@ public class PluginModernizer {
             }
             LOG.info("Found {} plugins maintained by the Jenkins account {}", plugins.size(), jenkinsId.strip());
             return plugins;
-        }
-        if (config.getGithubAppId() != null) {
-            throw new ModernizerException("A GitHub App has no plugins: set PLUGIN_MODERNIZER_MAINTAINER or"
-                    + " --maintained-by to your Jenkins account ID");
         }
         ghService.connect();
         String login = ghService.getCurrentUser().getLogin();
