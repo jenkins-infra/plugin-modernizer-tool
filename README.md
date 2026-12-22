@@ -208,9 +208,38 @@ git config commit.gpgsign true
 
 # Auto completion
 
+The Plugin Modernizer CLI uses [Picocli](https://picocli.info/) to generate shell completion scripts for Bash and Zsh. Completion includes the available subcommands and options, with value suggestions for option types and parameters supported by Picocli.
+
+### Enable completion for the current session
+
+Run the following command in your terminal:
+
 ```shell
 source <(plugin-modernizer generate-completion)
 ```
+
+This enables completion in the current shell session. Type part of a command or option and press `Tab` to see the available matches.
+
+### Enable completion in future sessions
+
+Add the same command to your shell's startup file:
+
+**Bash** (`~/.bashrc`):
+
+```shell
+echo 'source <(plugin-modernizer generate-completion)' >> ~/.bashrc
+source ~/.bashrc
+```
+
+**Zsh** (`~/.zshrc`):
+
+```shell
+echo 'source <(plugin-modernizer generate-completion)' >> ~/.zshrc
+source ~/.zshrc
+```
+
+Picocli's generated script includes the compatibility setup needed to load Bash-style completion in Zsh.
+
 
 ## Global option
 
