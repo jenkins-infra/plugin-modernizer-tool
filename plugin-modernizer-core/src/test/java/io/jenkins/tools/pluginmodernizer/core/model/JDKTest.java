@@ -61,7 +61,7 @@ public class JDKTest {
         assertEquals("2.164.1", JDK.JAVA_11.getCompatibleSince());
         assertEquals("2.346.1", JDK.JAVA_17.getCompatibleSince());
         assertEquals("2.426.1", JDK.JAVA_21.getCompatibleSince());
-        assertEquals("2.516.1", JDK.JAVA_25.getCompatibleSince());
+        assertEquals("2.541.1", JDK.JAVA_25.getCompatibleSince());
     }
 
     @Test
