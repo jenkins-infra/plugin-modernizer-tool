@@ -180,7 +180,6 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
             // so now add JenkinsRule field as a parameter to the methods using it
             if (acc.containsKey(superClassFullyQualifiedName)) {
                 String jenkinsRuleFieldName = acc.get(superClassFullyQualifiedName);
-                maybeAddImport("org.jvnet.hudson.test.JenkinsRule");
                 classDecl = addParamJenkinsRule(classDecl, jenkinsRuleFieldName, superClassFullyQualifiedName);
             }
             return super.visitClassDeclaration(classDecl, ctx);
@@ -215,6 +214,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
                                     if (methodDecl.getBody() != null
                                             && referencesRule(
                                                     methodDecl.getBody(), jenkinsRuleFieldName, declaringClass)) {
+                                        maybeAddImport("org.jvnet.hudson.test.JenkinsRule");
                                         LOG.info(
                                                 "JenkinsRule {} parameter added to: {}",
                                                 jenkinsRuleFieldName,
