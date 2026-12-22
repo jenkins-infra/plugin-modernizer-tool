@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
 
 /**
- * Plugin option that are mutually exclusive.
+ * Plugin selection options.
  */
 public final class PluginOptions implements IOption {
 
@@ -21,6 +21,9 @@ public final class PluginOptions implements IOption {
      * Logger
      */
     private static final Logger LOG = LoggerFactory.getLogger(PluginOptions.class);
+
+    @CommandLine.Spec
+    private CommandLine.Model.CommandSpec spec;
 
     /**
      * List of plugins from CLI
@@ -54,12 +57,25 @@ public final class PluginOptions implements IOption {
      * Run the recipe on the N most-installed plugins according to Jenkins stats.
      * Mutually exclusive with --plugins, --plugin-file, and --plugin-path.
      */
+    private int topPluginsCount = 0;
+
+    /**
+     * Set and validate the number of top plugins to process.
+     * @param topPluginsCount Number of top plugins (must be non-negative)
+     */
     @CommandLine.Option(
             names = {"--top-plugins"},
             description =
                     "Run the recipe on the N most-installed plugins according to Jenkins installation stats instead of an explicit list.",
             defaultValue = "0")
-    private int topPluginsCount = 0;
+    public void setTopPluginsCount(int topPluginsCount) {
+        if (topPluginsCount < 0) {
+            throw new CommandLine.ParameterException(
+                    spec != null ? spec.commandLine() : new CommandLine(this),
+                    "--top-plugins must be non-negative");
+        }
+        this.topPluginsCount = topPluginsCount;
+    }
 
     /**
      * Plugins of a maintainer, from the developers listed in the update center
@@ -73,44 +89,8 @@ public final class PluginOptions implements IOption {
                     "Process the plugins of a maintainer. With a Jenkins account ID, or PLUGIN_MODERNIZER_MAINTAINER, the plugins listing it as developer in the update center. Otherwise the plugins whose repository the user of the GitHub token can push to.")
     private String maintainedBy;
 
-    /**
-     * Keep only the plugins with one of these labels
-     */
-    @CommandLine.Option(
-            names = {"--label"},
-            split = ",",
-            paramLabel = "<label>",
-            description =
-                    "Keep only the plugins with one of these labels in the update center, like api-plugin. The labels come from the topics of the repositories.")
-    private List<String> labels;
-
-    /**
-     * Default path used when no plugin option is provided
-     */
-    private final String defaultPluginPath;
-
-    /**
-     * Default constructor used by Picocli.
-     */
-    public PluginOptions() {
-        this(".");
-    }
-
-    /**
-     * Package-private constructor for testing the fallback plugin path.
-     * @param defaultPluginPath Default path used when no plugin option is provided
-     */
-    PluginOptions(String defaultPluginPath) {
-        this.defaultPluginPath = defaultPluginPath;
-    }
-
     @Override
     public void config(Config.Builder builder) {
-        if (topPluginsCount < 0) {
-            throw new ModernizerException("--top-plugins must be non-negative");
-        }
-        builder.withPluginLabels(
-                labels == null ? List.of() : labels.stream().map(String::strip).toList());
         if (maintainedBy != null) {
             if (topPluginsCount > 0
                     || (plugins != null && !plugins.isEmpty())
@@ -165,7 +145,7 @@ public final class PluginOptions implements IOption {
         // Use current folder as plugin if no plugin is provided
         if (effectivePlugins.isEmpty()) {
             try {
-                return List.of(new PluginPathConverter().convert(defaultPluginPath));
+                return List.of(new PluginPathConverter().convert("."));
             } catch (Exception e) {
                 throw new ModernizerException("Current directory doesn't seem to contains a plugin", e);
             }

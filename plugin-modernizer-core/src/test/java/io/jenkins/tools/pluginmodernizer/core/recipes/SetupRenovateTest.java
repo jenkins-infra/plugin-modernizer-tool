@@ -55,4 +55,26 @@ public class SetupRenovateTest implements RewriteTest {
                     sourceSpecs.path(ArchetypeCommonFile.RENOVATE.getPath());
                 }));
     }
+
+    @Test
+    void shouldNotAddRenovateIfRootRenovateJsonExists() {
+        rewriteRun(
+                spec -> spec.recipe(new SetupRenovate()),
+                text(""), // Need one minimum file to trigger the recipe
+                json("""
+                    {}
+                    """, sourceSpecs -> {
+                    sourceSpecs.path("renovate.json");
+                }));
+    }
+
+    @Test
+    void shouldNotAddRenovateIfDependabotYamlConfigured() {
+        rewriteRun(
+                spec -> spec.recipe(new SetupRenovate()),
+                text(""), // Need one minimum file to trigger the recipe
+                text("{}", sourceSpecs -> {
+                    sourceSpecs.path(".github/dependabot.yaml");
+                }));
+    }
 }

@@ -390,4 +390,31 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                         ])
                         """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
     }
+
+    @Test
+    void shouldLeaveModernConfigurationWithUnsupportedJdkUnchanged() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25, (Integer) null)),
+                // language=groovy
+                groovy("""
+                        buildPlugin(
+                          configurations: [
+                            [platform: 'linux', jdk: 7]
+                          ]
+                        )
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldLeaveLegacyConfigurationWithUnsupportedJdkUnchanged() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25, (Integer) null)),
+                // language=groovy
+                groovy("""
+                        buildPlugin(
+                          platforms: ['linux'],
+                          jdkVersions: [7]
+                        )
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
 }
