@@ -106,6 +106,80 @@ public class AnnotateWithJenkinsTest implements RewriteTest {
     }
 
     @Test
+    void forwardsRuleThroughHelpersWithoutChangingOtherOverloads() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            @Test
+                            public void check() {
+                                helper();
+                                verify(1);
+                            }
+
+                            protected void helper() {
+                                verify("rule");
+                            }
+
+                            private void verify(String message) {
+                                org.junit.Assert.assertNotNull(message, jr);
+                            }
+
+                            private void verify(int value) {}
+                        }
+                        class Child extends MyTest {
+                            @Test
+                            public void checkInheritedHelper() {
+                                helper();
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            @Test
+                            public void check(JenkinsRule jr) {
+                                helper(jr);
+                                verify(1);
+                            }
+
+                            protected void helper(JenkinsRule jr) {
+                                verify("rule", jr);
+                            }
+
+                            private void verify(String message, JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(message, jr);
+                            }
+
+                            private void verify(int value) {}
+                        }
+                        class Child extends MyTest {
+                            @Test
+                            public void checkInheritedHelper(JenkinsRule jr) {
+                                helper(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void passesRuleToHelper() {
         rewriteRun(
                 spec -> {
