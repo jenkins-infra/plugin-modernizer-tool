@@ -213,7 +213,8 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
                                 if (statement instanceof J.MethodDeclaration) {
                                     J.MethodDeclaration methodDecl = (J.MethodDeclaration) statement;
                                     if (methodDecl.getBody() != null
-                                            && referencesRule(methodDecl.getBody(), jenkinsRuleFieldName, declaringClass)) {
+                                            && referencesRule(
+                                                    methodDecl.getBody(), jenkinsRuleFieldName, declaringClass)) {
                                         LOG.info(
                                                 "JenkinsRule {} parameter added to: {}",
                                                 jenkinsRuleFieldName,
