@@ -14,6 +14,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.AnnotationMatcher;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.JavaType;
@@ -160,9 +161,8 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
                                 })
                                 .collect(Collectors.toList())));
 
-                // Add parameter JenkinsRule <variableName> to all the methods that uses <variableName>.something
                 String jenkinsRuleFieldName = acc.get(fullyQualifiedClassName);
-                classDecl = addParamJenkinsRule(classDecl, jenkinsRuleFieldName, fullyQualifiedClassName);
+                classDecl = addParamJenkinsRule(classDecl, jenkinsRuleFieldName, fullyQualifiedClassName, ctx);
                 return super.visitClassDeclaration(classDecl, ctx);
             }
 
@@ -180,9 +180,17 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
             // so now add JenkinsRule field as a parameter to the methods using it
             if (acc.containsKey(superClassFullyQualifiedName)) {
                 String jenkinsRuleFieldName = acc.get(superClassFullyQualifiedName);
-                classDecl = addParamJenkinsRule(classDecl, jenkinsRuleFieldName, superClassFullyQualifiedName);
+                classDecl = addParamJenkinsRule(classDecl, jenkinsRuleFieldName, superClassFullyQualifiedName, ctx);
             }
             return super.visitClassDeclaration(classDecl, ctx);
+        }
+
+        private static boolean isRule(J.Identifier identifier, String fieldName, String declaringClass) {
+            JavaType.Variable field = identifier.getFieldType();
+            return field != null
+                    && fieldName.equals(field.getName())
+                    && field.getOwner() instanceof JavaType.FullyQualified owner
+                    && declaringClass.equals(owner.getFullyQualifiedName());
         }
 
         private boolean referencesRule(J.Block body, String fieldName, String declaringClass) {
@@ -190,11 +198,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
             new JavaIsoVisitor<AtomicBoolean>() {
                 @Override
                 public J.Identifier visitIdentifier(J.Identifier identifier, AtomicBoolean result) {
-                    JavaType.Variable field = identifier.getFieldType();
-                    if (field != null
-                            && fieldName.equals(field.getName())
-                            && field.getOwner() instanceof JavaType.FullyQualified owner
-                            && declaringClass.equals(owner.getFullyQualifiedName())) {
+                    if (isRule(identifier, fieldName, declaringClass)) {
                         result.set(true);
                     }
                     return identifier;
@@ -204,7 +208,21 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
         }
 
         private J.ClassDeclaration addParamJenkinsRule(
-                J.ClassDeclaration classDecl, String jenkinsRuleFieldName, String declaringClass) {
+                J.ClassDeclaration classDecl,
+                String jenkinsRuleFieldName,
+                String declaringClass,
+                ExecutionContext ctx) {
+            var unqualifyRule = new JavaVisitor<ExecutionContext>() {
+                @Override
+                public J visitFieldAccess(J.FieldAccess access, ExecutionContext ctx) {
+                    if (access.getTarget() instanceof J.Identifier target
+                            && ("this".equals(target.getSimpleName()) || "super".equals(target.getSimpleName()))
+                            && isRule(access.getName(), jenkinsRuleFieldName, declaringClass)) {
+                        return access.getName().withPrefix(access.getPrefix()).withFieldType(null);
+                    }
+                    return super.visitFieldAccess(access, ctx);
+                }
+            };
             classDecl = classDecl.withBody(classDecl
                     .getBody()
                     .withStatements(classDecl.getBody().getStatements().stream()
@@ -262,7 +280,9 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
                                                                 null),
                                                         Space.EMPTY,
                                                         Markers.EMPTY))));
-                                        methodDecl = methodDecl.withParameters(newParams);
+                                        methodDecl = methodDecl
+                                                .withParameters(newParams)
+                                                .withBody((J.Block) unqualifyRule.visit(methodDecl.getBody(), ctx));
                                     }
 
                                     return methodDecl;

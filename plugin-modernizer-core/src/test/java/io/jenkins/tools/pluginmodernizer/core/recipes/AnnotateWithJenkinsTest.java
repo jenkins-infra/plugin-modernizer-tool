@@ -54,6 +54,58 @@ public class AnnotateWithJenkinsTest implements RewriteTest {
     }
 
     @Test
+    void replacesQualifiedRuleArgumentsInParentAndChild() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            @Test
+                            public void check() {
+                                org.junit.Assert.assertNotNull(this.jr);
+                            }
+                        }
+                        class Child extends MyTest {
+                            @Test
+                            public void checkInherited() {
+                                org.junit.Assert.assertNotNull(super.jr);
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            @Test
+                            public void check(JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        class Child extends MyTest {
+                            @Test
+                            public void checkInherited(JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void passesRuleToHelper() {
         rewriteRun(
                 spec -> {
