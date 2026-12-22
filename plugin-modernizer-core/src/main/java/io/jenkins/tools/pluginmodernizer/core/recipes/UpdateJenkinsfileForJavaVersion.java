@@ -172,9 +172,15 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                         PlatformConfig lowest = model.platformConfigs.stream()
                                 .min(Comparator.comparingInt(a -> a.jdk().getMajor()))
                                 .orElse(null);
-                        if (!"windows".equalsIgnoreCase(lowest.name().toString())) {
-                            model.platformConfigs.remove(lowest);
-                            model.platformConfigs.add(PlatformConfig.build(Platform.WINDOWS, lowest.jdk()));
+                        if (lowest != null && !"windows".equalsIgnoreCase(lowest.name().toString())) {
+                            boolean windowsAlreadyUsesLowestJdk = model.platformConfigs.stream()
+                                    .anyMatch(p -> "windows".equalsIgnoreCase(p.name().toString())
+                                            && p.jdk().getMajor() == lowest.jdk().getMajor());
+                            if (!windowsAlreadyUsesLowestJdk) {
+                                model.platformConfigs.remove(lowest);
+                                model.platformConfigs.add(
+                                        PlatformConfig.build(Platform.WINDOWS, lowest.jdk()));
+                            }
                         }
                     }
                 }
