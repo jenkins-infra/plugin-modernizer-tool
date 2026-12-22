@@ -231,4 +231,52 @@ public class AnnotateWithJenkinsTest implements RewriteTest {
                         }
                         """));
     }
+
+    @Test
+    void shouldHandlePrimitiveAndArrayFieldsInTestClass() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins())
+                            .parser(parser)
+                            .expectedCyclesThatMakeChanges(1)
+                            .cycles(1);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.junit.Test;
+
+                        public class PrimitiveFieldTest {
+                            private int count = 0;
+                            private String[] args = new String[0];
+
+                            @Rule
+                            public JenkinsRule j = new JenkinsRule();
+
+                            @Test
+                            public void myTestMethod() {
+                                j.before();
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+                        import org.junit.Test;
+
+                        @WithJenkins
+                        public class PrimitiveFieldTest {
+                            private int count = 0;
+                            private String[] args = new String[0];
+
+                            @Test
+                            public void myTestMethod(JenkinsRule j) {
+                                j.before();
+                            }
+                        }
+                        """));
+    }
 }

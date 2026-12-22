@@ -168,14 +168,6 @@ export GH_OWNER=your_github_username
 > The GitHub owner can be either a personal account or an organization.
 >
 
-The CLI also support GitHub app installation for CI scenario.
-
-The app must be installed on the owner's and target account and a private key generated and downloaded in PEM format.
-
-From there you need to save both ID of installation (found on URL)
-
-`https://github.com/organizations/<org>/settings/installations/<installation ID>`
-
 ### Configuring SSH Key for Commit Signing
 To ensure the commits are signed with your SSH key and marked as `Verified` on GitHub, run the commands inside your repository directory.
 
@@ -240,16 +232,7 @@ source <(plugin-modernizer generate-completion)
 
 ## GitHub options
 
-- `--github-owner` or `-g`: (Mandatory or optional if using GitHub app authentication) GitHub owner for forked repositories. Can also be set via the environment variable `GH_OWNER` or `GITHUB_OWNER`. Default to owner of the `GH_TOKEN`.
-
-
-- `--github-app-id <app-id>`: (optional) The GitHub application if using app authentication. Defaults to `GH_APP_ID` environment variable if set.
-
-
-- `--github-app-source-installation-id <installation-id>`: (optional) The GitHub app installation id for forked repositories. Defaults `GH_APP_SOURCE_INSTALLATION_ID` environment variable if set.
-
-
-- `--github-app-target-installation-id <installation-id>`: (optional) The GitHub app installation id for repositories. Defaults `GH_APP_TARGET_INSTALLATION_ID` environment variable if set.- `--github-app-private-key <path-to-private-key>`: (optional)  or `GH_APP_PRIVATE_KEY` environment variable
+- `--github-owner` or `-g`: (optional) GitHub owner for forked repositories. Can also be set via the environment variable `GH_OWNER` or `GITHUB_OWNER`. Default to owner of the `GH_TOKEN`.
 
 # Run option
 

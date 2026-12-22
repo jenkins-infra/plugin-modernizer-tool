@@ -157,9 +157,8 @@ public class PluginModernizer {
 
     /**
      * The plugins of the maintainer. With a configured Jenkins account ID, the plugins listing it as a developer in the
-     * update center. Otherwise, when authenticated with a token, the plugins whose repository the user of the token
-     * can push to: the Jenkins account ID can differ from the GitHub login, so it is not guessed from it. A GitHub App
-     * acts for an organization and needs a configured maintainer.
+     * update center. Otherwise, the plugins whose repository the user of the token can push to: the Jenkins account ID
+     * can differ from the GitHub login, so it is not guessed from it.
      * @return the plugins, sorted by name
      * @throws ModernizerException if the maintainer is unknown or maintains no plugin
      */
@@ -174,10 +173,6 @@ public class PluginModernizer {
             }
             LOG.info("Found {} plugins maintained by the Jenkins account {}", plugins.size(), jenkinsId.strip());
             return plugins;
-        }
-        if (config.getGithubAppId() != null) {
-            throw new ModernizerException("A GitHub App has no plugins: set PLUGIN_MODERNIZER_MAINTAINER or"
-                    + " --maintained-by to your Jenkins account ID");
         }
         ghService.connect();
         String login = ghService.getCurrentUser().getLogin();
@@ -281,11 +276,24 @@ public class PluginModernizer {
      * Entry point to start the plugin modernization process
      */
     public void start() {
+        startWithResult();
+    }
+
+    /**
+     * @return true if all plugins were processed successfully or intentionally skipped
+     */
+    public boolean startWithResult() {
         prepare();
         LOG.debug("Plugins: {}", config.getPlugins());
         List<Plugin> plugins = getPlugins();
-        plugins.forEach(this::process);
+        boolean success = true;
+        for (Plugin plugin : plugins) {
+            if (!process(plugin)) {
+                success = false;
+            }
+        }
         printResults(plugins);
+        return success;
     }
 
     /**
@@ -371,10 +379,24 @@ public class PluginModernizer {
     }
 
     /**
+     * Check if the plugin has opted out of receiving pull requests.
+     * A dry run never forks, pushes or opens a pull request, so it does not need the opt-out list.
+     * Skipping it there means a failed download of the list cannot discard a dry run that otherwise succeeded.
+     * @param plugin The plugin
+     * @return true if the plugin has opted out and this is not a dry run
+     */
+    boolean isOptedOut(Plugin plugin) {
+        if (config.isDryRun()) {
+            return false;
+        }
+        return pluginService.getOptOutPluginsData().getOptedOutPlugins().contains(plugin.getName());
+    }
+
+    /**
      * Process a plugin
      * @param plugin The plugin to process
      */
-    private void process(Plugin plugin) {
+    private boolean process(Plugin plugin) {
         boolean earlySkip = false;
         try {
 
@@ -388,7 +410,7 @@ public class PluginModernizer {
                 LOG.info("Plugin {} not found in update center. Skipping.", plugin.getName());
                 // Don't add error to plugin object to avoid directory creation through logging discriminator
                 earlySkip = true;
-                return;
+                return true;
             }
 
             // Determine repo name
@@ -406,12 +428,12 @@ public class PluginModernizer {
                         + "Example:\n"
                         + "  java -jar ./plugin-modernizer-cli/target/jenkins-plugin-modernizer-999999-SNAPSHOT.jar run --plugins="
                         + plugin.getName() + " --recipe=<your-recipe> --allow-deprecated-plugins");
-                return;
+                return true;
             }
             if (plugin.isArchived(ghService)) {
                 LOG.info("Plugin {} is archived. Skipping.", plugin.getName());
                 plugin.addError("Plugin is archived");
-                return;
+                return true;
             }
             if (config.isSkipVerification()) {
                 LOG.info("Skipping verification for plugin {}", plugin.getName());
@@ -427,7 +449,7 @@ public class PluginModernizer {
 
             if (plugin.hasErrors()) {
                 LOG.info("Plugin {} has errors. Will not process this plugin.", plugin.getName());
-                return;
+                return false;
             }
 
             // Set the metadata from cache if available
@@ -485,7 +507,7 @@ public class PluginModernizer {
                 LOG.info(
                         "Skipping plugin {} due to metadata/precondition errors. Check logs for more details.",
                         plugin.getName());
-                return;
+                return false;
             }
 
             // Handle outdated plugin or unparsable Jenkinsfile
@@ -545,7 +567,7 @@ public class PluginModernizer {
                 LOG.warn(
                         "Skipping plugin {} due to openrewrite recipes errors. Check logs for more details.",
                         plugin.getName());
-                return;
+                return false;
             }
 
             // Verify plugin
@@ -561,7 +583,7 @@ public class PluginModernizer {
                         "Plugin {} failed verification after modernization. Check logs for more details.",
                         plugin.getName());
                 if (!config.isDryRun()) {
-                    return;
+                    return false;
                 }
                 // In dry-run mode we are only previewing changes, so clear the error and
                 // continue so the diff is still displayed to the user.
@@ -584,10 +606,16 @@ public class PluginModernizer {
                 }
                 plugin.commit(ghService);
 
-                boolean isOptOutPlugin = pluginService
-                        .getOptOutPluginsData()
-                        .getOptedOutPlugins()
-                        .contains(plugin.getName());
+                // A dry run does not commit the changes and the next run resets the sources,
+                // so the metadata collected after modernization must not stay in the cache
+                if (config.isDryRun()
+                        && !plugin.isLocal()
+                        && !plugin.getModifiedFiles().isEmpty()) {
+                    LOG.debug("Removing cached metadata of plugin {} modified by a dry run", plugin.getName());
+                    cacheManager.remove(Path.of(plugin.getName()), CacheManager.PLUGIN_METADATA_CACHE_KEY);
+                }
+
+                boolean isOptOutPlugin = isOptedOut(plugin);
                 // Only fork/push/PR if we have any changes and the plugin hasn't opted out for receiving PRs or
                 // override the default behaviour
                 if (!plugin.getModifiedFiles().isEmpty() && (!isOptOutPlugin || config.isOverrideOptOutPlugins())) {
@@ -642,6 +670,7 @@ public class PluginModernizer {
                 }
             }
         }
+        return !plugin.hasErrors();
     }
 
     /**

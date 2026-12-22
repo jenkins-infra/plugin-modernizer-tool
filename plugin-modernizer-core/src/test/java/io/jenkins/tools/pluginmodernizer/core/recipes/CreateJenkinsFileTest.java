@@ -1,23 +1,31 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.groovy.Assertions.groovy;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.SourceFile;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainText;
 
 class CreateJenkinsFileTest implements RewriteTest {
 
-    @Test
-    void shouldAddJenkinsfileFromPomVersion() {
+    @ParameterizedTest
+    @ValueSource(strings = {"pom.xml", "test-plugin/pom.xml"})
+    void shouldAddJenkinsfileFromPomVersion(String pomPath) {
         rewriteRun(
                 spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new CreateJenkinsFile()),
                 // language=xml
@@ -46,7 +54,7 @@ class CreateJenkinsFileTest implements RewriteTest {
                         </repository>
                     </repositories>
                 </project>
-                """),
+                """, spec -> spec.path(Path.of(pomPath))),
                 groovy(null, """
             /*
             See the documentation for more options:
@@ -63,7 +71,47 @@ class CreateJenkinsFileTest implements RewriteTest {
     }
 
     @Test
-    void shouldNotAddJenkinsfileIfAlreadyPresent() {
+    void prefersTheResolvedRootVersionOverTheModuleVersion() {
+        String pom = """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>org.example</groupId>
+                    <artifactId>%s</artifactId>
+                    <version>1.0</version>
+                    <packaging>%s</packaging>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.jenkins-ci.main</groupId>
+                                <artifactId>jenkins-core</artifactId>
+                                <version>%s</version>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                </project>
+                """;
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new CreateJenkinsFile()),
+                pomXml(pom.formatted("aggregator", "pom", "2.401.3"), spec -> spec.path("pom.xml")),
+                pomXml(pom.formatted("test-plugin", "hpi", "2.452.4"), spec -> spec.path("test-plugin/pom.xml")),
+                groovy(null, """
+            /*
+            See the documentation for more options:
+            https://github.com/jenkins-infra/pipeline-library/
+            */
+            buildPlugin(
+                forkCount: '1C', // Run a JVM per core in tests
+                useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                configurations: [
+                    [platform: 'linux', jdk: 17],
+                    [platform: 'windows', jdk: 11]
+                ]
+            )""", spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pom.xml", "test-plugin/pom.xml"})
+    void shouldNotAddJenkinsfileIfAlreadyPresent(String pomPath) {
         rewriteRun(
                 spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new CreateJenkinsFile()),
                 // language=xml
@@ -91,7 +139,7 @@ class CreateJenkinsFileTest implements RewriteTest {
                       </repository>
                     </repositories>
                 </project>
-                """),
+                """, spec -> spec.path(Path.of(pomPath))),
                 groovy("buildPlugin()", sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
     }
 
@@ -148,6 +196,35 @@ class CreateJenkinsFileTest implements RewriteTest {
         assertEquals(8, CreateJenkinsFile.resolvePluginJavaVersionForJdkCap(Map.of("java.version", "8")));
         assertEquals(17, CreateJenkinsFile.resolvePluginJavaVersionForJdkCap(Map.of("java.level", "17")));
         assertEquals(0, CreateJenkinsFile.resolvePluginJavaVersionForJdkCap(Map.of("maven.compiler.release", "11")));
+    }
+
+    @Test
+    void checksForExistingRootJenkinsfileWhenMavenScansOnlyTheModule(@TempDir Path root) throws IOException {
+        Files.createDirectory(root.resolve(".git"));
+        Path module = Files.createDirectories(root.resolve("modules/test-plugin"));
+        Files.createFile(module.resolve("pom.xml"));
+        Path modulePom = root.relativize(module.resolve("pom.xml"));
+
+        assertTrue(CreateJenkinsFile.rootJenkinsfileIsMissing(modulePom, module.toString(), false));
+
+        Files.writeString(root.resolve("Jenkinsfile"), "buildPlugin()");
+        assertFalse(CreateJenkinsFile.rootJenkinsfileIsMissing(modulePom, module.toString(), false));
+        assertFalse(CreateJenkinsFile.rootJenkinsfileIsMissing(Path.of("other/pom.xml"), module.toString(), false));
+    }
+
+    @Test
+    void checksTheMavenReactorRootWithoutGit(@TempDir Path root) throws IOException {
+        Path modulePom = Path.of("modules/test-plugin/pom.xml");
+        Files.createDirectories(root.resolve(modulePom).getParent());
+        Files.createFile(root.resolve(modulePom));
+        Files.createFile(root.resolve("pom.xml"));
+
+        assertTrue(CreateJenkinsFile.rootJenkinsfileIsMissing(modulePom, root.toString(), true));
+        assertFalse(CreateJenkinsFile.rootJenkinsfileIsMissing(modulePom, root.toString(), false));
+        assertFalse(CreateJenkinsFile.rootJenkinsfileIsMissing(Path.of("other/pom.xml"), root.toString(), true));
+
+        Files.writeString(root.resolve("Jenkinsfile"), "buildPlugin()");
+        assertFalse(CreateJenkinsFile.rootJenkinsfileIsMissing(modulePom, root.toString(), true));
     }
 
     @Test

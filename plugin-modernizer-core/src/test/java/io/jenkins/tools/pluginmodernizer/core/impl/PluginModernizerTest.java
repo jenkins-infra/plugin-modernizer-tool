@@ -1,8 +1,11 @@
 package io.jenkins.tools.pluginmodernizer.core.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -15,6 +18,8 @@ import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
+import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
+import io.jenkins.tools.pluginmodernizer.core.model.OptOutPluginsData;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
 import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
@@ -553,10 +558,110 @@ class PluginModernizerTest {
                 .equals("Plugin test-plugin has errors. Will not process this plugin.")));
     }
 
+    @Test
+    void testDryRunWithModifiedFilesDropsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(true, false, Set.of("pom.xml"));
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager).remove(Path.of("test-plugin"), CacheManager.PLUGIN_METADATA_CACHE_KEY);
+        // The metadata in memory is still used by the rest of the run
+        verify(plugin, never()).setMetadata(any());
+    }
+
+    @Test
+    void testDryRunWithoutChangesKeepsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(true, false, Set.of());
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager, never()).remove(any(), any());
+    }
+
+    @Test
+    void testDryRunOfLocalPluginKeepsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(true, true, Set.of("pom.xml"));
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager, never()).remove(any(), any());
+    }
+
+    @Test
+    void testNormalRunKeepsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(false, false, Set.of("pom.xml"));
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager, never()).remove(any(), any());
+    }
+
+    private Plugin processPluginWithCachedMetadata(boolean dryRun, boolean local, Set<String> modifiedFiles)
+            throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        OptOutPluginsData optOutPluginsData = mock(OptOutPluginsData.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.isLocal()).thenReturn(local);
+        when(plugin.hasMetadata()).thenReturn(true);
+        when(plugin.getMetadata()).thenReturn(metadata);
+        when(plugin.getModifiedFiles()).thenReturn(Set.of());
+        when(metadata.getJdks()).thenReturn(Set.of(JDK.JAVA_21));
+        when(metadata.getJenkinsVersion()).thenReturn("2.479.3");
+        when(metadata.getProperties()).thenReturn(Map.of());
+        when(pluginService.existsInUpdateCenter(plugin)).thenReturn(true);
+        when(pluginService.getOptOutPluginsData()).thenReturn(optOutPluginsData);
+        when(optOutPluginsData.getOptedOutPlugins()).thenReturn(List.of());
+        when(config.isDryRun()).thenReturn(dryRun);
+        when(config.isSkipMetadata()).thenReturn(true);
+        // The modified files are only known once the changes are collected by the commit step
+        doAnswer(invocation -> {
+                    when(plugin.getModifiedFiles()).thenReturn(modifiedFiles);
+                    return null;
+                })
+                .when(plugin)
+                .commit(ghService);
+
+        java.lang.reflect.Method process = PluginModernizer.class.getDeclaredMethod("process", Plugin.class);
+        process.setAccessible(true);
+        process.invoke(pluginModernizer, plugin);
+
+        verify(plugin).commit(ghService);
+        verify(plugin, never()).addError(any(), any());
+        return plugin;
+    }
+
     private Recipe createMockRecipe(String name, String description) {
         Recipe recipe = mock(Recipe.class);
         when(recipe.getName()).thenReturn(name);
         when(recipe.getDescription()).thenReturn(description);
         return recipe;
+    }
+
+    @Test
+    void dryRunDoesNotNeedTheOptOutList() {
+        Plugin plugin = Plugin.build("badge");
+        when(config.isDryRun()).thenReturn(true);
+        // The list cannot be downloaded, as when the network times out
+        when(pluginService.getOptOutPluginsData()).thenThrow(new ModernizerException("Unable to fetch data"));
+
+        assertFalse(pluginModernizer.isOptedOut(plugin));
+        verify(pluginService, never()).getOptOutPluginsData();
+    }
+
+    @Test
+    void realRunChecksTheOptOutList() {
+        OptOutPluginsData optOut = mock(OptOutPluginsData.class);
+        when(optOut.getOptedOutPlugins()).thenReturn(List.of("badge"));
+        when(pluginService.getOptOutPluginsData()).thenReturn(optOut);
+        when(config.isDryRun()).thenReturn(false);
+
+        assertTrue(pluginModernizer.isOptedOut(Plugin.build("badge")));
+        assertFalse(pluginModernizer.isOptedOut(Plugin.build("timestamper")));
+    }
+
+    @Test
+    void realRunStillFailsWhenTheOptOutListCannotBeDownloaded() {
+        // Without the list a real run could open a pull request on a plugin that opted out, so it must not continue
+        when(config.isDryRun()).thenReturn(false);
+        when(pluginService.getOptOutPluginsData()).thenThrow(new ModernizerException("Unable to fetch data"));
+
+        assertThrows(ModernizerException.class, () -> pluginModernizer.isOptedOut(Plugin.build("badge")));
     }
 }
