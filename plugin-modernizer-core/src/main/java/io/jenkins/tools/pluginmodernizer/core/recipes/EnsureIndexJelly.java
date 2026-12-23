@@ -128,6 +128,16 @@ public class EnsureIndexJelly extends ScanningRecipe<EnsureIndexJelly.ShouldCrea
     }
 
     /**
+     * Escape text embedded in generated Jelly/XML so entities such as {@code &} stay valid.
+     */
+    static String escapeJellyText(String text) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /**
      * Accumulator to know if the file should be created or not and with which description.
      */
     public static class ShouldCreate {
@@ -145,10 +155,11 @@ public class EnsureIndexJelly extends ScanningRecipe<EnsureIndexJelly.ShouldCrea
             if (shouldCreate.jelliesPath.contains(plugin.getKey())) {
                 continue;
             }
-            LOG.info("Creating index.jelly at " + plugin.getKey() + " with description " + plugin.getValue());
+            String description = escapeJellyText(plugin.getValue());
+            LOG.info("Creating index.jelly at " + plugin.getKey() + " with description " + description);
             generated.add(PlainText.builder()
                     .sourcePath(plugin.getKey())
-                    .text(JELLY_FILE.replace("DESCRIPTION", plugin.getValue()))
+                    .text(JELLY_FILE.replace("DESCRIPTION", description))
                     .build());
         }
         return generated;
