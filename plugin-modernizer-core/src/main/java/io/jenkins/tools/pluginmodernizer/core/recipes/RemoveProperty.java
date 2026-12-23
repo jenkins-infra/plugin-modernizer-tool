@@ -74,7 +74,9 @@ public class RemoveProperty extends ScanningRecipe<Map<String, String>> {
         return new MavenIsoVisitor<>() {
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                if (!acc.containsKey(propertyName) && tag.getName().equals(propertyName)) {
+                if (!acc.containsKey(propertyName)
+                        && isPropertyTag()
+                        && tag.getName().equals(propertyName)) {
                     doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
                     maybeUpdateModel();
                 }
