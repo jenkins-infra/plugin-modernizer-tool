@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
 
 /**
- * Plugin option that are mutually exclusive.
+ * Plugin selection options.
  */
 public final class PluginOptions implements IOption {
 
@@ -73,21 +73,8 @@ public final class PluginOptions implements IOption {
                     "Process the plugins of a maintainer. With a Jenkins account ID, or PLUGIN_MODERNIZER_MAINTAINER, the plugins listing it as developer in the update center. Otherwise the plugins whose repository the user of the GitHub token can push to.")
     private String maintainedBy;
 
-    /**
-     * Keep only the plugins with one of these labels
-     */
-    @CommandLine.Option(
-            names = {"--label"},
-            split = ",",
-            paramLabel = "<label>",
-            description =
-                    "Keep only the plugins with one of these labels in the update center, like api-plugin. The labels come from the topics of the repositories.")
-    private List<String> labels;
-
     @Override
     public void config(Config.Builder builder) {
-        builder.withPluginLabels(
-                labels == null ? List.of() : labels.stream().map(String::strip).toList());
         if (maintainedBy != null) {
             if (topPluginsCount > 0
                     || (plugins != null && !plugins.isEmpty())

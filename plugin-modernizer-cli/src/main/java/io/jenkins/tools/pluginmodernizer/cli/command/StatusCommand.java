@@ -6,6 +6,7 @@ import io.jenkins.tools.pluginmodernizer.cli.VersionProvider;
 import io.jenkins.tools.pluginmodernizer.cli.options.EnvOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GitHubOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GlobalOptions;
+import io.jenkins.tools.pluginmodernizer.cli.options.PluginLabelOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.PluginOptions;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
@@ -35,7 +36,15 @@ public class StatusCommand implements ICommand {
     private static final Logger LOG = LoggerFactory.getLogger(StatusCommand.class);
 
     @CommandLine.ArgGroup(exclusive = false, multiplicity = "1")
-    private PluginOptions pluginOptions;
+    private Selection selection;
+
+    static class Selection {
+        @CommandLine.ArgGroup(exclusive = false)
+        PluginOptions plugins = new PluginOptions();
+
+        @CommandLine.ArgGroup
+        PluginLabelOptions labels = new PluginLabelOptions();
+    }
 
     @CommandLine.Option(
             names = {"--json"},
@@ -61,7 +70,8 @@ public class StatusCommand implements ICommand {
         options.config(builder);
         envOptions.config(builder);
         githubOptions.config(builder);
-        pluginOptions.config(builder);
+        selection.plugins.config(builder);
+        selection.labels.config(builder);
         return builder.withRecipe(Settings.FETCH_METADATA_RECIPE)
                 .withDryRun(true)
                 .build();

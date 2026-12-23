@@ -61,11 +61,9 @@ public class AddDetachedPluginDependency extends ScanningRecipe<Set<String>> {
             @Override
             public J.Import visitImport(J.Import importStmt, ExecutionContext ctx) {
                 String importedClass = importStmt.getTypeName();
-                String importedPackage = importedClass.substring(0, importedClass.lastIndexOf('.'));
 
                 for (DetachedPlugins plugin : DetachedPlugins.values()) {
-                    if (plugin.getPackageName().contains(importedPackage)
-                            || plugin.getClassNames().contains(importedClass)) {
+                    if (plugin.provides(importedClass)) {
                         // Only add if jenkins version past lastCoreRelease
                         if (new ComparableVersion(jenkinsVersion)
                                         .compareTo(new ComparableVersion(plugin.getLastCoreRelease()))
@@ -89,6 +87,10 @@ public class AddDetachedPluginDependency extends ScanningRecipe<Set<String>> {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                 for (String pluginId : acc) {
+                    // A detached plugin must not depend on itself
+                    if (pluginId.equals(getResolutionResult().getPom().getArtifactId())) {
+                        continue;
+                    }
                     DetachedPlugins plugin =
                             DetachedPlugins.valueOf(pluginId.toUpperCase().replace("-", "_"));
                     document = (Xml.Document) new AddDependency(

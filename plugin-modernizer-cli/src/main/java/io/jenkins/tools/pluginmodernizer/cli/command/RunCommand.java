@@ -5,6 +5,7 @@ import io.jenkins.tools.pluginmodernizer.cli.converter.RecipeConverter;
 import io.jenkins.tools.pluginmodernizer.cli.options.EnvOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GitHubOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GlobalOptions;
+import io.jenkins.tools.pluginmodernizer.cli.options.PluginLabelOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.PluginOptions;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.impl.PluginModernizer;
@@ -34,6 +35,9 @@ public class RunCommand implements ICommand {
      */
     @CommandLine.ArgGroup
     private PluginOptions pluginOptions;
+
+    @CommandLine.Mixin
+    private PluginLabelOptions pluginLabels;
 
     /**
      * Recipe to be applied
@@ -105,6 +109,7 @@ public class RunCommand implements ICommand {
             pluginOptions = new PluginOptions();
         }
         pluginOptions.config(builder);
+        pluginLabels.config(builder);
         githubOptions.config(builder);
         return builder.withRecipe(recipe)
                 .withDraft(draft)

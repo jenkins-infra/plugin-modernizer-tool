@@ -93,6 +93,9 @@ public class InteractiveApp extends ToolkitApp {
     static final Color NAVY = Color.rgb(51, 80, 97);
     static final Color SKY = Color.rgb(129, 176, 196);
     private static final Color ORANGE = Color.rgb(230, 130, 40);
+    /** Border color for the pane that currently has keyboard focus. */
+    static final Color FOCUS_BORDER = ORANGE;
+
     private static final Color LIGHT_BLUE = Color.rgb(160, 210, 235);
     private static final Color JENKINS_RED = Color.rgb(210, 73, 57);
     private static final Color ACCENT = SKY;
@@ -463,7 +466,7 @@ public class InteractiveApp extends ToolkitApp {
                     }
                 }
                 hints.add(new String[] {"/", "filter by label"});
-                hints.add(new String[] {"r", "reload"});
+                hints.add(new String[] {"r", "reload my plugins"});
                 hints.add(new String[] {"esc", pluginFilter.isEmpty() ? "back" : "clear filter"});
             }
             case APPLY_PLUGINS -> {
@@ -822,24 +825,64 @@ public class InteractiveApp extends ToolkitApp {
     }
 
     /**
+     * Wraps text on word boundaries for multi-line table cells and dialogs.
+     */
+    static List<String> wrapTextLines(String text, int width) {
+        if (width < 1) {
+            return List.of(text == null ? "" : text);
+        }
+        String stripped = text == null ? "" : text.strip();
+        if (stripped.isEmpty()) {
+            return List.of("");
+        }
+        List<String> lines = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        int used = 0;
+        for (String word : stripped.split("\\s+")) {
+            int length = word.length();
+            if (used > 0 && used + 1 + length > width) {
+                lines.add(current.toString());
+                current.setLength(0);
+                used = 0;
+            }
+            if (used > 0) {
+                current.append(' ');
+                used++;
+            }
+            while (length > width) {
+                if (!current.isEmpty()) {
+                    lines.add(current.toString());
+                    current.setLength(0);
+                    used = 0;
+                }
+                lines.add(word.substring(0, width));
+                word = word.substring(width);
+                length = word.length();
+            }
+            current.append(word);
+            used += length;
+        }
+        if (!current.isEmpty()) {
+            lines.add(current.toString());
+        }
+        return lines;
+    }
+
+    static String wrapText(String text, int width) {
+        return String.join("\n", wrapTextLines(text, width));
+    }
+
+    /**
      * Lines a text takes once wrapped on words, to size the dialog
      */
     static int wrappedLines(String text, int width) {
-        int lines = 1;
-        int used = 0;
-        for (String word : text.strip().split("\\s+")) {
-            int length = word.length();
-            if (used > 0 && used + 1 + length > width) {
-                lines++;
-                used = 0;
-            }
-            used += (used > 0 ? 1 : 0) + length;
-            while (used > width) {
-                lines++;
-                used -= width;
-            }
-        }
-        return lines;
+        return wrapTextLines(text, width).size();
+    }
+
+    private int myPluginsMessageWidth() {
+        Size size = terminalSize();
+        int width = size == null ? MIN_WIDTH : size.width();
+        return Math.max(20, width - 6);
     }
 
     private void openDetails(Task task) {
@@ -986,7 +1029,9 @@ public class InteractiveApp extends ToolkitApp {
         List<RecipeInfo> shown = recipes.stream()
                 .filter(recipe -> query.isEmpty()
                         || recipe.name().toLowerCase(Locale.ROOT).contains(query)
-                        || recipe.description().toLowerCase(Locale.ROOT).contains(query))
+                        || recipe.description().toLowerCase(Locale.ROOT).contains(query)
+                        || recipe.tags().stream()
+                                .anyMatch(tag -> tag.toLowerCase(Locale.ROOT).contains(query)))
                 .toList();
         shownRecipes = shown;
         int nameWidth = Math.min(
@@ -1465,20 +1510,18 @@ public class InteractiveApp extends ToolkitApp {
     private Element statusLine(Action action) {
         String focused = focusedId();
         String path = " " + action.label();
-        if (focused != null
-                && !focused.equals(ACTIONS)
-                && !focused.equals(PLUGIN)
-                && !focused.equals(STATUS)
-                && !focused.equals(MY_PLUGINS)
-                && !focused.equals(STATUS_INPUT)
-                && !focused.equals(RECIPES)
-                && !focused.equals(DOCTOR)) {
-            path += " › "
-                    + switch (focused) {
-                        case PROMPT -> prompt.name().toLowerCase(Locale.ROOT).replace('_', '-');
-                        case APPLY_PLUGINS, APPLY_DRY_RUN -> "apply " + applyRecipe.name();
-                        default -> focused;
-                    };
+        if (focused != null) {
+            String pane = focusedPaneLabel(focused);
+            if (pane == null) {
+                pane = switch (focused) {
+                    case PROMPT -> prompt.name().toLowerCase(Locale.ROOT).replace('_', '-');
+                    case APPLY_PLUGINS, APPLY_DRY_RUN -> "Apply " + applyRecipe.name();
+                    default -> null;
+                };
+            }
+            if (pane != null) {
+                path += " › " + pane;
+            }
         }
         boolean showFlash = flash != null && Instant.now().isBefore(flashUntil);
         return row(
@@ -2107,7 +2150,7 @@ public class InteractiveApp extends ToolkitApp {
             String message = myPluginsLoading
                     ? "Loading your plugins and their health scores…"
                     : myPluginsError != null
-                            ? myPluginsError
+                            ? wrapText(myPluginsError, myPluginsMessageWidth())
                             : all.isEmpty() ? "No plugin found" : "No plugin matches " + query.strip();
             rows.add(Row.from(
                     Cell.from(message).style(Style.EMPTY.fg(myPluginsError != null ? Color.YELLOW : Color.GRAY)),
@@ -2669,7 +2712,25 @@ public class InteractiveApp extends ToolkitApp {
     }
 
     private Color borderColor(String id) {
-        return id.equals(focusedId()) ? ACCENT : Color.DARK_GRAY;
+        return id.equals(focusedId()) ? FOCUS_BORDER : Color.DARK_GRAY;
+    }
+
+    static String focusedPaneLabel(String focusedId) {
+        if (focusedId == null) {
+            return null;
+        }
+        return switch (focusedId) {
+            case ACTIONS -> "Actions";
+            case MY_PLUGINS -> "My plugins";
+            case RECIPES -> "Recipes";
+            case DOCTOR -> "Doctor";
+            case PLUGIN -> "Fetch metadata";
+            case STATUS, STATUS_INPUT -> "Plugin status";
+            case TASKS -> "Tasks";
+            case LOGS -> "Logs";
+            case TASK_DETAILS -> "Task details";
+            default -> null;
+        };
     }
 
     /**
