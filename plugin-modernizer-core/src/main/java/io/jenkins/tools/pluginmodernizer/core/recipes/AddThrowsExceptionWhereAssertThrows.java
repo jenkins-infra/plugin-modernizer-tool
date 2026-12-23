@@ -72,6 +72,18 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
                                 || method.getThrows().stream()
                                         .noneMatch(t -> t.getType() != null
                                                 && t.getType().toString().equals("java.lang.Exception"))) {
+                            // Replacing Throwable with Exception can make a method uncompilable when it throws a
+                            // checked type that extends Throwable directly.
+                            if (method.getThrows() != null
+                                    && method.getThrows().stream()
+                                            .anyMatch(t -> t.getType() != null
+                                                    && (t.getType().toString().equals("java.lang.Throwable")
+                                                            || t.toString().equals("Throwable")))) {
+                                LOG.warn(
+                                        "Preserving existing 'throws Throwable' on method {} because replacing it with 'throws Exception' could make the method uncompilable.",
+                                        method.getSimpleName());
+                                return method;
+                            }
                             // Add 'throws Exception'
                             List<NameTree> newThrows = new ArrayList<>();
                             newThrows.add(new JRightPadded<>(

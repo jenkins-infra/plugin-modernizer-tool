@@ -147,4 +147,27 @@ public class AddThrowsExceptionWhereAssertThrowsTest implements RewriteTest {
                         }
                         """));
     }
+
+    @Test
+    void shouldPreserveThrowsThrowable() {
+        rewriteRun(
+                spec -> spec.recipe(new AddThrowsExceptionWhereAssertThrows()),
+                // language=java
+                java("""
+                        import static org.junit.jupiter.api.Assertions.assertThrows;
+                        import org.junit.jupiter.api.Test;
+
+                        public class MyTest {
+                            @Test
+                            public void testSomething() throws Throwable {
+                                assertThrows(Exception.class, () -> {
+                                  //someMethod();
+                                });
+                                throw new CustomThrowable();
+                            }
+
+                            static class CustomThrowable extends Throwable {}
+                        }
+                        """));
+    }
 }
