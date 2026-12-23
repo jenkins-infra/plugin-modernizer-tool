@@ -64,26 +64,29 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
             return document;
         }
         Xml.Tag versionTag = bomTag.getChild("version").orElseThrow();
-        Xml.Tag getProperties = getProperties(document);
+        Xml.Tag properties = document.getRoot().getChild("properties").orElse(null);
 
         String artifactId =
                 bomTag.getChild("artifactId").orElseThrow().getValue().orElseThrow();
         String version = bomTag.getChild("version").orElseThrow().getValue().orElseThrow();
+        if (properties == null && (artifactId.contains("${") || version.contains("${"))) {
+            LOG.warn("Cannot resolve BOM coordinates because the POM has no properties section");
+            return document;
+        }
         Xml.Tag versionProperty = null;
         if (version.contains("${")) {
-            versionProperty = getProperties
+            versionProperty = properties
                     .getChild(version.substring(2, version.length() - 1))
                     .orElse(null);
             version = versionProperty != null ? versionProperty.getValue().orElseThrow() : null;
         }
         LOG.debug("Updating bom version from {} to latest.release", version);
         if (artifactId.equals("bom-${jenkins.baseline}.x")) {
-            artifactId =
-                    "bom-" + getProperties.getChildValue("jenkins.baseline").orElseThrow() + ".x";
+            artifactId = "bom-" + properties.getChildValue("jenkins.baseline").orElseThrow() + ".x";
         }
 
         if (artifactId.contains("${")) {
-            artifactId = getProperties
+            artifactId = properties
                     .getChildValue(artifactId.substring(2, artifactId.length() - 1))
                     .orElseThrow();
         }
@@ -184,14 +187,5 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
         } else {
             return latestBomReleaseComparator.upgrade(currentVersion, versions).orElse(null);
         }
-    }
-
-    /**
-     * Get the properties tag from the document
-     * @param document The document
-     * @return The properties tag
-     */
-    private Xml.Tag getProperties(Xml.Document document) {
-        return document.getRoot().getChild("properties").orElseThrow();
     }
 }

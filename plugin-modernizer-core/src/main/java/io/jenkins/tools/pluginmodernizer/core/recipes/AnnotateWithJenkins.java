@@ -145,8 +145,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, String>> {
                                     if (statement instanceof J.VariableDeclarations) {
                                         J.VariableDeclarations varDecl = (J.VariableDeclarations) statement;
                                         for (J.VariableDeclarations.NamedVariable var : varDecl.getVariables()) {
-                                            JavaType.FullyQualified type = (JavaType.FullyQualified) var.getType();
-                                            if (type != null
+                                            if (var.getType() instanceof JavaType.FullyQualified type
                                                     && type.getFullyQualifiedName()
                                                             .equals("org.jvnet.hudson.test.JenkinsRule")
                                                     && varDecl.getLeadingAnnotations().stream()

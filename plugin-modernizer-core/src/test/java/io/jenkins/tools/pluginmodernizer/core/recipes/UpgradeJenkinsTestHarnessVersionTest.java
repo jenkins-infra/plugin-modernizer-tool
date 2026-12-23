@@ -95,6 +95,51 @@ public class UpgradeJenkinsTestHarnessVersionTest implements RewriteTest {
     }
 
     @Test
+    void testDoesNotDowngradeNewerConfiguredVersion() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new UpgradeJenkinsTestHarnessVersion("2.440.3"))
+                        .expectedCyclesThatMakeChanges(0),
+                // language=xml
+                pomXml("""
+                        <project>
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>example</artifactId>
+                          <version>1.0.0</version>
+                          <properties>
+                            <jenkins-test-harness.version>2589.v1b_b_c221c5335</jenkins-test-harness.version>
+                          </properties>
+                        </project>
+                        """));
+    }
+
+    @Test
+    void testDoesNotDowngradeNewerProfileConfiguredVersion() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new UpgradeJenkinsTestHarnessVersion("2.440.3"))
+                        .expectedCyclesThatMakeChanges(0),
+                // language=xml
+                pomXml("""
+                        <project>
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>example</artifactId>
+                          <version>1.0.0</version>
+                          <profiles>
+                            <profile>
+                              <id>newer-test-harness</id>
+                              <properties>
+                                <jenkins-test-harness.version>2589.v1b_b_c221c5335</jenkins-test-harness.version>
+                              </properties>
+                            </profile>
+                          </profiles>
+                        </project>
+                        """));
+    }
+
+    @Test
     void testPerformUpgradePropertyAndRemoveDependencyWithoutBom() {
         rewriteRun(
                 spec -> spec.executionContext(Utils.getMavenExecutionContext())

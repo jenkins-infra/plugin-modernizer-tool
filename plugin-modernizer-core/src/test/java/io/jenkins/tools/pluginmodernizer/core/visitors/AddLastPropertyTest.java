@@ -88,4 +88,80 @@ public class AddLastPropertyTest implements RewriteTest {
                  </project>
                  """));
     }
+
+    @Test
+    void addPropertyToEmptyPropertiesTag() {
+        rewriteRun(
+                spec -> spec.recipe(toRecipe(() -> new MavenIsoVisitor<>() {
+                    @Override
+                    public Xml.Document visitDocument(Xml.Document x, ExecutionContext ctx) {
+                        doAfterVisit(new AddLastPropertyVisitor("jenkins.baseline", "2.440"));
+                        return super.visitDocument(x, ctx);
+                    }
+                })),
+                // language=xml
+                pomXml("""
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <properties></properties>
+                 </project>
+                 """, """
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <properties>
+                       <jenkins.baseline>2.440</jenkins.baseline>
+                   </properties>
+                 </project>
+                 """));
+    }
+
+    @Test
+    void addPropertyToSelfClosingPropertiesTag() {
+        rewriteRun(
+                spec -> spec.recipe(toRecipe(() -> new MavenIsoVisitor<>() {
+                    @Override
+                    public Xml.Document visitDocument(Xml.Document x, ExecutionContext ctx) {
+                        doAfterVisit(new AddLastPropertyVisitor("jenkins.baseline", "2.440"));
+                        return super.visitDocument(x, ctx);
+                    }
+                })),
+                // language=xml
+                pomXml("""
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <properties/>
+                 </project>
+                 """, """
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <properties>
+                       <jenkins.baseline>2.440</jenkins.baseline>
+                   </properties>
+                 </project>
+                 """));
+    }
 }

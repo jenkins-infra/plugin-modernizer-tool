@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.github;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -255,7 +256,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         GHRepository fork = Mockito.mock(GHRepository.class);
         GHMyself myself = Mockito.mock(GHMyself.class);
 
@@ -272,7 +272,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         GHRepository fork = Mockito.mock(GHRepository.class);
         GHMyself myself = Mockito.mock(GHMyself.class);
 
@@ -288,7 +287,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         GHMyself myself = Mockito.mock(GHMyself.class);
 
         doReturn("fake-repo").when(plugin).getRepositoryName();
@@ -304,7 +302,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         GHMyself myself = Mockito.mock(GHMyself.class);
 
         doReturn(myself).when(github).getMyself();
@@ -388,7 +385,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         doReturn("fake-repo").when(repository).getName();
         doReturn(Mockito.mock(URL.class)).when(fork).getHtmlUrl();
         doReturn(repository).when(plugin).getRemoteRepository(eq(service));
@@ -419,7 +415,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         doReturn("metadata-plugin-modernizer").when(repository).getName();
         doReturn(Mockito.mock(URL.class)).when(fork).getHtmlUrl();
         doReturn(repository).when(plugin).getRemoteMetadataRepository(eq(service));
@@ -449,7 +444,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         doReturn(repository).when(fork).getParent();
         doReturn("fake-repo").when(repository).getName();
         doReturn(Mockito.mock(URL.class)).when(fork).getHtmlUrl();
@@ -479,7 +473,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         doReturn(repository).when(fork).getParent();
         doReturn("metadata-plugin-modernizer").when(repository).getName();
         doReturn(Mockito.mock(URL.class)).when(fork).getHtmlUrl();
@@ -510,7 +503,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         doReturn(other).when(fork).getParent();
         doReturn("fake-repo").when(repository).getName();
         doReturn(repository).when(plugin).getRemoteRepository(eq(service));
@@ -534,7 +526,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         doReturn(other).when(fork).getParent();
         doReturn("metadata-plugin-modernizer").when(repository).getName();
         doReturn(repository).when(plugin).getRemoteMetadataRepository(eq(service));
@@ -735,7 +726,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         GHRepository fork = Mockito.mock(GHRepository.class);
         GHMyself myself = Mockito.mock(GHMyself.class);
 
@@ -753,7 +743,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         GHRepository repository = Mockito.mock(GHRepository.class);
         GHRepository fork = Mockito.mock(GHRepository.class);
         GHMyself myself = Mockito.mock(GHMyself.class);
@@ -783,11 +772,44 @@ public class GHServiceTest {
     }
 
     @Test
+    public void shouldHandleOpenPullRequestWithDeletedSourceRepository() throws Exception {
+
+        doReturn("fake-owner").when(config).getGithubOwner();
+
+        GHRepository repository = Mockito.mock(GHRepository.class);
+        GHRepository fork = Mockito.mock(GHRepository.class);
+        GHMyself myself = Mockito.mock(GHMyself.class);
+        GHPullRequest pr = Mockito.mock(GHPullRequest.class);
+        GHCommitPointer head = Mockito.mock(GHCommitPointer.class);
+        GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
+
+        doReturn("fake-repo").when(plugin).getRepositoryName();
+        doReturn(myself).when(github).getMyself();
+        doReturn(fork).when(myself).getRepository(eq("fake-repo"));
+        doReturn(repository).when(plugin).getRemoteRepository(eq(service));
+        doReturn(fork).when(plugin).getRemoteForkRepository(eq(service));
+
+        doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
+        doReturn(false).when(fork).isFork();
+
+        doReturn(head).when(pr).getHead();
+        doReturn(null).when(head).getRepository();
+
+        doReturn(prQuery).when(repository).queryPullRequests();
+        doReturn(prQuery).when(prQuery).state(eq(GHIssueState.OPEN));
+        doReturn(prQueryList).when(prQuery).list();
+        doReturn(List.of(pr)).when(prQueryList).toList();
+
+        assertDoesNotThrow(() -> service.deleteFork(plugin));
+        verify(fork, never()).delete();
+    }
+
+    @Test
     public void shouldNotDeleteRepoIfNotAFork() throws Exception {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         GHRepository repository = Mockito.mock(GHRepository.class);
         GHRepository fork = Mockito.mock(GHRepository.class);
         GHMyself myself = Mockito.mock(GHMyself.class);
@@ -825,7 +847,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         GHRepository repository = Mockito.mock(GHRepository.class);
         GHRepository fork = Mockito.mock(GHRepository.class);
         GHMyself myself = Mockito.mock(GHMyself.class);
@@ -866,7 +887,6 @@ public class GHServiceTest {
 
         // Mock
         doReturn("fake-owner").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppId();
         GHRepository repository = Mockito.mock(GHRepository.class);
         GHRepository fork = Mockito.mock(GHRepository.class);
         GHMyself myself = Mockito.mock(GHMyself.class);
@@ -1113,7 +1133,6 @@ public class GHServiceTest {
         doReturn(recipe).when(config).getRecipe();
         doReturn("recipe1").when(recipe).getName();
         doReturn("test").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppTargetInstallationId();
         doReturn(false).when(config).isDraft();
         doReturn(true).when(plugin).hasChangesPushed();
         doReturn("main").when(repository).getDefaultBranch();
@@ -1166,7 +1185,6 @@ public class GHServiceTest {
         GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
 
         doReturn("example").when(plugin).getName();
-        doReturn(null).when(config).getGithubAppTargetInstallationId();
         doReturn(false).when(config).isDraft();
         doReturn(true).when(plugin).hasMetadataChangesPushed();
         doReturn(repository).when(plugin).getRemoteMetadataRepository(eq(service));
@@ -1215,7 +1233,6 @@ public class GHServiceTest {
         doReturn(recipe).when(config).getRecipe();
         doReturn("recipe1").when(recipe).getName();
         doReturn("test").when(config).getGithubOwner();
-        doReturn(null).when(config).getGithubAppTargetInstallationId();
         doReturn(true).when(config).isDraft();
         doReturn(true).when(plugin).hasChangesPushed();
         doReturn(repository).when(plugin).getRemoteRepository(eq(service));
@@ -1255,7 +1272,6 @@ public class GHServiceTest {
         doReturn(true).when(plugin).hasChangesPushed();
 
         doReturn(repository).when(plugin).getRemoteRepository(eq(service));
-        Mockito.lenient().doReturn(null).when(config).getGithubAppTargetInstallationId();
         doReturn(Config.DuplicatePrStrategy.SKIP).when(config).getDuplicatePrStrategy();
 
         // Mock finding existing PR
@@ -1292,7 +1308,6 @@ public class GHServiceTest {
         doReturn("main").when(repository).getDefaultBranch();
         doReturn(true).when(plugin).hasChangesPushed();
         doReturn(repository).when(plugin).getRemoteRepository(eq(service));
-        doReturn(null).when(config).getGithubAppTargetInstallationId();
 
         // Mock NOT finding existing PR
         doReturn(prQuery).when(repository).queryPullRequests();
@@ -1325,7 +1340,6 @@ public class GHServiceTest {
         doReturn(false).when(plugin).isLocal();
         doReturn(false).when(config).isDryRun();
         doReturn(false).when(config).isFetchMetadataOnly();
-        doReturn(null).when(config).getGithubAppId();
         doReturn("fake-owner").when(config).getGithubOwner();
         doReturn("fake-repo").when(plugin).getRepositoryName();
         doThrow(new GHFileNotFoundException()).when(github).getOrganization("fake-owner");

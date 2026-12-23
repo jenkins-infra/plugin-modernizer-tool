@@ -699,7 +699,8 @@ public class Plugin {
                 "Compiling plugin {} with JDK {} ... Please be patient",
                 name,
                 this.getJDK().getMajor());
-        maven.invokeGoal(this, "compile", "-Dhpi.validate.skip=true", "-Dmaven.antrun.skip=true");
+        maven.invokeGoal(
+                this, "compile", "-Dhpi.validate.skip=true", "-Dmaven.antrun.skip=true", "-Dmaven.javadoc.skip=true");
         if (!hasErrors()) {
             LOG.info("Done");
         }
@@ -721,7 +722,8 @@ public class Plugin {
                 "-Pquick-build",
                 "-Denforcer.skip=true",
                 "-Dhpi.validate.skip=true",
-                "-Dmaven.antrun.skip=true");
+                "-Dmaven.antrun.skip=true",
+                "-Dmaven.javadoc.skip=true");
         if (!hasErrors()) {
             LOG.info("Done");
         }
@@ -740,7 +742,15 @@ public class Plugin {
                 "Verifying plugin {} with JDK {}... Please be patient",
                 name,
                 this.getJDK().getMajor());
-        maven.invokeGoal(this, "verify");
+        maven.invokeGoal(
+                this,
+                "verify",
+                "-Dhpi.validate.skip=true",
+                "-Dmaven.antrun.skip=true",
+                "-Dmaven.javadoc.skip=true",
+                "-Dcheckstyle.skip=true",
+                "-Denforcer.skip=true",
+                "-Dspotbugs.skip=true");
         LOG.info("Done");
     }
 
@@ -781,27 +791,31 @@ public class Plugin {
     }
 
     /**
+     * Static parse of the pom file and check for patterns preventing a minimal build
+     * @return The precondition errors applicable to the current working tree
+     */
+    public Set<PreconditionError> findPreconditionErrors() {
+        XPath xpath = XPathFactory.newInstance().newXPath();
+        Document document = staticPomParse(getLocalRepository().resolve("pom.xml"));
+        return Arrays.stream(PreconditionError.values())
+                .filter(error -> error.isApplicable(this, document, xpath))
+                .collect(Collectors.toSet());
+    }
+
+    /**
      * Collect plugin metadata
      * @param maven The maven invoker instance
      */
     public void collectMetadata(MavenInvoker maven) {
 
-        XPathFactory xPathFactory = XPathFactory.newInstance();
-        XPath xpath = xPathFactory.newXPath();
-
-        // Static parse of the pom file and check for pattern preventing minimal build
-        Path pom = getLocalRepository().resolve("pom.xml");
         if (!getLocalRepository().resolve("target").toFile().mkdir()) {
             LOG.trace("Failed to create target directory for plugin {}", name);
         }
-        Document document = staticPomParse(pom);
 
         // Collect precondition errors
         PluginMetadata pluginMetadata = new PluginMetadata();
         pluginMetadata.setCacheManager(buildPluginTargetDirectoryCacheManager());
-        pluginMetadata.setErrors(Arrays.stream(PreconditionError.values())
-                .filter(error -> error.isApplicable(document, xpath))
-                .collect(Collectors.toSet()));
+        pluginMetadata.setErrors(findPreconditionErrors());
 
         if (!pluginMetadata.getErrors().isEmpty()) {
             LOG.debug("Precondition errors found for plugin {}", name);

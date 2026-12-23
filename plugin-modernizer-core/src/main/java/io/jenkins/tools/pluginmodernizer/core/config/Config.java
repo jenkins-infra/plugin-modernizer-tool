@@ -19,10 +19,14 @@ public class Config {
     private final String version;
     private final List<Plugin> plugins;
     private final int topPluginsCount;
-    private final Recipe recipe;
+    private final String maintainer;
+    private final boolean maintainedPlugins;
+    private final List<String> pluginLabels;
+    private volatile Recipe recipe;
     private final URL jenkinsUpdateCenter;
     private final URL jenkinsPluginVersions;
     private final URL pluginHealthScore;
+    private final URL githubPermissionsReport;
     private final URL pluginStatsInstallations;
     private final URL optOutPlugins;
     private final URL githubApiUrl;
@@ -32,29 +36,27 @@ public class Config {
     private final Path mavenLocalRepo;
     private final boolean skipMetadata;
     private final boolean overrideOptOutPlugins;
-    private final boolean dryRun;
+    private volatile boolean dryRun;
     private final boolean draft;
     private final boolean removeForks;
     private final String githubOwner;
-    private final Long githubAppId;
-    private final Long githubAppSourceInstallationId;
-    private final Long githubAppTargetInstallationId;
     private final Path sshPrivateKey;
     private final DuplicatePrStrategy duplicatePrStrategy;
 
     private Config(
             String version,
             String githubOwner,
-            Long githubAppId,
-            Long githubAppSourceInstallationId,
-            Long githubAppTargetInstallationId,
             Path sshPrivateKey,
             List<Plugin> plugins,
             int topPluginsCount,
+            String maintainer,
+            boolean maintainedPlugins,
+            List<String> pluginLabels,
             Recipe recipe,
             URL jenkinsUpdateCenter,
             URL jenkinsPluginVersions,
             URL pluginHealthScore,
+            URL githubPermissionsReport,
             URL pluginStatsInstallations,
             URL optOutPlugins,
             URL githubApiUrl,
@@ -70,16 +72,17 @@ public class Config {
             DuplicatePrStrategy duplicatePrStrategy) {
         this.version = version;
         this.githubOwner = githubOwner;
-        this.githubAppId = githubAppId;
-        this.githubAppSourceInstallationId = githubAppSourceInstallationId;
-        this.githubAppTargetInstallationId = githubAppTargetInstallationId;
         this.sshPrivateKey = sshPrivateKey;
         this.plugins = plugins;
         this.topPluginsCount = topPluginsCount;
+        this.maintainer = maintainer;
+        this.maintainedPlugins = maintainedPlugins;
+        this.pluginLabels = pluginLabels == null ? List.of() : List.copyOf(pluginLabels);
         this.recipe = recipe;
         this.jenkinsUpdateCenter = jenkinsUpdateCenter;
         this.jenkinsPluginVersions = jenkinsPluginVersions;
         this.pluginHealthScore = pluginHealthScore;
+        this.githubPermissionsReport = githubPermissionsReport;
         this.pluginStatsInstallations = pluginStatsInstallations;
         this.optOutPlugins = optOutPlugins;
         this.githubApiUrl = githubApiUrl;
@@ -103,18 +106,6 @@ public class Config {
         return githubOwner;
     }
 
-    public Long getGithubAppId() {
-        return githubAppId;
-    }
-
-    public Long getGithubAppSourceInstallationId() {
-        return githubAppSourceInstallationId;
-    }
-
-    public Long getGithubAppTargetInstallationId() {
-        return githubAppTargetInstallationId;
-    }
-
     public Path getSshPrivateKey() {
         return sshPrivateKey;
     }
@@ -131,8 +122,41 @@ public class Config {
         return topPluginsCount;
     }
 
+    /**
+     * Jenkins account ID of the plugin maintainer, as listed in the developers of the update center
+     * @return the maintainer, or null to use the GitHub owner when authenticated with a token
+     */
+    public String getMaintainer() {
+        return maintainer;
+    }
+
+    /**
+     * @return true to process the plugins of the maintainer instead of an explicit list
+     */
+    public boolean isMaintainedPlugins() {
+        return maintainedPlugins;
+    }
+
+    /**
+     * @return the labels a plugin needs one of to be processed, empty to process all plugins
+     */
+    public List<String> getPluginLabels() {
+        return pluginLabels;
+    }
+
     public Recipe getRecipe() {
         return recipe;
+    }
+
+    /**
+     * Change the recipe and dry-run mode used for the next plugins processed.
+     * The configuration is shared by all services, so plugins must not be processed while it changes.
+     * @param recipe the recipe to apply
+     * @param dryRun true to only apply the recipe locally
+     */
+    public void reconfigure(Recipe recipe, boolean dryRun) {
+        this.recipe = recipe;
+        this.dryRun = dryRun;
     }
 
     /**
@@ -161,6 +185,13 @@ public class Config {
 
     public URL getPluginHealthScore() {
         return pluginHealthScore;
+    }
+
+    /**
+     * @return the report of the permissions of GitHub users on the jenkinsci repositories
+     */
+    public URL getGithubPermissionsReport() {
+        return githubPermissionsReport;
     }
 
     public URL getPluginStatsInstallations() {
@@ -261,17 +292,18 @@ public class Config {
     public static class Builder {
         private String version;
         private String githubOwner = Settings.GITHUB_OWNER;
-        private Long githubAppId;
-        private Long githubAppSourceInstallationId;
-        private Long githubAppTargetInstallationId;
         private Path sshPrivateKey = Settings.SSH_PRIVATE_KEY;
         private List<Plugin> plugins;
         private int topPluginsCount = 0;
+        private String maintainer = Settings.PLUGIN_MAINTAINER;
+        private boolean maintainedPlugins;
+        private List<String> pluginLabels = List.of();
         private Recipe recipe;
         private URL jenkinsUpdateCenter = Settings.DEFAULT_UPDATE_CENTER_URL;
         private URL jenkinsPluginVersions = Settings.DEFAULT_PLUGIN_VERSIONS;
         private URL pluginStatsInstallations = Settings.DEFAULT_PLUGINS_STATS_INSTALLATIONS_URL;
         private URL pluginHealthScore = Settings.DEFAULT_HEALTH_SCORE_URL;
+        private URL githubPermissionsReport = Settings.DEFAULT_GITHUB_PERMISSIONS_REPORT_URL;
         private URL optOutPlugins = Settings.OPT_OUT_PLUGINS_URL;
         private URL githubApiUrl = Settings.GITHUB_API_URL;
         private Path cachePath = Settings.DEFAULT_CACHE_PATH;
@@ -295,21 +327,6 @@ public class Config {
             return this;
         }
 
-        public Builder withGitHubAppId(Long githubAppId) {
-            this.githubAppId = githubAppId;
-            return this;
-        }
-
-        public Builder withGitHubAppSourceInstallationId(Long githubAppInstallationId) {
-            this.githubAppSourceInstallationId = githubAppInstallationId;
-            return this;
-        }
-
-        public Builder withGitHubAppTargetInstallationId(Long githubAppInstallationId) {
-            this.githubAppTargetInstallationId = githubAppInstallationId;
-            return this;
-        }
-
         public Builder withSshPrivateKey(Path sshPrivateKey) {
             this.sshPrivateKey = sshPrivateKey;
             return this;
@@ -322,6 +339,21 @@ public class Config {
 
         public Builder withTopPluginsCount(int topPluginsCount) {
             this.topPluginsCount = topPluginsCount;
+            return this;
+        }
+
+        public Builder withMaintainer(String maintainer) {
+            this.maintainer = maintainer;
+            return this;
+        }
+
+        public Builder withMaintainedPlugins(boolean maintainedPlugins) {
+            this.maintainedPlugins = maintainedPlugins;
+            return this;
+        }
+
+        public Builder withPluginLabels(List<String> pluginLabels) {
+            this.pluginLabels = pluginLabels;
             return this;
         }
 
@@ -340,6 +372,13 @@ public class Config {
         public Builder withJenkinsPluginVersions(URL jenkinsPluginVersions) {
             if (jenkinsPluginVersions != null) {
                 this.jenkinsPluginVersions = jenkinsPluginVersions;
+            }
+            return this;
+        }
+
+        public Builder withGithubPermissionsReport(URL githubPermissionsReport) {
+            if (githubPermissionsReport != null) {
+                this.githubPermissionsReport = githubPermissionsReport;
             }
             return this;
         }
@@ -432,16 +471,17 @@ public class Config {
             return new Config(
                     version,
                     githubOwner,
-                    githubAppId,
-                    githubAppSourceInstallationId,
-                    githubAppTargetInstallationId,
                     sshPrivateKey,
                     plugins,
                     topPluginsCount,
+                    maintainer,
+                    maintainedPlugins,
+                    pluginLabels,
                     recipe,
                     jenkinsUpdateCenter,
                     jenkinsPluginVersions,
                     pluginHealthScore,
+                    githubPermissionsReport,
                     pluginStatsInstallations,
                     optOutPlugins,
                     githubApiUrl,

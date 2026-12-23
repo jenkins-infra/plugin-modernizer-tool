@@ -37,6 +37,9 @@
             </goals>
             <configuration>
                 <executable>${exec.executable}</executable>
+                <environmentVariables>
+                    <MAVEN_OPTS />
+                </environmentVariables>
                 <arguments>
                     ${exec.args}
                 </arguments>

@@ -63,11 +63,17 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
             }
             if ("forkCount".equals(mapEntry.getKey().toString())) {
                 if (mapEntry.getValue() instanceof J.Literal literal) {
-                    pluginMetadata.setForkCount(literal.getValue().toString());
+                    Object forkCountValue = literal.getValue();
+                    if (forkCountValue != null) {
+                        pluginMetadata.setForkCount(forkCountValue.toString());
+                    }
                 } else if (mapEntry.getValue() instanceof J.Identifier) {
                     Expression resolvedArg = resolveIdentifier(mapEntry.getValue());
                     if (resolvedArg instanceof J.Literal literal) {
-                        pluginMetadata.setForkCount(literal.getValue().toString());
+                        Object forkCountValue = literal.getValue();
+                        if (forkCountValue != null) {
+                            pluginMetadata.setForkCount(forkCountValue.toString());
+                        }
                     }
                 }
             }
@@ -225,7 +231,9 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                     .filter(entry -> "forkCount".equals(((J.Literal) entry.getKey()).getValue()))
                     .map(entry -> resolveIdentifier(entry.getValue()))
                     .filter(value -> value instanceof J.Literal)
-                    .map(value -> ((J.Literal) value).getValue().toString())
+                    .map(value -> ((J.Literal) value).getValue())
+                    .filter(java.util.Objects::nonNull)
+                    .map(Object::toString)
                     .findFirst()
                     .orElse(null);
             if (forkCount != null) {

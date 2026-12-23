@@ -15,8 +15,8 @@
     <dependencies>
       <dependency>
         <groupId>io.jenkins.tools.bom</groupId>
-        <artifactId>bom-2.555.x</artifactId>
-        <version>7349.vd0a_cb_6c87a_31</version>
+        <artifactId>bom-2.568.x</artifactId>
+        <version>7583.vcc321db_c34c1</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -44,14 +44,6 @@
     <dependency>
       <groupId>gg.jte</groupId>
       <artifactId>jte</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-api</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-gson</artifactId>
     </dependency>
     <dependency>
       <groupId>jakarta.inject</groupId>
@@ -174,11 +166,6 @@
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
     </dependency>
-    <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-impl</artifactId>
-      <scope>runtime</scope>
-    </dependency>
     <!-- Test dependencies -->
     <dependency>
       <groupId>ch.qos.logback</groupId>
@@ -236,7 +223,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-help-plugin</artifactId>
-        <version>3.5.2</version>
+        <version>3.6.0</version>
         <executions>
           <execution>
             <id>display-settings</id>
@@ -269,7 +256,7 @@
                 <artifactItem>
                   <groupId>org.kohsuke.stapler</groupId>
                   <artifactId>stapler</artifactId>
-                  <version>2129.v1f9fb_81d8832</version>
+                  <version>2133.vd6511db_61f26</version>
                 </artifactItem>
                 <dependency>
                   <groupId>jakarta.servlet</groupId>
@@ -348,7 +335,7 @@
                 <dependency>
                   <groupId>org.mockito</groupId>
                   <artifactId>mockito-core</artifactId>
-                  <version>5.24.0</version>
+                  <version>5.25.0</version>
                 </dependency>
               </artifactItems>
             </configuration>

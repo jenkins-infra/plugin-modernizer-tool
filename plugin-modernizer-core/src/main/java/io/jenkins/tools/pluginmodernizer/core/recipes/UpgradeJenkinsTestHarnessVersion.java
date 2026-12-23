@@ -2,6 +2,8 @@ package io.jenkins.tools.pluginmodernizer.core.recipes;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
+import java.util.Optional;
+import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
@@ -62,10 +64,18 @@ public class UpgradeJenkinsTestHarnessVersion extends Recipe {
                     latestCompatibleVersion = Settings.getJenkinsTestHarnessVersion();
                 }
 
-                document = (Xml.Document)
-                        new ChangePropertyValue("jenkins-test-harness.version", latestCompatibleVersion, false, false)
-                                .getVisitor()
-                                .visitNonNull(document, ctx);
+                String configuredVersion =
+                        findConfiguredVersion(document.getRoot()).orElse(null);
+
+                if (configuredVersion == null
+                        || new ComparableVersion(configuredVersion)
+                                        .compareTo(new ComparableVersion(latestCompatibleVersion))
+                                < 0) {
+                    document = (Xml.Document) new ChangePropertyValue(
+                                    "jenkins-test-harness.version", latestCompatibleVersion, false, false)
+                            .getVisitor()
+                            .visitNonNull(document, ctx);
+                }
 
                 LOG.info("Removing redundant dependencies of jenkins-test-harness if any...");
                 document = (Xml.Document) new RemoveRedundantDependencyVersions(
@@ -77,6 +87,21 @@ public class UpgradeJenkinsTestHarnessVersion extends Recipe {
                         .visitNonNull(document, ctx);
 
                 return super.visitDocument(document, ctx);
+            }
+
+            private Optional<String> findConfiguredVersion(Xml.Tag tag) {
+                Optional<String> directValue = tag.getName().equals("properties")
+                        ? tag.getChild("jenkins-test-harness.version").flatMap(Xml.Tag::getValue)
+                        : Optional.empty();
+                if (directValue.isPresent()) {
+                    return directValue;
+                }
+                return tag.getChildren().stream()
+                        .filter(Xml.Tag.class::isInstance)
+                        .map(Xml.Tag.class::cast)
+                        .map(this::findConfiguredVersion)
+                        .flatMap(Optional::stream)
+                        .findFirst();
             }
         };
     }

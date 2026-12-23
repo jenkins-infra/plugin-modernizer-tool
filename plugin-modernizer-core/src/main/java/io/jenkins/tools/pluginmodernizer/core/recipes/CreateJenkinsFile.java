@@ -7,11 +7,17 @@ import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.extractor.PomResolutionVisitor;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
 import io.jenkins.tools.pluginmodernizer.core.utils.JsonUtils;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.intellij.lang.annotations.Language;
 import org.openrewrite.*;
+import org.openrewrite.marker.BuildTool;
+import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.text.CreateTextFile;
+import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -60,22 +66,13 @@ public class CreateJenkinsFile extends ScanningRecipe<CreateJenkinsFile.ConfigSt
                         state.setJenkinsfileExists(true);
                         return tree;
                     }
-                    if (ArchetypeCommonFile.POM.same(sourceFile.getSourcePath())) {
-                        LOG.debug("Visiting POM {}", sourceFile.getSourcePath());
-
-                        // First pass with ArchetypeCommonFileVisitor
-                        PluginMetadata commonMetadata =
-                                new ArchetypeCommonFileVisitor().reduce(tree, new PluginMetadata());
-
-                        // Second pass with PomResolutionVisitor
-                        PluginMetadata pomMetadata = new PomResolutionVisitor().reduce(tree, commonMetadata);
-                        LOG.debug("POM metadata: {}", JsonUtils.toJson(pomMetadata));
-
-                        // Add Jenkins version to the state
-                        String jenkinsVersion = pomMetadata.getJenkinsVersion();
-                        LOG.debug("Found Jenkins version: {}", jenkinsVersion);
-                        state.setJenkinsVersion(jenkinsVersion);
-                        return tree;
+                    if (sourceFile instanceof Xml.Document pom
+                            && ArchetypeCommonFile.POM
+                                    .getPath()
+                                    .equals(pom.getSourcePath().getFileName())) {
+                        pom.getMarkers()
+                                .findFirst(MavenResolutionResult.class)
+                                .ifPresent(resolution -> scanPom(pom, resolution, state));
                     }
                 }
                 return tree;
@@ -83,10 +80,77 @@ public class CreateJenkinsFile extends ScanningRecipe<CreateJenkinsFile.ConfigSt
         };
     }
 
+    private static void scanPom(Xml.Document pom, MavenResolutionResult resolution, ConfigState state) {
+        Path sourcePath = pom.getSourcePath();
+        boolean rootPom = ArchetypeCommonFile.POM.same(sourcePath);
+        boolean hpi = "hpi".equals(resolution.getPom().getRequested().getPackaging());
+        if (!rootPom && !hpi) {
+            return;
+        }
+
+        LOG.debug("Visiting POM {}", sourcePath);
+
+        // First pass with ArchetypeCommonFileVisitor
+        PluginMetadata commonMetadata = new ArchetypeCommonFileVisitor().reduce(pom, new PluginMetadata());
+
+        // Second pass with PomResolutionVisitor
+        PluginMetadata pomMetadata = new PomResolutionVisitor().reduce(pom, commonMetadata);
+        LOG.debug("POM metadata: {}", JsonUtils.toJson(pomMetadata));
+
+        // Add Jenkins version to the state
+        String jenkinsVersion = pomMetadata.getJenkinsVersion();
+        LOG.debug("Found Jenkins version: {}", jenkinsVersion);
+        if (hpi) {
+            state.hpiJenkinsVersion = jenkinsVersion;
+            if (!rootPom
+                    && pom.getMarkers()
+                            .findFirst(BuildTool.class)
+                            .filter(tool -> tool.getType() == BuildTool.Type.Maven)
+                            .isPresent()) {
+                state.mavenModulePom = sourcePath;
+            }
+        }
+        if (rootPom) {
+            state.rootPomScanned = true;
+            state.setJenkinsVersion(jenkinsVersion);
+        }
+    }
+
+    static boolean rootJenkinsfileIsMissing(Path modulePom, String mavenDirectory, boolean rootPomScanned) {
+        // Maven may have scanned only the HPI module, even though Rewrite writes generated files at the Git root.
+        if (mavenDirectory != null) {
+            Path mavenRoot = Path.of(mavenDirectory);
+            Path root = mavenRoot;
+            while (root != null && !Files.exists(root.resolve(".git"))) {
+                root = root.getParent();
+            }
+            // Without Git, use the Maven directory only when the reactor's root POM was also scanned.
+            if (root == null
+                    && rootPomScanned
+                    && Files.isRegularFile(mavenRoot.resolve(ArchetypeCommonFile.POM.getPath()))) {
+                root = mavenRoot;
+            }
+            if (root != null && Files.isRegularFile(root.resolve(modulePom))) {
+                return Files.notExists(
+                        root.resolve(ArchetypeCommonFile.JENKINSFILE.getPath()), LinkOption.NOFOLLOW_LINKS);
+            }
+        }
+        LOG.warn("Could not locate the repository root for {}; skipping Jenkinsfile generation", modulePom);
+        return false;
+    }
+
     @Override
     public Collection<SourceFile> generate(ConfigState state, ExecutionContext ctx) {
         if (state.jenkinsfileExists) {
             LOG.debug("Jenkinsfile exists, skipping generation");
+            return Collections.emptyList();
+        }
+
+        if (state.mavenModulePom != null
+                && !rootJenkinsfileIsMissing(
+                        state.mavenModulePom,
+                        System.getProperty("maven.multiModuleProjectDirectory"),
+                        state.rootPomScanned)) {
             return Collections.emptyList();
         }
 
@@ -130,6 +194,9 @@ public class CreateJenkinsFile extends ScanningRecipe<CreateJenkinsFile.ConfigSt
     protected static class ConfigState {
         private boolean jenkinsfileExists = false;
         private String jenkinsVersion = null;
+        private String hpiJenkinsVersion;
+        private Path mavenModulePom;
+        private boolean rootPomScanned;
 
         public void setJenkinsfileExists(boolean exists) {
             this.jenkinsfileExists = exists;
@@ -144,7 +211,7 @@ public class CreateJenkinsFile extends ScanningRecipe<CreateJenkinsFile.ConfigSt
         }
 
         public String getJenkinsVersion() {
-            return jenkinsVersion;
+            return jenkinsVersion == null || jenkinsVersion.isEmpty() ? hpiJenkinsVersion : jenkinsVersion;
         }
     }
 }

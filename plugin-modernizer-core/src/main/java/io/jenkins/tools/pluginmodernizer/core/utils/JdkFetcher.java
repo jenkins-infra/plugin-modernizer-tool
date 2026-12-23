@@ -20,6 +20,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
@@ -27,6 +28,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -38,6 +40,9 @@ public class JdkFetcher {
     private static final Logger LOG = LoggerFactory.getLogger(JdkFetcher.class);
 
     private final Path cacheDir;
+
+    /** Last HTTP status from the Adoptium releases API, used for error messages. */
+    private int lastReleasesHttpStatus;
 
     public JdkFetcher(Path cacheDir) {
         this.cacheDir = cacheDir;
@@ -53,21 +58,54 @@ public class JdkFetcher {
      * @throws InterruptedException If the operation is interrupted.
      */
     public Path getJdkPath(int jdkVersion) throws IOException, InterruptedException {
-        Path jdkPath = getJdkDirectoryPath(jdkVersion);
-        if (Files.notExists(jdkPath)) {
-            downloadAndSetupJdk(jdkVersion, jdkPath);
-        }
-
-        if (!Files.isDirectory(jdkPath.resolve("bin"))) {
-            Path macOsHome = jdkPath.resolve("Contents").resolve("Home");
-            if (Files.isDirectory(macOsHome)) {
-                jdkPath = macOsHome;
+        Path cachePath = getJdkDirectoryPath(jdkVersion);
+        Path jdkHome = resolveJdkHome(cachePath);
+        if (jdkHome == null) {
+            if (Files.exists(cachePath)) {
+                LOG.warn("Removing unusable JDK cache at {}", cachePath);
+                FileUtils.deleteDirectory(cachePath.toFile());
             }
+            downloadAndSetupJdk(jdkVersion, cachePath);
+            jdkHome = resolveJdkHome(cachePath);
+        }
+        if (jdkHome == null) {
+            throw new IOException("JDK " + jdkVersion + " is not usable after download and extraction at " + cachePath);
         }
 
-        LOG.info("Resolved JDK Path for version {}: {}", jdkVersion, jdkPath);
+        LOG.info("Resolved JDK Path for version {}: {}", jdkVersion, jdkHome);
 
-        return jdkPath;
+        return jdkHome;
+    }
+
+    /**
+     * Find a JDK already downloaded to the cache, without downloading it.
+     *
+     * @param jdkVersion The version of the JDK (e.g., 8).
+     * @return The JDK home, or empty if the JDK is not in the cache
+     * @throws IOException If an I/O error occurs.
+     */
+    public Optional<Path> findCachedJdk(int jdkVersion) throws IOException {
+        return Optional.ofNullable(resolveJdkHome(getJdkDirectoryPath(jdkVersion)));
+    }
+
+    /**
+     * Resolves the JDK home directory within an extraction or cache directory.
+     *
+     * @param jdkDirectory The JDK cache or extraction directory
+     * @return The JDK home, or null if no {@code bin} directory was found
+     */
+    Path resolveJdkHome(Path jdkDirectory) throws IOException {
+        if (!Files.isDirectory(jdkDirectory)) {
+            return null;
+        }
+        if (Files.isDirectory(jdkDirectory.resolve("bin"))) {
+            return jdkDirectory;
+        }
+        Path macOsHome = jdkDirectory.resolve("Contents").resolve("Home");
+        if (Files.isDirectory(macOsHome.resolve("bin"))) {
+            return macOsHome;
+        }
+        return null;
     }
 
     /**
@@ -81,7 +119,14 @@ public class JdkFetcher {
      */
     private void downloadAndSetupJdk(int jdkVersion, Path extractionDir) throws IOException, InterruptedException {
         LOG.info("Downloading the JDK...");
+        lastReleasesHttpStatus = 0;
         Path downloadedFile = downloadJdk(jdkVersion);
+        if (downloadedFile == null) {
+            if (lastReleasesHttpStatus == 401 || lastReleasesHttpStatus == 403 || lastReleasesHttpStatus == 429) {
+                throw new IOException(githubReleasesFetchFailureMessage(lastReleasesHttpStatus));
+            }
+            throw new IOException("No downloadable JDK release found for version " + jdkVersion);
+        }
         LOG.info("Download successful");
 
         LOG.info("Extracting...");
@@ -93,6 +138,10 @@ public class JdkFetcher {
             extractTarGz(downloadedFile, extractionDir);
             LOG.info("Setting executable permissions for files in bin directory");
             setJavaBinariesPermissions(extractionDir);
+        }
+        if (resolveJdkHome(extractionDir) == null) {
+            FileUtils.deleteDirectory(extractionDir.toFile());
+            throw new IOException("JDK archive extraction did not produce a bin directory under " + extractionDir);
         }
         LOG.info("Extraction successful");
     }
@@ -116,7 +165,7 @@ public class JdkFetcher {
      * @throws InterruptedException If the operation is interrupted.
      */
     @SuppressFBWarnings(value = "URLCONNECTION_SSRF_FD", justification = "false positive")
-    private Path downloadJdk(int jdkVersion) throws IOException, InterruptedException {
+    Path downloadJdk(int jdkVersion) throws IOException, InterruptedException {
         String downloadUrl = fetchLatestReleaseUrl(jdkVersion);
         if (downloadUrl != null) {
             Path downloadPath = cacheDir.resolve(".jdks").resolve("jdk" + jdkVersion + getExtension(downloadUrl));
@@ -154,12 +203,23 @@ public class JdkFetcher {
     private String fetchLatestReleaseUrl(int jdkVersion) throws IOException, InterruptedException {
         String latestUrl =
                 String.format("%s/temurin%s-binaries/releases", Settings.ADOPTIUM_GITHUB_API_URL, jdkVersion);
+        URI releasesUri = URI.create(latestUrl);
         HttpClient client = HttpClient.newHttpClient();
-        HttpRequest request =
-                HttpRequest.newBuilder().uri(URI.create(latestUrl)).build();
+        HttpRequest.Builder requestBuilder = HttpRequest.newBuilder().uri(releasesUri);
+        applyGithubAuthorization(requestBuilder, releasesUri);
+        HttpRequest request = requestBuilder.build();
 
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() == 200) {
+        int statusCode = response.statusCode();
+        if (statusCode == 401 && Settings.GITHUB_TOKEN != null && !Settings.GITHUB_TOKEN.isBlank()) {
+            LOG.warn(
+                    "GitHub API returned 401 for Adoptium releases with the configured token; retrying without Authorization");
+            HttpRequest anonymousRequest =
+                    HttpRequest.newBuilder().uri(releasesUri).build();
+            response = client.send(anonymousRequest, HttpResponse.BodyHandlers.ofString());
+            statusCode = response.statusCode();
+        }
+        if (statusCode == 200) {
             JsonArray releases = JsonParser.parseString(response.body()).getAsJsonArray();
             for (JsonElement releaseElement : releases) {
                 JsonObject release = releaseElement.getAsJsonObject();
@@ -169,10 +229,39 @@ public class JdkFetcher {
                     return url;
                 }
             }
-        } else {
-            LOG.error("Failed to fetch releases. HTTP Status Code: {}", response.statusCode());
+            return null;
         }
+        if (statusCode == 401 || statusCode == 403 || statusCode == 429) {
+            lastReleasesHttpStatus = statusCode;
+            LOG.error("Failed to fetch releases. HTTP Status Code: {}", statusCode);
+            return null;
+        }
+        LOG.error("Failed to fetch releases. HTTP Status Code: {}", statusCode);
         return null;
+    }
+
+    /**
+     * Attach GitHub API authentication when the configured API host is the public GitHub API.
+     */
+    static void applyGithubAuthorization(HttpRequest.Builder requestBuilder, URI requestUri) {
+        if (Settings.GITHUB_TOKEN == null || Settings.GITHUB_TOKEN.isBlank()) {
+            return;
+        }
+        if (!"api.github.com".equalsIgnoreCase(Settings.GITHUB_API_URL.getHost())) {
+            return;
+        }
+        if (!"api.github.com".equalsIgnoreCase(requestUri.getHost())) {
+            return;
+        }
+        requestBuilder
+                .header("Authorization", "Bearer " + Settings.GITHUB_TOKEN)
+                .header("Accept", "application/vnd.github+json");
+    }
+
+    static String githubReleasesFetchFailureMessage(int statusCode) {
+        return "Failed to fetch JDK releases from GitHub (HTTP "
+                + statusCode
+                + "). GitHub API rate limit may be exceeded without authentication; set GH_TOKEN, GITHUB_TOKEN, or PLUGIN_MODERNIZER_GH_TOKEN.";
     }
 
     /**

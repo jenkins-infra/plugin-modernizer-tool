@@ -126,4 +126,66 @@ public class AddPropertyTest implements RewriteTest {
                         </project>
                         """));
     }
+
+    @Test
+    void shouldUpdateExistingPropertyWithWrongValue() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new AddProperty("ban-junit4-imports.skip", "false")),
+                // language=xml
+                pomXml("""
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <packaging>hpi</packaging>
+                          <properties>
+                            <ban-junit4-imports.skip>true</ban-junit4-imports.skip>
+                          </properties>
+                        </project>
+                        """, """
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <packaging>hpi</packaging>
+                          <properties>
+                            <ban-junit4-imports.skip>false</ban-junit4-imports.skip>
+                          </properties>
+                        </project>
+                        """));
+    }
+
+    @Test
+    void shouldUpdateExistingEmptyProperty() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new AddProperty("ban-commons-lang-2.skip", "false")),
+                // language=xml
+                pomXml("""
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <packaging>hpi</packaging>
+                          <properties>
+                            <ban-commons-lang-2.skip />
+                          </properties>
+                        </project>
+                        """, """
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <packaging>hpi</packaging>
+                          <properties>
+                            <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+                          </properties>
+                        </project>
+                        """));
+    }
 }

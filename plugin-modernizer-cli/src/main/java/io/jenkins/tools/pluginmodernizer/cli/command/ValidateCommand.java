@@ -18,9 +18,10 @@ import picocli.CommandLine;
  */
 @CommandLine.Command(
         name = "validate",
+        aliases = {"doctor"},
         mixinStandardHelpOptions = true,
         versionProvider = VersionProvider.class,
-        description = "Validate")
+        description = "Validate the configuration, Java, Maven, GitHub and the cache")
 public class ValidateCommand implements ICommand {
 
     /**

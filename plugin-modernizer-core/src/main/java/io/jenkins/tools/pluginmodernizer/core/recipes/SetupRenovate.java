@@ -80,12 +80,11 @@ public class SetupRenovate extends ScanningRecipe<AtomicBoolean> {
             public Tree visit(Tree tree, ExecutionContext ctx) {
                 SourceFile sourceFile = (SourceFile) tree;
                 LOG.info("Force value: {}", force);
-                if (sourceFile.getSourcePath().equals(ArchetypeCommonFile.DEPENDABOT.getPath())
-                        && (force == null || !force)) {
+                if (ArchetypeCommonFile.DEPENDABOT.same(sourceFile.getSourcePath()) && (force == null || !force)) {
                     LOG.info("Project is using Dependabot. Doing nothing.");
                     shouldCreate.set(false);
                 }
-                if (sourceFile.getSourcePath().equals(ArchetypeCommonFile.RENOVATE.getPath())) {
+                if (ArchetypeCommonFile.RENOVATE.same(sourceFile.getSourcePath())) {
                     LOG.info("Project is using Renovate already. Doing nothing.");
                     shouldCreate.set(false);
                 }

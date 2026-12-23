@@ -2281,7 +2281,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
                           <properties>
                             <jenkins-test-harness.version>%s</jenkins-test-harness.version>
                             <!-- https://www.jenkins.io/doc/developer/plugin-development/choosing-jenkins-baseline/ -->
-                            <jenkins.baseline>2.555</jenkins.baseline>
+                            <jenkins.baseline>2.568</jenkins.baseline>
                             <jenkins.version>${jenkins.baseline}.%s</jenkins.version>
                             <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
                           </properties>
@@ -2499,7 +2499,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
                   <properties>
                     <jenkins-test-harness.version>%s</jenkins-test-harness.version>
                     <!-- https://www.jenkins.io/doc/developer/plugin-development/choosing-jenkins-baseline/ -->
-                    <jenkins.baseline>2.555</jenkins.baseline>
+                    <jenkins.baseline>2.568</jenkins.baseline>
                     <jenkins.version>${jenkins.baseline}.%s</jenkins.version>
                     <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
                   </properties>

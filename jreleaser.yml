@@ -35,11 +35,42 @@ distributions:
     stereotype: CLI
     artifacts:
       - path: "{{distributionName}}-cli/target/jenkins-plugin-modernizer-{{projectVersion}}.jar"
+    brew:
+      active: NEVER
+    scoop:
+      active: NEVER
+
+  # Executables built by .github/workflows/native.yml
+  plugin-modernizer-native:
+    active: RELEASE
+    type: FLAT_BINARY
+    stereotype: CLI
+    executable:
+      # Same command as the Nix flake and README
+      name: plugin-modernizer
+      windowsExtension: exe
+    artifacts:
+      - path: "native/jenkins-plugin-modernizer-{{projectVersion}}-linux-x86_64"
+        platform: linux-x86_64
+      - path: "native/jenkins-plugin-modernizer-{{projectVersion}}-linux-aarch_64"
+        platform: linux-aarch_64
+      - path: "native/jenkins-plugin-modernizer-{{projectVersion}}-osx-aarch_64"
+        platform: osx-aarch_64
+      - path: "native/jenkins-plugin-modernizer-{{projectVersion}}-windows-x86_64.exe"
+        platform: windows-x86_64
+    brew:
+      active: RELEASE
+      formulaName: plugin-modernizer
+      multiPlatform: true
+    scoop:
+      active: RELEASE
+      packageName: plugin-modernizer
+      # Renames the versioned download to match "bin"
+      templateDirectory: scoop
 
 packagers:
   brew:
     active: RELEASE
-    templateDirectory: homebrew
     formulaName: PluginModernizer
     repository:
       active: RELEASE
@@ -60,7 +91,7 @@ packagers:
     repository:
       active: RELEASE
       owner: jenkins-infra
-      name: scoop-bucket  
+      name: scoop-bucket
       tagName: '{{distributionName}}-{{projectVersion}}'
     commitAuthor:
       name: jenkins-infra

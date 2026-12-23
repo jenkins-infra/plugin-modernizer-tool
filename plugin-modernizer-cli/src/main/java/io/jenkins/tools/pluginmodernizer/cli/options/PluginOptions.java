@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
 
 /**
- * Plugin option that are mutually exclusive.
+ * Plugin selection options.
  */
 public final class PluginOptions implements IOption {
 
@@ -61,8 +61,34 @@ public final class PluginOptions implements IOption {
             defaultValue = "0")
     private int topPluginsCount = 0;
 
+    /**
+     * Plugins of a maintainer, from the developers listed in the update center
+     */
+    @CommandLine.Option(
+            names = {"--maintained-by"},
+            arity = "0..1",
+            fallbackValue = "",
+            paramLabel = "<jenkins-id>",
+            description =
+                    "Process the plugins of a maintainer. With a Jenkins account ID, or PLUGIN_MODERNIZER_MAINTAINER, the plugins listing it as developer in the update center. Otherwise the plugins whose repository the user of the GitHub token can push to.")
+    private String maintainedBy;
+
     @Override
     public void config(Config.Builder builder) {
+        if (maintainedBy != null) {
+            if (topPluginsCount > 0
+                    || (plugins != null && !plugins.isEmpty())
+                    || (pluginsFromFile != null && !pluginsFromFile.isEmpty())
+                    || pluginPath != null) {
+                throw new ModernizerException(
+                        "--maintained-by cannot be combined with --plugins, --plugin-file, --plugin-path or --top-plugins");
+            }
+            builder.withMaintainedPlugins(true).withPlugins(List.of());
+            if (!maintainedBy.isBlank()) {
+                builder.withMaintainer(maintainedBy.strip());
+            }
+            return;
+        }
         if (topPluginsCount > 0
                 && ((plugins != null && !plugins.isEmpty())
                         || (pluginsFromFile != null && !pluginsFromFile.isEmpty())

@@ -52,8 +52,21 @@ public class UpdateCenterData extends CacheEntry<UpdateCenterData> {
      * @param labels Labels
      */
     public record UpdateCenterPlugin(
-            String name, String version, String scm, String defaultBranch, String gav, List<String> labels)
+            String name,
+            String version,
+            String scm,
+            String defaultBranch,
+            String gav,
+            List<String> labels,
+            List<Developer> developers)
             implements Serializable {}
+
+    /**
+     * A maintainer of a plugin, as granted by the repository permissions updater
+     * @param developerId Jenkins account ID, often but not always the GitHub login
+     * @param name display name
+     */
+    public record Developer(String developerId, String name) implements Serializable {}
 
     /**
      * Hold a deprecated plugin in the update center

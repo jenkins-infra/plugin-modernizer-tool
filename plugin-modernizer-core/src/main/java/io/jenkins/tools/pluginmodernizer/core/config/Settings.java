@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
@@ -35,12 +36,28 @@ public class Settings {
 
     public static final URL DEFAULT_HEALTH_SCORE_URL;
 
+    /**
+     * Permissions of GitHub users on the jenkinsci repositories
+     */
+    public static final URL DEFAULT_GITHUB_PERMISSIONS_REPORT_URL;
+
     public static final URL OPT_OUT_PLUGINS_URL;
 
     public static final URL GITHUB_API_URL;
 
     public static final Path DEFAULT_CACHE_PATH;
     public static final String CACHE_SUBDIR = "jenkins-plugin-modernizer-cli";
+
+    /**
+     * User settings, such as the theme of the terminal UI. Unlike the cache, never removed by the cleanup command.
+     */
+    public static final Path DEFAULT_CONFIG_PATH;
+
+    /**
+     * State kept between two sessions, such as the tasks of the terminal UI and their logs. Unlike the cache, never
+     * removed by the cleanup command.
+     */
+    public static final Path DEFAULT_STATE_PATH;
 
     public static final Path DEFAULT_MAVEN_HOME;
 
@@ -54,7 +71,10 @@ public class Settings {
 
     public static final String GITHUB_OWNER;
 
-    public static final Path GITHUB_APP_PRIVATE_KEY_FILE;
+    /**
+     * Jenkins account ID of the maintainer, from PLUGIN_MODERNIZER_MAINTAINER
+     */
+    public static final String PLUGIN_MAINTAINER;
 
     public static final String GITHUB_METADATA_REPOSITORY = "metadata-plugin-modernizer";
 
@@ -95,6 +115,8 @@ public class Settings {
         } else {
             DEFAULT_CACHE_PATH = Paths.get(cacheDirFromEnv, CACHE_SUBDIR);
         }
+        DEFAULT_CONFIG_PATH = userDirectory("CONFIG_DIR", "XDG_CONFIG_HOME", Paths.get(userBaseDir, ".config"));
+        DEFAULT_STATE_PATH = userDirectory("STATE_DIR", "XDG_STATE_HOME", Paths.get(userBaseDir, ".local", "state"));
         DEFAULT_MAVEN_HOME = getDefaultMavenHome();
         DEFAULT_MAVEN_LOCAL_REPO = getDefaultMavenLocalRepo();
         MAVEN_REWRITE_PLUGIN_VERSION = getRewritePluginVersion();
@@ -107,7 +129,7 @@ public class Settings {
 
         GITHUB_TOKEN = getGithubToken();
         GITHUB_OWNER = getGithubOwner();
-        GITHUB_APP_PRIVATE_KEY_FILE = getGithubAppPrivateKeyFile();
+        PLUGIN_MAINTAINER = System.getenv("PLUGIN_MODERNIZER_MAINTAINER");
         try {
             DEFAULT_UPDATE_CENTER_URL = getUpdateCenterUrl();
         } catch (MalformedURLException e) {
@@ -120,6 +142,7 @@ public class Settings {
         }
         try {
             DEFAULT_HEALTH_SCORE_URL = getHealthScoreUrl();
+            DEFAULT_GITHUB_PERMISSIONS_REPORT_URL = getGithubPermissionsReportUrl();
         } catch (MalformedURLException e) {
             throw new ModernizerException("Invalid URL format", e);
         }
@@ -168,6 +191,24 @@ public class Settings {
                 .findFirst()
                 .orElseThrow(() ->
                         new ModernizerException("io.jenkins.tools.pluginmodernizer.FetchMetadata recipe not found"));
+    }
+
+    /**
+     * Directory of the modernizer in a base directory chosen from the environment
+     * @param variable variable of the modernizer, like {@code CACHE_DIR}
+     * @param xdgVariable XDG base directory variable, used when the modernizer variable is not set
+     * @param fallback base directory when no variable is set
+     * @return the {@link #CACHE_SUBDIR} directory in the base directory
+     */
+    @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "The user chooses the directory")
+    static Path userDirectory(String variable, String xdgVariable, Path fallback) {
+        for (String name : List.of(variable, xdgVariable)) {
+            String value = System.getenv(name);
+            if (value != null && !value.isBlank()) {
+                return Paths.get(value, CACHE_SUBDIR);
+            }
+        }
+        return fallback.resolve(CACHE_SUBDIR);
     }
 
     private static Path getDefaultMavenHome() {
@@ -272,7 +313,7 @@ public class Settings {
 
     public static String getBomArtifactId() {
         String jenkinsVersion = getJenkinsMinimumVersion();
-        if (JENKINS_VERSION_LTS_PATTERN.test(jenkinsVersion) || JENKINS_VERSION_LTS_PATTERN.test(jenkinsVersion)) {
+        if (JENKINS_VERSION_LTS_PATTERN.test(jenkinsVersion)) {
             int lastIndex = jenkinsVersion.lastIndexOf(".");
             String prefix = jenkinsVersion.substring(0, lastIndex);
             return "bom-" + prefix + ".x";
@@ -311,6 +352,14 @@ public class Settings {
         return readProperty("remediation.jenkins.plugin.parent.version", "versions.properties");
     }
 
+    private static URL getGithubPermissionsReportUrl() throws MalformedURLException {
+        String url = System.getenv("GITHUB_PERMISSIONS_REPORT_URL");
+        if (url != null) {
+            return new URL(url);
+        }
+        return new URL(readProperty("github.permissions.report.url", "urls.properties"));
+    }
+
     private static URL getHealthScoreUrl() throws MalformedURLException {
         String url = System.getenv("JENKINS_PHS");
         if (url != null) {
@@ -336,19 +385,14 @@ public class Settings {
     }
 
     private static String getGithubToken() {
-        String token = System.getenv("GH_TOKEN");
+        String token = System.getenv("PLUGIN_MODERNIZER_GH_TOKEN");
+        if (token == null) {
+            token = System.getenv("GH_TOKEN");
+        }
         if (token == null) {
             token = System.getenv("GITHUB_TOKEN");
         }
         return token;
-    }
-
-    private static Path getGithubAppPrivateKeyFile() {
-        String privateKeyFile = System.getenv("GH_APP_PRIVATE_KEY_FILE");
-        if (privateKeyFile != null) {
-            return Path.of(privateKeyFile);
-        }
-        return null;
     }
 
     private static String getGithubOwner() {

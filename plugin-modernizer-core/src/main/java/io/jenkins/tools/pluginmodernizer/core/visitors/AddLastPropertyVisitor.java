@@ -3,6 +3,8 @@ package io.jenkins.tools.pluginmodernizer.core.visitors;
 import java.util.ArrayList;
 import java.util.List;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.Tree;
+import org.openrewrite.marker.Markers;
 import org.openrewrite.maven.MavenIsoVisitor;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
@@ -39,22 +41,44 @@ public class AddLastPropertyVisitor extends MavenIsoVisitor<ExecutionContext> {
 
             // Ensure value if exists
             Xml.Tag existingPropertyTag = tag.getChild(propertyName).orElse(null);
-            if (existingPropertyTag != null && existingPropertyTag.getValue().isPresent()) {
+            if (existingPropertyTag != null
+                    && existingPropertyTag.getValue().isPresent()
+                    && existingPropertyTag.getValue().get().equals(propertyValue)) {
                 return tag;
             }
 
             // Ensure previous
-            Xml.Tag previousPropertyTag = tag.getChildren().getFirst();
+            String prefix;
+            if (tag.getChildren().isEmpty()) {
+                prefix = tag.getPrefix().contains("\n") ? tag.getPrefix() + "    " : "\n    ";
+            } else {
+                prefix = tag.getChildren().getFirst().getPrefix();
+            }
 
-            // Add new property at the end
+            final Xml.Tag newPropertyTag = Xml.Tag.build(
+                            "<" + propertyName + ">" + propertyValue + "</" + propertyName + ">")
+                    .withPrefix(prefix);
+
             List<Content> contents = new ArrayList<>();
             if (tag.getContent() != null) {
                 contents.addAll(tag.getContent());
             }
-            Xml.Tag newPropertyTag =
-                    Xml.Tag.build("<" + propertyName + ">" + propertyValue + "</" + propertyName + ">");
-            newPropertyTag = newPropertyTag.withPrefix(previousPropertyTag.getPrefix());
-            contents.add(newPropertyTag);
+            if (existingPropertyTag != null) {
+                // Property exists with a wrong or empty value: replace it in place
+                contents.replaceAll(
+                        c -> c == existingPropertyTag ? newPropertyTag.withPrefix(existingPropertyTag.getPrefix()) : c);
+            } else {
+                // Add new property at the end
+                contents.add(newPropertyTag);
+            }
+
+            String closingPrefix = tag.getPrefix().contains("\n") ? tag.getPrefix() : "\n";
+            if (tag.getClosing() == null) {
+                tag = tag.withClosing(
+                        new Xml.Tag.Closing(Tree.randomId(), closingPrefix, Markers.EMPTY, tag.getName(), ""));
+            } else if (!tag.getClosing().getPrefix().contains("\n")) {
+                tag = tag.withClosing(tag.getClosing().withPrefix(closingPrefix));
+            }
 
             tag = tag.withContent(contents);
         }

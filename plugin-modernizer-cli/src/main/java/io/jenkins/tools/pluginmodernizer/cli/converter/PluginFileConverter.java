@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import picocli.CommandLine;
@@ -21,8 +22,11 @@ public final class PluginFileConverter implements CommandLine.ITypeConverter<Lis
             return List.of();
         }
         try (Stream<String> lines = Files.lines(Path.of(value))) {
-            return lines.filter(line -> !line.trim().isEmpty())
-                    .map(line -> line.split(":")[0])
+            AtomicBoolean firstLine = new AtomicBoolean(true);
+            return lines.map(line -> cleanLine(line, firstLine.getAndSet(false)))
+                    .filter(line -> !line.isEmpty())
+                    .map(line -> line.split(":", -1)[0].strip())
+                    .filter(line -> !line.isEmpty())
                     .map(Plugin::build)
                     .collect(Collectors.toList());
         } catch (NoSuchFileException e) {
@@ -30,5 +34,16 @@ public final class PluginFileConverter implements CommandLine.ITypeConverter<Lis
         } catch (IOException e) {
             throw new ModernizerException("Error reading plugins from file: " + e.getMessage());
         }
+    }
+
+    private static String cleanLine(String line, boolean firstLine) {
+        String cleaned = line.strip();
+        if (firstLine && cleaned.startsWith("\uFEFF")) {
+            cleaned = cleaned.substring(1).strip();
+        }
+        if (cleaned.startsWith("#")) {
+            return "";
+        }
+        return cleaned.replaceFirst("\\s+#.*$", "").strip();
     }
 }

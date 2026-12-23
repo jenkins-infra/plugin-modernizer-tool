@@ -6,15 +6,17 @@ import io.jenkins.tools.pluginmodernizer.core.model.DiffStats;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
+import io.jenkins.tools.pluginmodernizer.core.model.PluginStatus;
 import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
-import io.jenkins.tools.pluginmodernizer.core.utils.JWTUtils;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -54,14 +56,14 @@ import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
 import org.eclipse.jgit.treewalk.FileTreeIterator;
-import org.kohsuke.github.GHApp;
-import org.kohsuke.github.GHAppInstallationToken;
 import org.kohsuke.github.GHBranchSync;
+import org.kohsuke.github.GHDirection;
 import org.kohsuke.github.GHFileNotFoundException;
 import org.kohsuke.github.GHIssueState;
 import org.kohsuke.github.GHMyself;
 import org.kohsuke.github.GHOrganization;
 import org.kohsuke.github.GHPullRequest;
+import org.kohsuke.github.GHPullRequestQueryBuilder;
 import org.kohsuke.github.GHRepository;
 import org.kohsuke.github.GHRepositoryForkBuilder;
 import org.kohsuke.github.GHUser;
@@ -71,6 +73,7 @@ import org.kohsuke.github.HttpException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+@Singleton
 public class GHService {
 
     private static final Logger LOG = LoggerFactory.getLogger(GHService.class);
@@ -89,14 +92,14 @@ public class GHService {
     private GitHub github;
 
     /**
-     * The GitHub App if connected by GitHub App
-     */
-    private GHApp app;
-
-    /**
      * If the authentication is done using SSH key
      */
     private boolean sshKeyAuth = false;
+
+    /**
+     * Branches pushed by the modernizer start with this prefix, see branch.jte
+     */
+    static final String MODERNIZER_BRANCH_PREFIX = "plugin-modernizer/";
 
     /**
      * Validate the configuration of the GHService
@@ -106,25 +109,21 @@ public class GHService {
             return;
         }
         setSshKeyAuth();
-        if (Settings.GITHUB_TOKEN == null
-                && (config.getGithubAppId() == null
-                        || config.getGithubAppSourceInstallationId() == null
-                        || config.getGithubAppTargetInstallationId() == null)) {
-            throw new ModernizerException("Please set GH_TOKEN, GITHUB_TOKEN or configure GitHub app authentication.");
+        if (Settings.GITHUB_TOKEN == null) {
+            throw new ModernizerException("Please set PLUGIN_MODERNIZER_GH_TOKEN, GH_TOKEN or GITHUB_TOKEN.");
         }
         if (getGithubOwner() == null) {
             throw new ModernizerException(
                     "GitHub owner (username/organization) is not set. Please set GH_OWNER or GITHUB_OWNER environment variable. Or use --github-owner if running from CLI");
         }
-        if (config.getGithubAppId() != null && config.getGithubAppSourceInstallationId() != null) {
-            if (Settings.GITHUB_APP_PRIVATE_KEY_FILE == null) {
-                throw new ModernizerException("GitHub App not configured. Please set GH_APP_PRIVATE_KEY_FILE");
-            }
-        }
     }
 
     public boolean isConnected() {
         return github != null;
+    }
+
+    GitHubBuilder newGitHubBuilder() {
+        return new GitHubBuilder().withEndpoint(config.getGithubApiUrl().toString());
     }
 
     /**
@@ -134,45 +133,12 @@ public class GHService {
         if (isConnected()) {
             return;
         }
-        if (Settings.GITHUB_TOKEN == null
-                && (config.getGithubAppId() == null
-                        || config.getGithubAppSourceInstallationId() == null
-                        || config.getGithubAppTargetInstallationId() == null)) {
-            throw new ModernizerException("Please set GH_TOKEN, GITHUB_TOKEN or configure GitHub app authentication.");
+        if (Settings.GITHUB_TOKEN == null) {
+            throw new ModernizerException("Please set PLUGIN_MODERNIZER_GH_TOKEN, GH_TOKEN or GITHUB_TOKEN.");
         }
         try {
-
-            // Connect with GitHub App
-            if (config.getGithubAppId() != null
-                    && config.getGithubAppSourceInstallationId() != null
-                    && config.getGithubAppTargetInstallationId() != null) {
-                LOG.debug("Connecting to GitHub using GitHub App...");
-                LOG.debug("GitHub App ID: {}", config.getGithubAppId());
-                LOG.debug("GitHub App Source Installation ID: {}", config.getGithubAppSourceInstallationId());
-                LOG.debug("GitHub App Target Installation ID: {}", config.getGithubAppTargetInstallationId());
-                LOG.debug("Private key file: {}", Settings.GITHUB_APP_PRIVATE_KEY_FILE);
-                String jwtToken = JWTUtils.getJWT(config, Settings.GITHUB_APP_PRIVATE_KEY_FILE);
-
-                // Get the GitHub App
-                this.app = new GitHubBuilder().withJwtToken(jwtToken).build().getApp();
-                GHAppInstallationToken appInstallationToken = this.app
-                        .getInstallationById(config.getGithubAppSourceInstallationId())
-                        .createToken()
-                        .create();
-                github = new GitHubBuilder()
-                        .withEndpoint(config.getGithubApiUrl().toString())
-                        .withAppInstallationToken(appInstallationToken.getToken())
-                        .build();
-                LOG.debug("Connected to GitHub using GitHub App");
-            }
-            // Connect with token
-            else {
-                LOG.debug("Connecting to GitHub using token...");
-                github = new GitHubBuilder()
-                        .withEndpoint(config.getGithubApiUrl().toString())
-                        .withOAuthToken(Settings.GITHUB_TOKEN)
-                        .build();
-            }
+            LOG.debug("Connecting to GitHub using token...");
+            github = newGitHubBuilder().withOAuthToken(Settings.GITHUB_TOKEN).build();
             GHUser user = getCurrentUser();
             if (user == null) {
                 throw new ModernizerException("Failed to get current user. Cannot use GitHub/SCM integration");
@@ -201,34 +167,6 @@ public class GHService {
             } catch (Exception e) {
                 throw new ModernizerException("Failed to set up SSH client for Git operations", e);
             }
-        }
-    }
-
-    /**
-     * Refresh the JWT token for the GitHub app. Only for GitHub App authentication
-     *
-     * @param installationId The installation ID
-     */
-    public void refreshToken(Long installationId) {
-        if (installationId == null) {
-            LOG.debug("Installation ID is not set. Skipping token refresh");
-            return;
-        }
-        if (github == null) {
-            throw new ModernizerException("GitHub client must be connected.");
-        }
-        try {
-            String jwtToken = JWTUtils.getJWT(config, Settings.GITHUB_APP_PRIVATE_KEY_FILE);
-            GHApp app = new GitHubBuilder().withJwtToken(jwtToken).build().getApp();
-            GHAppInstallationToken appInstallationToken =
-                    app.getInstallationById(installationId).createToken().create();
-            github = new GitHubBuilder()
-                    .withAppInstallationToken(appInstallationToken.getToken())
-                    .build();
-            this.app = app;
-            LOG.debug("Refreshed token for GitHub App installation ID {}", installationId);
-        } catch (IOException e) {
-            throw new ModernizerException("Failed to refresh token", e);
         }
     }
 
@@ -939,40 +877,29 @@ public class GHService {
             return null;
         }
         try {
-            // Get for token
-            if (config.getGithubAppId() == null) {
-                if (System.getenv("GITHUB_ACTIONS") == null) {
-                    LOG.debug("Getting current user using token...");
-                    return github.getMyself();
-                }
-                // Get the GitHub Actions user
-                else {
-                    LOG.debug("Getting current user using GitHub Actions...");
-                    // Comply with https://api.github.com/users/github-actions%5Bbot%5D
-                    return new GHUser() {
-                        @Override
-                        public String getLogin() {
-                            return "github-actions[bot]";
-                        }
-
-                        @Override
-                        public String getType() throws IOException {
-                            return "Bot";
-                        }
-
-                        @Override
-                        public String getEmail() {
-                            return "41898282+github-actions[bot]@users.noreply.github.com";
-                        }
-                    };
-                }
+            if (System.getenv("GITHUB_ACTIONS") == null) {
+                LOG.debug("Getting current user using token...");
+                return github.getMyself();
             }
-            // Get for app
-            else {
-                LOG.debug("Getting current user using GitHub App...");
-                LOG.debug("GitHub App name: {}", app.getName());
-                return github.getUser("%s[bot]".formatted(app.getName()));
-            }
+            // Get the GitHub Actions user
+            LOG.debug("Getting current user using GitHub Actions...");
+            // Comply with https://api.github.com/users/github-actions%5Bbot%5D
+            return new GHUser() {
+                @Override
+                public String getLogin() {
+                    return "github-actions[bot]";
+                }
+
+                @Override
+                public String getType() throws IOException {
+                    return "Bot";
+                }
+
+                @Override
+                public String getEmail() {
+                    return "41898282+github-actions[bot]@users.noreply.github.com";
+                }
+            };
         } catch (IOException e) {
             throw new ModernizerException("Failed to get current user", e);
         }
@@ -989,10 +916,6 @@ public class GHService {
             // User
             if (user instanceof GHMyself myself && myself.getType().equalsIgnoreCase("user")) {
                 return "%s@users.noreply.github.com".formatted(user.getLogin());
-            }
-            // Bot
-            else if (app != null && user.getType().equalsIgnoreCase("bot")) {
-                return "%s+%s@users.noreply.github.com".formatted(user.getId(), user.getLogin());
             }
             // GitHub action
             else if (System.getenv("GITHUB_ACTIONS") != null) {
@@ -1065,9 +988,6 @@ public class GHService {
      * @param repoType The repo type to open a pull request for
      */
     public void openPullRequest(Plugin plugin, RepoType repoType) {
-
-        // Ensure to refresh client to target installation
-        refreshToken(config.getGithubAppTargetInstallationId());
 
         // Renders parts and log then even if dry-run
         String prTitle = repoType.getPrTitle(plugin, config.getRecipe());
@@ -1190,7 +1110,9 @@ public class GHService {
         try {
             boolean hasPullRequest = originalRepo.queryPullRequests().state(GHIssueState.OPEN).list().toList().stream()
                     .peek(pr -> LOG.debug("Checking pull request: {}", pr.getHtmlUrl()))
-                    .anyMatch(pr -> pr.getHead().getRepository().getFullName().equals(forkRepo.getFullName()));
+                    .anyMatch(pr -> pr.getHead() != null
+                            && pr.getHead().getRepository() != null
+                            && pr.getHead().getRepository().getFullName().equals(forkRepo.getFullName()));
             if (hasPullRequest) {
                 LOG.debug("Found open pull request from {} to {}", forkRepo.getFullName(), originalRepo.getFullName());
                 return true;
@@ -1220,6 +1142,57 @@ public class GHService {
             LOG.warn("Failed to find existing pull request", e);
             return Optional.empty();
         }
+    }
+
+    /**
+     * List the open pull requests of a plugin repository, most recent first
+     *
+     * @param plugin The plugin, with its repository name
+     * @param max The maximum number of pull requests to return
+     * @return The open pull requests
+     */
+    public List<PluginStatus.PullRequest> getOpenPullRequests(Plugin plugin, int max) {
+        connect();
+        GHRepository repository = getRepository(plugin, RepoType.PLUGIN);
+        String owner = getGithubOwner();
+        List<PluginStatus.PullRequest> pullRequests = new ArrayList<>();
+        try {
+            for (GHPullRequest pr : repository
+                    .queryPullRequests()
+                    .state(GHIssueState.OPEN)
+                    .sort(GHPullRequestQueryBuilder.Sort.CREATED)
+                    .direction(GHDirection.DESC)
+                    .list()
+                    .withPageSize(Math.min(max, 100))) {
+                if (pullRequests.size() >= max) {
+                    break;
+                }
+                pullRequests.add(toPullRequest(pr, owner));
+            }
+        } catch (IOException e) {
+            throw new PluginProcessingException("Failed to list the open pull requests", e, plugin);
+        }
+        return pullRequests;
+    }
+
+    private static PluginStatus.PullRequest toPullRequest(GHPullRequest pr, String owner) throws IOException {
+        String branch = pr.getHead() == null ? null : pr.getHead().getRef();
+        String author = pr.getUser() == null ? null : pr.getUser().getLogin();
+        String headOwner = pr.getHead() == null || pr.getHead().getRepository() == null
+                ? null
+                : pr.getHead().getRepository().getOwnerName();
+        boolean modernizerBranch = branch != null && branch.startsWith(MODERNIZER_BRANCH_PREFIX);
+        boolean fromModernizer =
+                modernizerBranch && (owner == null || headOwner == null || owner.equalsIgnoreCase(headOwner));
+        return new PluginStatus.PullRequest(
+                pr.getNumber(),
+                pr.getTitle(),
+                author,
+                pr.getHtmlUrl() == null ? null : pr.getHtmlUrl().toString(),
+                pr.isDraft(),
+                branch,
+                pr.getCreatedAt(),
+                fromModernizer);
     }
 
     /**

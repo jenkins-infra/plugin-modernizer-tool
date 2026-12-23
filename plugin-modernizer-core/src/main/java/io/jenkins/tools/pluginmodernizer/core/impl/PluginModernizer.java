@@ -7,20 +7,32 @@ import io.jenkins.tools.pluginmodernizer.core.extractor.ModernizationMetadata;
 import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
 import io.jenkins.tools.pluginmodernizer.core.model.DiffStats;
+import io.jenkins.tools.pluginmodernizer.core.model.HealthScoreDetails;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
+import io.jenkins.tools.pluginmodernizer.core.model.PluginStatus;
+import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
+import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
+import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "safe because versions from pom.xml")
+@Singleton
 public class PluginModernizer {
 
     private static final Logger LOG = LoggerFactory.getLogger(PluginModernizer.class);
@@ -39,6 +51,9 @@ public class PluginModernizer {
 
     @Inject
     private CacheManager cacheManager;
+
+    @Inject
+    private JdkFetcher jdkFetcher;
 
     /**
      * Validate the configuration
@@ -131,6 +146,126 @@ public class PluginModernizer {
     }
 
     /**
+     * Find a JDK already downloaded to the cache, without downloading it
+     * @param jdk The JDK
+     * @return The JDK home, or empty if the JDK is not in the cache
+     * @throws IOException If the cache cannot be read
+     */
+    public Optional<Path> getCachedJdkHome(JDK jdk) throws IOException {
+        return jdkFetcher.findCachedJdk(jdk.getMajor());
+    }
+
+    /**
+     * The plugins of the maintainer. With a configured Jenkins account ID, the plugins listing it as a developer in the
+     * update center. Otherwise, the plugins whose repository the user of the token can push to: the Jenkins account ID
+     * can differ from the GitHub login, so it is not guessed from it.
+     * @return the plugins, sorted by name
+     * @throws ModernizerException if the maintainer is unknown or maintains no plugin
+     */
+    public List<Plugin> getMaintainedPlugins() {
+        cacheManager.init();
+        String jenkinsId = config.getMaintainer();
+        if (jenkinsId != null && !jenkinsId.isBlank()) {
+            List<Plugin> plugins = pluginService.getMaintainedPlugins(jenkinsId.strip());
+            if (plugins.isEmpty()) {
+                throw new ModernizerException("No plugin lists the Jenkins account %s as developer in the update center"
+                        .formatted(jenkinsId.strip()));
+            }
+            LOG.info("Found {} plugins maintained by the Jenkins account {}", plugins.size(), jenkinsId.strip());
+            return plugins;
+        }
+        ghService.connect();
+        String login = ghService.getCurrentUser().getLogin();
+        List<Plugin> plugins = pluginService.getPluginsWithGithubPermission(login);
+        if (plugins.isEmpty()) {
+            throw new ModernizerException(("The GitHub user %s cannot push to any plugin repository. Set"
+                            + " PLUGIN_MODERNIZER_MAINTAINER or --maintained-by to your Jenkins account ID")
+                    .formatted(login));
+        }
+        LOG.info("Found {} plugins whose repository the GitHub user {} can push to", plugins.size(), login);
+        return plugins;
+    }
+
+    /**
+     * Maximum number of open pull requests listed by {@link #getStatus(Plugin)}
+     */
+    public static final int MAX_STATUS_PULL_REQUESTS = 50;
+
+    /**
+     * Collect the health score and the open pull requests of a plugin. Nothing is cloned or changed.
+     * Each part is collected on its own: a part that fails is reported in the errors of the status.
+     * @param plugin The plugin
+     * @return The status of the plugin
+     */
+    public PluginStatus getStatus(Plugin plugin) {
+        return getStatus(plugin, true);
+    }
+
+    /**
+     * Collect the status of a plugin, optionally without its pull requests, which take a GitHub call per plugin.
+     * The other parts come from data downloaded once for all plugins.
+     * @param plugin The plugin
+     * @param withPullRequests True to list the open pull requests
+     * @return The status of the plugin
+     */
+    public PluginStatus getStatus(Plugin plugin, boolean withPullRequests) {
+        cacheManager.init();
+        plugin.withConfig(config);
+        List<String> errors = new ArrayList<>();
+        String repository = null;
+        String version = null;
+        Integer installations = null;
+        boolean deprecated = false;
+        boolean forAdoption = false;
+        List<String> labels = List.of();
+        try {
+            if (plugin.isLocal() || pluginService.existsInUpdateCenter(plugin)) {
+                repository = pluginService.extractRepoName(plugin);
+                plugin.withRepositoryName(repository);
+                version = pluginService.extractVersion(plugin);
+                deprecated = pluginService.isDeprecated(plugin);
+                forAdoption = pluginService.isForAdoption(plugin);
+                labels = pluginService.getLabels(plugin);
+            } else {
+                errors.add("Plugin not found in the update center");
+            }
+        } catch (RuntimeException e) {
+            errors.add("Update center: " + e.getMessage());
+        }
+        try {
+            installations = pluginService.extractInstallationStats(plugin);
+        } catch (RuntimeException e) {
+            errors.add("Installation statistics: " + e.getMessage());
+        }
+        HealthScoreDetails health = null;
+        try {
+            health = pluginService.getHealthScoreDetails(plugin).orElse(null);
+        } catch (RuntimeException e) {
+            errors.add("Health score: " + e.getMessage());
+        }
+        List<PluginStatus.PullRequest> pullRequests = List.of();
+        if (repository != null && withPullRequests) {
+            try {
+                pullRequests = ghService.getOpenPullRequests(plugin, MAX_STATUS_PULL_REQUESTS);
+            } catch (RuntimeException e) {
+                errors.add("Pull requests: " + e.getMessage());
+            }
+        }
+        return new PluginStatus(
+                plugin.getName(),
+                repository,
+                version,
+                installations,
+                health == null ? null : health.value(),
+                health == null ? List.of() : health.categories(),
+                deprecated,
+                forAdoption,
+                pullRequests,
+                errors,
+                labels);
+    }
+
+    /**
      * Clean the cache
      */
     public void cleanCache() {
@@ -141,12 +276,86 @@ public class PluginModernizer {
      * Entry point to start the plugin modernization process
      */
     public void start() {
+        startWithResult();
+    }
 
+    /**
+     * @return true if all plugins were processed successfully or intentionally skipped
+     */
+    public boolean startWithResult() {
+        prepare();
+        LOG.debug("Plugins: {}", config.getPlugins());
+        List<Plugin> plugins = getPlugins();
+        boolean success = true;
+        for (Plugin plugin : plugins) {
+            if (!process(plugin)) {
+                success = false;
+            }
+        }
+        printResults(plugins);
+        return success;
+    }
+
+    /**
+     * The configured plugins, or the most installed ones when configured with a top plugins count
+     * @return The plugins to process
+     */
+    public List<Plugin> getPlugins() {
+        List<Plugin> plugins;
+        if (config.isMaintainedPlugins()) {
+            plugins = getMaintainedPlugins();
+            LOG.debug("Will process: {}", plugins.stream().map(Plugin::getName).toList());
+        } else if (config.getTopPluginsCount() > 0) {
+            LOG.info("Resolving top {} most-installed plugins from installation stats...", config.getTopPluginsCount());
+            plugins = pluginService.getTopPlugins(config.getTopPluginsCount());
+            LOG.info(
+                    "Will process {} plugins: {}",
+                    plugins.size(),
+                    plugins.stream().map(Plugin::getName).toList());
+        } else {
+            plugins = config.getPlugins();
+        }
+        List<String> labels = config.getPluginLabels();
+        if (!labels.isEmpty()) {
+            List<Plugin> labeled = plugins.stream()
+                    .filter(plugin -> pluginService.getLabels(plugin).stream().anyMatch(labels::contains))
+                    .toList();
+            LOG.info("{} of {} plugins have the label {}", labeled.size(), plugins.size(), String.join(" or ", labels));
+            plugins = labeled;
+        }
+        return plugins;
+    }
+
+    /**
+     * Run the configured recipe on the given plugins instead of the configured ones
+     * @param plugins The plugins to process
+     */
+    public void start(List<Plugin> plugins) {
+        prepare();
+        LOG.debug("Plugins: {}", plugins);
+        plugins.forEach(this::process);
+        printResults(plugins);
+    }
+
+    /**
+     * Run a recipe on the given plugins, overriding the configured recipe and dry-run mode.
+     * The configuration is shared, so callers must not process plugins concurrently.
+     * @param plugins The plugins to process
+     * @param recipe The recipe to apply
+     * @param dryRun True to only apply the recipe locally, false to also open pull requests
+     */
+    public void start(List<Plugin> plugins, Recipe recipe, boolean dryRun) {
+        config.reconfigure(recipe, dryRun);
+        // GitHub settings are not validated at startup when only fetching metadata
+        ghService.validate();
+        start(plugins);
+    }
+
+    private void prepare() {
         validate();
         cacheManager.init();
 
         // Debug config
-        LOG.debug("Plugins: {}", config.getPlugins());
         LOG.debug("Recipe: {}", config.getRecipe().getName());
         LOG.debug("GitHub owner: {}", getGithubOwner());
         if (ghService.isSshKeyAuth()) {
@@ -167,27 +376,27 @@ public class PluginModernizer {
 
         // Fetch plugin versions
         pluginService.getPluginVersionData();
+    }
 
-        List<Plugin> plugins;
-        if (config.getTopPluginsCount() > 0) {
-            LOG.info("Resolving top {} most-installed plugins from installation stats...", config.getTopPluginsCount());
-            plugins = pluginService.getTopPlugins(config.getTopPluginsCount());
-            LOG.info(
-                    "Will process {} plugins: {}",
-                    plugins.size(),
-                    plugins.stream().map(Plugin::getName).toList());
-        } else {
-            plugins = config.getPlugins();
+    /**
+     * Check if the plugin has opted out of receiving pull requests.
+     * A dry run never forks, pushes or opens a pull request, so it does not need the opt-out list.
+     * Skipping it there means a failed download of the list cannot discard a dry run that otherwise succeeded.
+     * @param plugin The plugin
+     * @return true if the plugin has opted out and this is not a dry run
+     */
+    boolean isOptedOut(Plugin plugin) {
+        if (config.isDryRun()) {
+            return false;
         }
-        plugins.forEach(this::process);
-        printResults(plugins);
+        return pluginService.getOptOutPluginsData().getOptedOutPlugins().contains(plugin.getName());
     }
 
     /**
      * Process a plugin
      * @param plugin The plugin to process
      */
-    private void process(Plugin plugin) {
+    private boolean process(Plugin plugin) {
         boolean earlySkip = false;
         try {
 
@@ -201,7 +410,7 @@ public class PluginModernizer {
                 LOG.info("Plugin {} not found in update center. Skipping.", plugin.getName());
                 // Don't add error to plugin object to avoid directory creation through logging discriminator
                 earlySkip = true;
-                return;
+                return true;
             }
 
             // Determine repo name
@@ -219,12 +428,12 @@ public class PluginModernizer {
                         + "Example:\n"
                         + "  java -jar ./plugin-modernizer-cli/target/jenkins-plugin-modernizer-999999-SNAPSHOT.jar run --plugins="
                         + plugin.getName() + " --recipe=<your-recipe> --allow-deprecated-plugins");
-                return;
+                return true;
             }
             if (plugin.isArchived(ghService)) {
                 LOG.info("Plugin {} is archived. Skipping.", plugin.getName());
                 plugin.addError("Plugin is archived");
-                return;
+                return true;
             }
             if (config.isSkipVerification()) {
                 LOG.info("Skipping verification for plugin {}", plugin.getName());
@@ -240,17 +449,22 @@ public class PluginModernizer {
 
             if (plugin.hasErrors()) {
                 LOG.info("Plugin {} has errors. Will not process this plugin.", plugin.getName());
+                return false;
             }
 
             // Set the metadata from cache if available
             plugin.loadMetadata(cacheManager);
+            discardPreconditionOnlyMetadata(plugin);
+            remediateCachedPreconditions(plugin);
 
             // Compile only if we are able to find metadata
             // For the moment it's local cache only but later will fetch on remote storage
             if (!config.isFetchMetadataOnly() && !config.isSkipVerification()) {
                 if (plugin.getMetadata() != null && !plugin.hasPreconditionErrors()) {
                     JDK jdk = compilePlugin(plugin);
-                    LOG.debug("Plugin {} compiled successfully with JDK {}", plugin.getName(), jdk.getMajor());
+                    if (!plugin.hasErrors()) {
+                        LOG.debug("Plugin {} compiled successfully with JDK {}", plugin.getName(), jdk.getMajor());
+                    }
                 } else {
                     LOG.debug(
                             "No metadata or precondition errors found for plugin {}. Skipping initial compilation.",
@@ -259,6 +473,9 @@ public class PluginModernizer {
             }
 
             plugin.checkoutBranch(ghService);
+
+            // Checkout of an existing branch hard resets the pom remediations
+            remediateCachedPreconditions(plugin);
 
             // Minimum JDK to run openrewrite
             plugin.withJDK(JDK.JAVA_25);
@@ -273,17 +490,8 @@ public class PluginModernizer {
 
             if (plugin.hasPreconditionErrors()) {
                 plugin.getPreconditionErrors().forEach(preconditionError -> {
-                    if (preconditionError.remediate(plugin)) {
+                    if (remediate(plugin, preconditionError)) {
                         plugin.removePreconditionError(preconditionError);
-                        LOG.info(
-                                "Precondition error {} was remediated for plugin {}",
-                                preconditionError,
-                                plugin.getName());
-                    } else {
-                        LOG.info(
-                                "Precondition error {} was not remediated for plugin {}",
-                                preconditionError,
-                                plugin.getName());
                     }
                 });
 
@@ -299,15 +507,15 @@ public class PluginModernizer {
                 LOG.info(
                         "Skipping plugin {} due to metadata/precondition errors. Check logs for more details.",
                         plugin.getName());
-                return;
+                return false;
             }
 
             // Handle outdated plugin or unparsable Jenkinsfile
             if (plugin.getMetadata().getJdks().stream().allMatch(jdk -> jdk.equals(JDK.getImplicit()))) {
                 LOG.info(
                         "Plugin look outdated or without Jenkinsfile. Or fail it's parsing, falling back to jenkins.version");
-                StaticPomParser parser = new StaticPomParser(
-                        plugin.getLocalRepository().resolve("pom.xml").toString());
+                StaticPomParser parser =
+                        new StaticPomParser(pomForImplicitJdkFallback(plugin).toString());
                 String jenkinsVersion = parser.getJenkinsVersion();
                 String baseline = parser.getBaseline();
                 if (baseline != null && jenkinsVersion != null && jenkinsVersion.contains("${jenkins.baseline}")) {
@@ -315,9 +523,7 @@ public class PluginModernizer {
                 }
                 JDK jdk = JDK.get(jenkinsVersion).stream().findFirst().orElse(JDK.min());
                 LOG.info("Found jenkins version {} from pom which support Java {}", jenkinsVersion, jdk.getMajor());
-                plugin.getMetadata().setJdks(Set.of(jdk));
-                plugin.getMetadata().save();
-                LOG.debug("Metadata after fallback: {}", plugin.getMetadata().toJson());
+                applyFallbackJdk(plugin, jdk);
                 if (jdk.getMajor() <= 8) {
                     LOG.info("Need a first compile to generate classes due to Java 8 and lower");
                     plugin.verifyQuickBuild(mavenInvoker, jdk);
@@ -334,6 +540,9 @@ public class PluginModernizer {
 
                     // Ensure we recollect metadata
                     collectMetadata(plugin, false);
+                    if (plugin.getMetadata().getJdks().isEmpty()) {
+                        applyFallbackJdk(plugin, jdk);
+                    }
                 }
 
                 // Reset the repo to not keep changes for build-metadata
@@ -358,13 +567,15 @@ public class PluginModernizer {
                 LOG.warn(
                         "Skipping plugin {} due to openrewrite recipes errors. Check logs for more details.",
                         plugin.getName());
-                return;
+                return false;
             }
 
             // Verify plugin
             if (!config.isFetchMetadataOnly() && !config.isSkipVerification()) {
                 JDK jdk = verifyPlugin(plugin);
-                LOG.info("Plugin {} verified successfully with JDK {}", plugin.getName(), jdk.getMajor());
+                if (!plugin.hasErrors()) {
+                    LOG.info("Plugin {} verified successfully with JDK {}", plugin.getName(), jdk.getMajor());
+                }
             }
 
             if (plugin.hasErrors()) {
@@ -372,7 +583,7 @@ public class PluginModernizer {
                         "Plugin {} failed verification after modernization. Check logs for more details.",
                         plugin.getName());
                 if (!config.isDryRun()) {
-                    return;
+                    return false;
                 }
                 // In dry-run mode we are only previewing changes, so clear the error and
                 // continue so the diff is still displayed to the user.
@@ -395,10 +606,16 @@ public class PluginModernizer {
                 }
                 plugin.commit(ghService);
 
-                boolean isOptOutPlugin = pluginService
-                        .getOptOutPluginsData()
-                        .getOptedOutPlugins()
-                        .contains(plugin.getName());
+                // A dry run does not commit the changes and the next run resets the sources,
+                // so the metadata collected after modernization must not stay in the cache
+                if (config.isDryRun()
+                        && !plugin.isLocal()
+                        && !plugin.getModifiedFiles().isEmpty()) {
+                    LOG.debug("Removing cached metadata of plugin {} modified by a dry run", plugin.getName());
+                    cacheManager.remove(Path.of(plugin.getName()), CacheManager.PLUGIN_METADATA_CACHE_KEY);
+                }
+
+                boolean isOptOutPlugin = isOptedOut(plugin);
                 // Only fork/push/PR if we have any changes and the plugin hasn't opted out for receiving PRs or
                 // override the default behaviour
                 if (!plugin.getModifiedFiles().isEmpty() && (!isOptOutPlugin || config.isOverrideOptOutPlugins())) {
@@ -453,6 +670,7 @@ public class PluginModernizer {
                 }
             }
         }
+        return !plugin.hasErrors();
     }
 
     /**
@@ -569,9 +787,73 @@ public class PluginModernizer {
     }
 
     /**
+     * Metadata cached with precondition errors was saved before running Maven, so it only lists the errors
+     * found on that tree and holds no plugin data. Reusing it would remediate only those errors and skip the
+     * other ones of the fresh checkout, so it is discarded to collect the metadata again.
+     * @param plugin The plugin
+     */
+    private void discardPreconditionOnlyMetadata(Plugin plugin) {
+        if (plugin.hasPreconditionErrors()) {
+            LOG.debug(
+                    "Discarding cached metadata of plugin {} with precondition errors {}",
+                    plugin.getName(),
+                    plugin.getPreconditionErrors());
+            plugin.setMetadata(null);
+        }
+    }
+
+    /**
+     * Remediate precondition errors of the working tree when the metadata comes from the cache.
+     * The cached metadata was collected on a remediated tree, but each run starts from a fresh checkout.
+     * @param plugin The plugin
+     */
+    private void remediateCachedPreconditions(Plugin plugin) {
+        if (plugin.getMetadata() == null || plugin.hasErrors() || plugin.hasPreconditionErrors()) {
+            return;
+        }
+        Set<PreconditionError> remaining = plugin.findPreconditionErrors().stream()
+                .filter(preconditionError -> !remediate(plugin, preconditionError))
+                .collect(Collectors.toSet());
+        if (!remaining.isEmpty()) {
+            plugin.getMetadata().setErrors(remaining);
+        }
+    }
+
+    /**
+     * Remediate a precondition error
+     * @param plugin The plugin
+     * @param preconditionError The precondition error
+     * @return true if the error was remediated
+     */
+    private boolean remediate(Plugin plugin, PreconditionError preconditionError) {
+        boolean remediated = preconditionError.remediate(plugin);
+        LOG.info(
+                "Precondition error {} was {}remediated for plugin {}",
+                preconditionError,
+                remediated ? "" : "not ",
+                plugin.getName());
+        return remediated;
+    }
+
+    /**
+     * Set the JDK deduced from jenkins.version when the metadata has none
+     * @param plugin The plugin
+     * @param jdk The JDK supporting the plugin jenkins.version
+     */
+    private void applyFallbackJdk(Plugin plugin, JDK jdk) {
+        plugin.getMetadata().setJdks(Set.of(jdk));
+        plugin.getMetadata().save();
+        LOG.debug("Metadata after fallback: {}", plugin.getMetadata().toJson());
+    }
+
+    /**
      * Compile a plugin
      * @param plugin The plugin to compile
      */
+    Path pomForImplicitJdkFallback(Plugin plugin) {
+        return plugin.getMavenPomDirectory().resolve("pom.xml");
+    }
+
     private JDK compilePlugin(Plugin plugin) {
         PluginMetadata metadata = plugin.getMetadata();
         JDK jdk = JDK.min(metadata.getJdks(), metadata.getJenkinsVersion());
@@ -645,6 +927,8 @@ public class PluginModernizer {
                             "Metadata was fetched for plugin {} and is available at {}",
                             plugin.getName(),
                             plugin.getMetadata().getLocation().toAbsolutePath());
+                } else if (plugin.getModifiedFiles().isEmpty()) {
+                    LOG.info("Recipe didn't make any change.");
                 } else if (config.isDryRun()) {
                     LOG.info(
                             "Dry run mode. Changes were made on " + plugin.getLocalRepository() + " but not committed");
@@ -668,10 +952,6 @@ public class PluginModernizer {
     }
 
     private void printModifiedFiles(Plugin plugin) {
-        if (plugin.getModifiedFiles().isEmpty()) {
-            LOG.info("Recipe didn't make any change.");
-            return;
-        }
         for (String modification : plugin.getModifiedFiles()) {
             LOG.info("Modified file: {}", modification);
         }

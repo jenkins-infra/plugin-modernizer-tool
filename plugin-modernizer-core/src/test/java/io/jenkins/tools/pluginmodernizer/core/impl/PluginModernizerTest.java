@@ -1,16 +1,28 @@
 package io.jenkins.tools.pluginmodernizer.core.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
+import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
+import io.jenkins.tools.pluginmodernizer.core.model.JDK;
+import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
+import io.jenkins.tools.pluginmodernizer.core.model.OptOutPluginsData;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
+import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import java.net.URL;
@@ -18,13 +30,18 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 class PluginModernizerTest {
     @Mock
@@ -51,6 +68,112 @@ class PluginModernizerTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+    }
+
+    @Test
+    void implicitJdkFallbackReadsModulePomForMultiModulePlugins() {
+        Plugin plugin = mock(Plugin.class);
+        Path repositoryRoot = Paths.get("/repo");
+        Path hpiModule = repositoryRoot.resolve("plugin");
+        when(plugin.getMavenPomDirectory()).thenReturn(hpiModule);
+        when(plugin.getLocalRepository()).thenReturn(repositoryRoot);
+        assertEquals(hpiModule.resolve("pom.xml"), pluginModernizer.pomForImplicitJdkFallback(plugin));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testVerificationSuccessMessage(boolean verificationFails) throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.isLocal()).thenReturn(true);
+        when(plugin.hasMetadata()).thenReturn(true);
+        when(plugin.getMetadata()).thenReturn(metadata);
+        when(metadata.getJdks()).thenReturn(Set.of(JDK.JAVA_21));
+        when(metadata.getJenkinsVersion()).thenReturn("2.479.3");
+        when(metadata.getProperties()).thenReturn(Map.of());
+        when(config.isSkipMetadata()).thenReturn(true);
+        doAnswer(invocation -> {
+                    when(plugin.hasErrors()).thenReturn(verificationFails);
+                    when(config.isFetchMetadataOnly()).thenReturn(true);
+                    return null;
+                })
+                .when(plugin)
+                .verify(mavenInvoker);
+
+        java.lang.reflect.Method process = PluginModernizer.class.getDeclaredMethod("process", Plugin.class);
+        process.setAccessible(true);
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(PluginModernizer.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            process.invoke(pluginModernizer, plugin);
+            verify(plugin).verify(mavenInvoker);
+            assertEquals(!verificationFails, appender.list.stream().anyMatch(event -> event.getFormattedMessage()
+                    .equals("Plugin test-plugin verified successfully with JDK 21")));
+            assertEquals(verificationFails, appender.list.stream().anyMatch(event -> event.getFormattedMessage()
+                    .equals("Plugin test-plugin failed to verify with JDK 21")));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testPrintResultsReportsNoChangeWithoutModifiedFiles(boolean dryRun) throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.hasErrors()).thenReturn(false);
+        when(plugin.getMetadata()).thenReturn(mock(PluginMetadata.class));
+        when(plugin.getModifiedFiles()).thenReturn(Set.of());
+        when(plugin.getLocalRepository()).thenReturn(Paths.get("test-plugin"));
+        when(config.isDryRun()).thenReturn(dryRun);
+
+        List<String> messages = invokePrintResults(plugin);
+
+        assertEquals(true, messages.contains("Recipe didn't make any change."));
+        assertEquals(false, messages.stream().anyMatch(message -> message.startsWith("Dry run mode.")));
+        assertEquals(false, messages.stream().anyMatch(message -> message.startsWith("Pull request was open")));
+        verify(plugin, never()).getRemoteRepository(any());
+    }
+
+    @Test
+    void testPrintResultsListsModifiedFilesInDryRun() throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.hasErrors()).thenReturn(false);
+        when(plugin.getMetadata()).thenReturn(mock(PluginMetadata.class));
+        when(plugin.getModifiedFiles()).thenReturn(Set.of(".gitignore"));
+        when(plugin.getLocalRepository()).thenReturn(Paths.get("test-plugin"));
+        when(config.isDryRun()).thenReturn(true);
+
+        List<String> messages = invokePrintResults(plugin);
+
+        assertEquals(true, messages.stream().anyMatch(message -> message.startsWith("Dry run mode.")));
+        assertEquals(true, messages.contains("Modified file: .gitignore"));
+        assertEquals(false, messages.contains("Recipe didn't make any change."));
+    }
+
+    private List<String> invokePrintResults(Plugin plugin) throws Exception {
+        java.lang.reflect.Method printResults = PluginModernizer.class.getDeclaredMethod("printResults", List.class);
+        printResults.setAccessible(true);
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(PluginModernizer.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            printResults.invoke(pluginModernizer, List.of(plugin));
+            return appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage)
+                    .toList();
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test
@@ -189,6 +312,47 @@ class PluginModernizerTest {
         verify(pluginModernizerSpy).validate();
         verify(cacheManager).init();
         verify(pluginService).getPluginVersionData();
+    }
+
+    @Test
+    void testStartWithRecipeReconfiguresBeforeProcessing() {
+        when(ghService.isConnected()).thenReturn(true);
+        Recipe recipe = mock(Recipe.class);
+        when(recipe.getName()).thenReturn("TestRecipe");
+        when(config.getRecipe()).thenReturn(recipe);
+        when(config.getCachePath()).thenReturn(Paths.get("cache-path"));
+        when(config.getMavenHome()).thenReturn(Paths.get("maven-home"));
+        when(config.getMavenLocalRepo()).thenReturn(Paths.get("maven-local-repo"));
+
+        pluginModernizer.start(List.of(), recipe, false);
+
+        var order = inOrder(config, ghService, cacheManager);
+        order.verify(config).reconfigure(recipe, false);
+        order.verify(ghService).validate();
+        order.verify(cacheManager).init();
+    }
+
+    @Test
+    void testDiscardPreconditionOnlyMetadata() throws Exception {
+        java.lang.reflect.Method discard =
+                PluginModernizer.class.getDeclaredMethod("discardPreconditionOnlyMetadata", Plugin.class);
+        discard.setAccessible(true);
+
+        // Saved before running Maven: only lists the precondition errors of that tree
+        Plugin stubPlugin = Plugin.build("stub-plugin");
+        PluginMetadata stub = new PluginMetadata();
+        stub.setErrors(Set.of(PreconditionError.MISSING_MAVEN_CONFIG));
+        stubPlugin.setMetadata(stub);
+        discard.invoke(pluginModernizer, stubPlugin);
+        assertNull(stubPlugin.getMetadata());
+
+        // Collected by Maven: kept
+        Plugin collectedPlugin = Plugin.build("collected-plugin");
+        PluginMetadata collected = new PluginMetadata();
+        collected.setErrors(Set.of());
+        collectedPlugin.setMetadata(collected);
+        discard.invoke(pluginModernizer, collectedPlugin);
+        assertSame(collected, collectedPlugin.getMetadata());
     }
 
     @Test
@@ -361,10 +525,143 @@ class PluginModernizerTest {
         verify(plugin, never()).openMetadataPullRequest(any());
     }
 
+    @Test
+    void testProcessReturnsEarlyWhenPluginHasErrorsAfterFetch() throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.isLocal()).thenReturn(true);
+        when(plugin.hasErrors()).thenReturn(true);
+        when(config.isSkipMetadata()).thenReturn(true);
+
+        java.lang.reflect.Method method = PluginModernizer.class.getDeclaredMethod("process", Plugin.class);
+        method.setAccessible(true);
+
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(PluginModernizer.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            method.invoke(pluginModernizer, plugin);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        verify(plugin).fetch(ghService);
+        verify(plugin).adjustForMultiModule();
+        verify(plugin, never()).loadMetadata(any());
+        verify(plugin, never()).checkoutBranch(any());
+        verify(plugin, never()).verify(any());
+        verify(plugin, never()).runOpenRewrite(any());
+        assertEquals(true, appender.list.stream().anyMatch(event -> event.getFormattedMessage()
+                .equals("Plugin test-plugin has errors. Will not process this plugin.")));
+    }
+
+    @Test
+    void testDryRunWithModifiedFilesDropsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(true, false, Set.of("pom.xml"));
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager).remove(Path.of("test-plugin"), CacheManager.PLUGIN_METADATA_CACHE_KEY);
+        // The metadata in memory is still used by the rest of the run
+        verify(plugin, never()).setMetadata(any());
+    }
+
+    @Test
+    void testDryRunWithoutChangesKeepsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(true, false, Set.of());
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager, never()).remove(any(), any());
+    }
+
+    @Test
+    void testDryRunOfLocalPluginKeepsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(true, true, Set.of("pom.xml"));
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager, never()).remove(any(), any());
+    }
+
+    @Test
+    void testNormalRunKeepsCachedMetadata() throws Exception {
+        Plugin plugin = processPluginWithCachedMetadata(false, false, Set.of("pom.xml"));
+
+        verify(plugin).copyMetadata(cacheManager);
+        verify(cacheManager, never()).remove(any(), any());
+    }
+
+    private Plugin processPluginWithCachedMetadata(boolean dryRun, boolean local, Set<String> modifiedFiles)
+            throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        OptOutPluginsData optOutPluginsData = mock(OptOutPluginsData.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.isLocal()).thenReturn(local);
+        when(plugin.hasMetadata()).thenReturn(true);
+        when(plugin.getMetadata()).thenReturn(metadata);
+        when(plugin.getModifiedFiles()).thenReturn(Set.of());
+        when(metadata.getJdks()).thenReturn(Set.of(JDK.JAVA_21));
+        when(metadata.getJenkinsVersion()).thenReturn("2.479.3");
+        when(metadata.getProperties()).thenReturn(Map.of());
+        when(pluginService.existsInUpdateCenter(plugin)).thenReturn(true);
+        when(pluginService.getOptOutPluginsData()).thenReturn(optOutPluginsData);
+        when(optOutPluginsData.getOptedOutPlugins()).thenReturn(List.of());
+        when(config.isDryRun()).thenReturn(dryRun);
+        when(config.isSkipMetadata()).thenReturn(true);
+        // The modified files are only known once the changes are collected by the commit step
+        doAnswer(invocation -> {
+                    when(plugin.getModifiedFiles()).thenReturn(modifiedFiles);
+                    return null;
+                })
+                .when(plugin)
+                .commit(ghService);
+
+        java.lang.reflect.Method process = PluginModernizer.class.getDeclaredMethod("process", Plugin.class);
+        process.setAccessible(true);
+        process.invoke(pluginModernizer, plugin);
+
+        verify(plugin).commit(ghService);
+        verify(plugin, never()).addError(any(), any());
+        return plugin;
+    }
+
     private Recipe createMockRecipe(String name, String description) {
         Recipe recipe = mock(Recipe.class);
         when(recipe.getName()).thenReturn(name);
         when(recipe.getDescription()).thenReturn(description);
         return recipe;
+    }
+
+    @Test
+    void dryRunDoesNotNeedTheOptOutList() {
+        Plugin plugin = Plugin.build("badge");
+        when(config.isDryRun()).thenReturn(true);
+        // The list cannot be downloaded, as when the network times out
+        when(pluginService.getOptOutPluginsData()).thenThrow(new ModernizerException("Unable to fetch data"));
+
+        assertFalse(pluginModernizer.isOptedOut(plugin));
+        verify(pluginService, never()).getOptOutPluginsData();
+    }
+
+    @Test
+    void realRunChecksTheOptOutList() {
+        OptOutPluginsData optOut = mock(OptOutPluginsData.class);
+        when(optOut.getOptedOutPlugins()).thenReturn(List.of("badge"));
+        when(pluginService.getOptOutPluginsData()).thenReturn(optOut);
+        when(config.isDryRun()).thenReturn(false);
+
+        assertTrue(pluginModernizer.isOptedOut(Plugin.build("badge")));
+        assertFalse(pluginModernizer.isOptedOut(Plugin.build("timestamper")));
+    }
+
+    @Test
+    void realRunStillFailsWhenTheOptOutListCannotBeDownloaded() {
+        // Without the list a real run could open a pull request on a plugin that opted out, so it must not continue
+        when(config.isDryRun()).thenReturn(false);
+        when(pluginService.getOptOutPluginsData()).thenThrow(new ModernizerException("Unable to fetch data"));
+
+        assertThrows(ModernizerException.class, () -> pluginModernizer.isOptedOut(Plugin.build("badge")));
     }
 }

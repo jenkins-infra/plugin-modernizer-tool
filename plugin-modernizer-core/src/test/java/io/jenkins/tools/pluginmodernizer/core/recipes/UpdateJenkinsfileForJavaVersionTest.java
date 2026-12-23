@@ -16,6 +16,32 @@ import org.openrewrite.test.RewriteTest;
 public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
 
     @Test
+    void shouldPreserveLinuxWhenLowestJdkAlreadyRunsOnWindows() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25, List.of(8, 11, 17))),
+                // language=groovy
+                groovy("""
+                        buildPlugin(useContainerAgent: true, configurations: [
+                          [platform: 'linux', jdk: 21],
+                          [platform: 'linux', jdk: 25],
+                          [platform: 'windows', jdk: 21],
+                        ])
+                        """, """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(useContainerAgent: true,
+                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 21],
+                            [platform: 'windows', jdk: 21],
+                        ])
+                        """, source -> source.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
     void shouldUpgradeLegacyConfigAndAddJava25() {
         rewriteRun(
                 spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
@@ -333,6 +359,88 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                           configurations: [
                             [platform: 'linux', jdk: 25],
                         ])
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldHandleNullTotalJdk() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25, (Integer) null)),
+                // language=groovy
+                groovy("""
+                        buildPlugin(
+                          configurations: [
+                            [platform: 'linux', jdk: 21],
+                            [platform: 'windows', jdk: 17]
+                          ]
+                        )
+                        """, """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                          forkCount: '1C', // run this number of tests in parallel for faster feedback.  If the number terminates with a 'C', the value will be multiplied by the number of available CPU cores
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 21],
+                            [platform: 'windows', jdk: 17],
+                        ])
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldHandleNullForkCount() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        buildPlugin(
+                          forkCount: null,
+                          configurations: [
+                            [platform: 'linux', jdk: 21]
+                          ]
+                        )
+                        """, """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                          forkCount: '1C', // run this number of tests in parallel for faster feedback.  If the number terminates with a 'C', the value will be multiplied by the number of available CPU cores
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 21],
+                        ])
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldLeaveModernConfigurationWithUnsupportedJdkUnchanged() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25, (Integer) null)),
+                // language=groovy
+                groovy("""
+                        buildPlugin(
+                          configurations: [
+                            [platform: 'linux', jdk: 7]
+                          ]
+                        )
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldLeaveLegacyConfigurationWithUnsupportedJdkUnchanged() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25, (Integer) null)),
+                // language=groovy
+                groovy("""
+                        buildPlugin(
+                          platforms: ['linux'],
+                          jdkVersions: [7]
+                        )
                         """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
     }
 }

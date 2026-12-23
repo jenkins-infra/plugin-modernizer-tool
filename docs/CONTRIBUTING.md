@@ -30,10 +30,38 @@ This will run all the tests of the application. You can speed up the process by 
  mvn package -DskipTests
 ```
 
+The CLI is a [Quarkus](https://quarkus.io/) command mode application built with the
+[Picocli extension](https://quarkus.io/guides/picocli). The JAR is a Quarkus uber-jar, run it with `java -jar`.
+
+To run recipes with this JAR, build it with `mvn install -DskipTests` instead of `package` or `verify`. When the tool runs a recipe, Maven resolves `io.jenkins.plugin-modernizer:plugin-modernizer-core:999999-SNAPSHOT` from your local repository, and only `install` puts it there. Without it the run ends with `Build failed`, and the plugin log (`~/.cache/jenkins-plugin-modernizer-cli/<plugin>/logs/invoker.logs`) shows `Could not find artifact io.jenkins.plugin-modernizer:plugin-modernizer-core:jar:999999-SNAPSHOT`.
+
+To iterate on the CLI, use Quarkus dev mode (live reload) and pass the CLI arguments with `quarkus.args`:
+
+```shell
+mvn install -DskipTests -pl plugin-modernizer-core -am
+mvn quarkus:dev -pl plugin-modernizer-cli -Dquarkus.args="dry-run --plugins badge --recipe AddCodeOwner"
+```
+
+To build the native executable (`plugin-modernizer-cli/target/jenkins-plugin-modernizer-999999-SNAPSHOT`),
+use the `native` profile. It needs [Mandrel](https://github.com/graalvm/mandrel) for Java 25 with `GRAALVM_HOME` set,
+or Docker to build inside the Quarkus builder image:
+
+```shell
+mvn install -DskipTests -pl plugin-modernizer-core -am
+mvn verify -Dnative -pl plugin-modernizer-cli -Dquarkus.native.container-build=true
+```
+
+The native build needs to know what is used through reflection, resources and class initialization at run time.
+This configuration lives in the `nativeimage` package of the CLI, in `application.properties` (`quarkus.native.*`)
+and in `META-INF/native-image`. `MainITCase` runs against the native executable when built with `-Dnative`.
+
+Logging uses Quarkus logging (JBoss Log Manager). The console output is configured in
+`plugin-modernizer-cli/src/main/resources/application.properties`, per plugin log files are written by `PluginLogHandler`.
+
 ## Run on Gitpod
 
 This project includes a .gitpod.yml configuration file, which allows to easily work on it using Gitpod.
-When the Gitpod workspace starts, the required versions of Java and Maven are automatically installed. 
+When the Gitpod workspace starts, the required versions of Java and Maven are automatically installed.
 Also, the following command is executed at startup:
 
 ```shell

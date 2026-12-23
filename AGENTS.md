@@ -1,6 +1,6 @@
 # Plugin Modernizer Tool
 
-This Java 25 Maven project modernizes Jenkins plugins using OpenRewrite. It has two modules: `plugin-modernizer-cli` (command-line interface) and `plugin-modernizer-core` (modernization logic and recipes).
+This Java 25 Maven project modernizes Jenkins plugins using OpenRewrite. It has three modules: `plugin-modernizer-cli` (command-line interface), `plugin-modernizer-core` (modernization logic and recipes) and `plugin-modernizer-tui` (terminal UI).
 
 ## Quick reference
 

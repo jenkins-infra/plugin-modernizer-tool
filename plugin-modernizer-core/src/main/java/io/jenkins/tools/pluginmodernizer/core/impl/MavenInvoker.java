@@ -9,7 +9,9 @@ import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
+import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -34,6 +36,7 @@ import org.openrewrite.table.SourcesFileResults;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+@Singleton
 public class MavenInvoker {
 
     /**
@@ -116,20 +119,18 @@ public class MavenInvoker {
                 config.getRecipe().getName(),
                 plugin);
         plugin.setAppliedRecipes(null);
-        Set<Path> previousDatatables = findDatatableDirectories(plugin);
-        boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(config.getRecipe().getName());
+        Recipe recipe = config.getRecipe();
+        Set<Path> previousDatatables = findDatatableDirectories(plugin, recipe);
+        boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(recipe.getName());
         try {
-            invokeGoals(
-                    plugin,
-                    getRewritePomFile(plugin, config.getRecipe()),
-                    getSingleRecipeArgs(plugin, config.getRecipe(), true));
+            invokeGoals(plugin, getRewritePomFile(plugin, recipe), getSingleRecipeArgs(plugin, recipe, true));
         } finally {
             if (addCodeOwner) {
                 removeAddCodeOwnerRewriteConfig(plugin);
             }
         }
         if (!plugin.hasErrors() && previousDatatables != null) {
-            collectAppliedRecipes(plugin, previousDatatables);
+            collectAppliedRecipes(plugin, recipe, previousDatatables);
         }
         LOG.info("Done");
     }
@@ -152,6 +153,7 @@ public class MavenInvoker {
         goals.add("-Denforcer.skip=true");
         goals.add("-Dhpi.validate.skip=true");
         goals.add("-Dmaven.antrun.skip=true");
+        goals.add("-Dmaven.javadoc.skip=true");
         goals.add("-Dmaven.repo.local=%s".formatted(config.getMavenLocalRepo()));
         String activeRecipe = recipe.getName();
         if (ADD_CODE_OWNER_RECIPE.equals(recipe.getName())) {
@@ -168,8 +170,8 @@ public class MavenInvoker {
     }
 
     @Nullable
-    private Set<Path> findDatatableDirectories(Plugin plugin) {
-        Path directory = plugin.getLocalRepository().resolve("target/rewrite/datatables");
+    private Set<Path> findDatatableDirectories(Plugin plugin, Recipe recipe) {
+        Path directory = getRewritePomDirectory(plugin, recipe).resolve("target/rewrite/datatables");
         if (!Files.exists(directory)) {
             return Set.of();
         }
@@ -181,8 +183,8 @@ public class MavenInvoker {
         }
     }
 
-    private void collectAppliedRecipes(Plugin plugin, Set<Path> previousDatatables) {
-        Set<Path> directories = findDatatableDirectories(plugin);
+    private void collectAppliedRecipes(Plugin plugin, Recipe recipe, Set<Path> previousDatatables) {
+        Set<Path> directories = findDatatableDirectories(plugin, recipe);
         if (directories == null) {
             return;
         }
@@ -245,6 +247,12 @@ public class MavenInvoker {
         validatePom(plugin, pomFile);
         try {
             InvocationRequest request = createInvocationRequest(pomFile, goals);
+            // Parent 2.x compiles with source 1.${java.level}, which JDK 20+ rejects for java.level 7.
+            // Only java.level overrides it because the compiler source is configured explicitly
+            if (new StaticPomParser(pomFile.getAbsolutePath()).hasPluginParentBelow3()) {
+                LOG.debug("Forcing java.level=8 for plugin {} using a plugin parent below 3.x", plugin);
+                request.addArg("-Djava.level=8");
+            }
             JDK jdk = plugin.getJDK();
             if (jdk != null) {
                 Path jdkPath = jdk.getHome(jdkFetcher);
@@ -260,8 +268,10 @@ public class MavenInvoker {
             }
             request.setBatchMode(true);
             request.setNoTransferProgress(false);
+            // Maven and the JVM write warnings to stderr (for example JDK deprecation notices) even when the
+            // build succeeds, so a line on stderr is not an error. A failed build is detected from the exit code.
             request.setErrorHandler((message) -> {
-                LOG.error(plugin.getMarker(), String.format("Something went wrong when running maven: %s", message));
+                LOG.warn(plugin.getMarker(), "Maven stderr: {}", message);
             });
             request.setOutputHandler((message) -> {
                 LOG.info(plugin.getMarker(), message);
@@ -289,11 +299,14 @@ public class MavenInvoker {
         return plugin.getMavenPomDirectory().resolve("pom.xml").toFile();
     }
 
-    private File getRewritePomFile(Plugin plugin, Recipe recipe) {
-        Path pomDirectory = ADD_CODE_OWNER_RECIPE.equals(recipe.getName())
+    private Path getRewritePomDirectory(Plugin plugin, Recipe recipe) {
+        return ADD_CODE_OWNER_RECIPE.equals(recipe.getName())
                 ? plugin.getLocalRepository()
                 : plugin.getMavenPomDirectory();
-        return pomDirectory.resolve("pom.xml").toFile();
+    }
+
+    private File getRewritePomFile(Plugin plugin, Recipe recipe) {
+        return getRewritePomDirectory(plugin, recipe).resolve("pom.xml").toFile();
     }
 
     /**
@@ -432,7 +445,7 @@ public class MavenInvoker {
 
         Path detected = detectMavenHome();
         if (detected != null && isValidMavenHome(detected)) {
-            LOG.info("Detected Maven home from PATH: " + sanitize(detected.toString()));
+            LOG.debug("Detected Maven home from PATH: " + sanitize(detected.toString()));
             config.setMavenHome(detected);
             return detected;
         }

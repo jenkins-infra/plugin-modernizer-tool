@@ -7,6 +7,8 @@ import io.jenkins.tools.pluginmodernizer.core.visitors.AddIncrementalsVisitor;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.intellij.lang.annotations.Language;
 import org.openrewrite.ExecutionContext;
@@ -14,8 +16,10 @@ import org.openrewrite.ScanningRecipe;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.text.PlainText;
 import org.openrewrite.text.PlainTextParser;
 import org.openrewrite.xml.XmlParser;
+import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,8 +44,11 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
             </extensions>
             """;
 
+    private static final List<String> MAVEN_CONFIG_LINES =
+            List.of("-Pconsume-incrementals", "-Pmight-produce-incrementals");
+
     @Language("txt")
-    private static final String MAVEN_CONFIG_TEMPLATE = "-Pconsume-incrementals\n-Pmight-produce-incrementals\n";
+    private static final String MAVEN_CONFIG_TEMPLATE = String.join("\n", MAVEN_CONFIG_LINES) + "\n";
 
     @Override
     public String getDisplayName() {
@@ -75,6 +82,12 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
                     if (ArchetypeCommonFile.POM.same(sourceFile.getSourcePath())) {
                         LOG.debug("POM file found. Will be processed by visitor.");
                         state.setPomExists(true);
+                        if (sourceFile instanceof Xml.Document document && document.getRoot() != null) {
+                            String version =
+                                    document.getRoot().getChildValue("version").orElse("");
+                            state.setPomUsesIncrementals(
+                                    version.contains("${revision}") || version.contains("${changelist}"));
+                        }
                     }
                 }
                 return tree;
@@ -84,7 +97,42 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(ConfigState state) {
-        return new AddIncrementalsVisitor();
+        TreeVisitor<?, ExecutionContext> pomVisitor = new AddIncrementalsVisitor();
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public Tree visit(Tree tree, ExecutionContext ctx) {
+                if (tree instanceof PlainText mavenConfig
+                        && ArchetypeCommonFile.MAVEN_CONFIG.same(mavenConfig.getSourcePath())) {
+                    return state.isPomUsesIncrementals() ? mavenConfig : updateMavenConfig(mavenConfig);
+                }
+                if (tree instanceof SourceFile sourceFile && pomVisitor.isAcceptable(sourceFile, ctx)) {
+                    return pomVisitor.visit(tree, ctx);
+                }
+                return tree;
+            }
+        };
+    }
+
+    /**
+     * Append the incrementals profiles missing from an existing maven.config, keeping its other lines
+     */
+    private static PlainText updateMavenConfig(PlainText mavenConfig) {
+        String content = mavenConfig.getText();
+        Set<String> existingLines = content.lines().map(String::trim).collect(Collectors.toSet());
+        List<String> missingLines = MAVEN_CONFIG_LINES.stream()
+                .filter(line -> !existingLines.contains(line))
+                .toList();
+        if (missingLines.isEmpty()) {
+            LOG.debug(".mvn/maven.config already contains the incrementals profiles");
+            return mavenConfig;
+        }
+        LOG.debug("Adding {} to .mvn/maven.config", missingLines);
+        StringBuilder updated = new StringBuilder(content);
+        if (!content.isEmpty() && !content.endsWith("\n")) {
+            updated.append('\n');
+        }
+        missingLines.forEach(line -> updated.append(line).append('\n'));
+        return mavenConfig.withText(updated.toString());
     }
 
     @Override
@@ -127,6 +175,7 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
         private boolean mavenConfigExists = false;
         private boolean mavenExtensionsExists = false;
         private boolean pomExists = false;
+        private boolean pomUsesIncrementals = false;
 
         public boolean isMavenConfigExists() {
             return mavenConfigExists;
@@ -150,6 +199,14 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
 
         public void setPomExists(boolean value) {
             pomExists = value;
+        }
+
+        public boolean isPomUsesIncrementals() {
+            return pomUsesIncrementals;
+        }
+
+        public void setPomUsesIncrementals(boolean value) {
+            pomUsesIncrementals = value;
         }
     }
 }
