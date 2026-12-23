@@ -1008,7 +1008,7 @@ description: Ensure the XML declaration `<?jelly escape-by-default='true'?>` is 
 tags: ['chore', 'skip-verification']
 recipeList:
   - org.openrewrite.jenkins.CreateIndexJelly
-  - org.openrewrite.jenkins.AddJellyXmlDeclaration
+  - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureJellyEscapeByDefault
   - org.openrewrite.text.EndOfLineAtEndOfFile
 ---
 type: specs.openrewrite.org/v1beta/recipe
