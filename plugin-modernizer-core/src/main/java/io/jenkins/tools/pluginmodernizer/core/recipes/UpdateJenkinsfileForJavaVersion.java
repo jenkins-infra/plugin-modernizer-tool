@@ -117,6 +117,11 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                 // extract all existing arguments into a simple data model.
                 JenkinsfileModel model = new JenkinsfileModel(method);
 
+                if (model.containsUnsupportedJdk) {
+                    LOG.warn("Unsupported existing JDK found. No update will be made to the Jenkinsfile.");
+                    return method;
+                }
+
                 // see if java version is already present
                 boolean hasJavaVersion = model.platformConfigs.stream()
                         .anyMatch(p -> "linux".equalsIgnoreCase(p.name().toString())
@@ -167,7 +172,9 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                         PlatformConfig lowest = model.platformConfigs.stream()
                                 .min(Comparator.comparingInt(a -> a.jdk().getMajor()))
                                 .orElse(null);
-                        if (!"windows".equalsIgnoreCase(lowest.name().toString())) {
+                        boolean hasWindowsOnLowestJdk = model.platformConfigs.stream()
+                                .anyMatch(p -> p.name() == Platform.WINDOWS && p.jdk() == lowest.jdk());
+                        if (!hasWindowsOnLowestJdk) {
                             model.platformConfigs.remove(lowest);
                             model.platformConfigs.add(PlatformConfig.build(Platform.WINDOWS, lowest.jdk()));
                         }
@@ -195,6 +202,7 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
      */
     private static class JenkinsfileModel {
         List<PlatformConfig> platformConfigs = new ArrayList<>();
+        boolean containsUnsupportedJdk = false;
         Boolean useContainerAgent = null;
         String forkCount = null;
 
@@ -258,7 +266,12 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
             if (this.platformConfigs.isEmpty() && !platforms.isEmpty() && !jdks.isEmpty()) {
                 for (String platform : platforms) {
                     for (Integer jdk : jdks) {
-                        this.platformConfigs.add(PlatformConfig.build(Platform.fromPlatform(platform), JDK.get(jdk)));
+                        JDK jdkVersion = JDK.get(jdk);
+                        if (jdkVersion == null) {
+                            this.containsUnsupportedJdk = true;
+                        } else {
+                            this.platformConfigs.add(PlatformConfig.build(Platform.fromPlatform(platform), jdkVersion));
+                        }
                     }
                 }
             }
@@ -297,7 +310,12 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                         }
                     }
                     if (platform != null && jdk != null) {
-                        configs.add(PlatformConfig.build(Platform.fromPlatform(platform), JDK.get(jdk)));
+                        JDK jdkVersion = JDK.get(jdk);
+                        if (jdkVersion == null) {
+                            this.containsUnsupportedJdk = true;
+                        } else {
+                            configs.add(PlatformConfig.build(Platform.fromPlatform(platform), jdkVersion));
+                        }
                     }
                 }
             }

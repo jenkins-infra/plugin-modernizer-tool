@@ -1,14 +1,25 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.java.Assertions.srcMainJava;
 import static org.openrewrite.java.Assertions.srcTestJava;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.java.JavaParser;
 import org.openrewrite.test.RewriteTest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +34,70 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
      * LOGGER.
      */
     private static final Logger LOG = LoggerFactory.getLogger(AddDetachedPluginDependencyTest.class);
+
+    @ParameterizedTest
+    @CsvSource({
+        "hudson.maven.reporters.MavenArtifactRecord, maven-plugin",
+        "hudson.tasks.Ant.AntInstallation, ant",
+        "hudson.tasks.Mailer.UserProperty, mailer",
+        "hudson.tasks.MailSender, mailer",
+        "hudson.tasks.MailAddressResolver, mailer",
+        "hudson.matrix.listeners.MatrixBuildListener, matrix-project",
+        "hudson.tasks.test.TestResultAggregator, matrix-project",
+        "hudson.tasks.junit.TestResultAction, junit",
+        "hudson.tasks.junit.*, junit",
+        "hudson.tasks.test.AbstractTestResultAction, junit",
+        "javax.xml.bind.annotation.XmlRootElement, jaxb",
+        "com.trilead.ssh2.SCPClient, trilead-api",
+        "javax.activation.FileDataSource, javax-activation-api",
+        "javax.mail.MessagingException, javax-mail-api",
+        "javax.mail.internet.MimeMessage, javax-mail-api",
+    })
+    void detectsEveryClassOfADetachedPlugin(String importedClass, String pluginId) {
+        assertTrue(detect(importedClass).contains(pluginId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "hudson.tasks.Builder",
+                "hudson.tasks.junitextra.Foo",
+                "hudson.model.Job",
+                "javax.xml.parsers.SAXParser"
+            })
+    void ignoresClassesThatAreNotInADetachedPlugin(String importedClass) {
+        assertTrue(detect(importedClass).isEmpty());
+    }
+
+    @Test
+    void doesNotAddADetachedPluginToItself() {
+        rewriteRun(
+                spec -> spec.recipe(new AddDetachedPluginDependency("2.440.3")),
+                // language=xml
+                pomXml("""
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>org.jenkins-ci.plugins</groupId>
+                  <artifactId>junit</artifactId>
+                  <version>1.0.0-SNAPSHOT</version>
+                </project>
+                """),
+                srcTestJava(java("package hudson.tasks.junit; public class CaseResult {}")),
+                srcMainJava(java("import hudson.tasks.junit.CaseResult; class Usage { CaseResult result; }")));
+    }
+
+    private static Set<String> detect(String importedClass) {
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        AddDetachedPluginDependency recipe = new AddDetachedPluginDependency("2.440.3");
+        Map<Path, Set<String>> detected = recipe.getInitialValue(ctx);
+        JavaParser.fromJavaVersion()
+                .build()
+                .parse(ctx, "import " + importedClass + ";\nclass Usage {}")
+                .forEach(source -> recipe.getScanner(detected).visit(source, ctx));
+        Set<String> result = new HashSet<>();
+        detected.values().forEach(result::addAll);
+        return result;
+    }
 
     @Test
     void detectsDetachedPluginUsageAndAddsDependencyWithoutBom() {
@@ -755,5 +830,53 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
                     }
                 }
                 """)));
+    }
+
+    @Test
+    void addsDependencyOnlyToUsingModuleAndNotAggregator() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new AddDetachedPluginDependency("2.440.3")),
+                pomXml("""
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1.0.0</version>
+                          <packaging>pom</packaging>
+                        </project>
+                        """, spec -> spec.path("pom.xml")),
+                pomXml("""
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>plugin</artifactId>
+                          <version>1.0.0</version>
+                        </project>
+                        """, """
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>plugin</artifactId>
+                          <version>1.0.0</version>
+                          <dependencies>
+                            <dependency>
+                              <groupId>org.jenkins-ci.plugins</groupId>
+                              <artifactId>mailer</artifactId>
+                              <version>RELEASE</version>
+                            </dependency>
+                          </dependencies>
+                        </project>
+                        """, spec -> spec.path("src/plugin/pom.xml")),
+                java("""
+                        package example;
+
+                        import hudson.tasks.Mailer;
+
+                        class UsesMailer {
+                            Mailer mailer;
+                        }
+                        """, spec -> spec.path("src/plugin/src/main/java/example/UsesMailer.java")),
+                srcTestJava(java("package hudson.tasks; public class Mailer {}")));
     }
 }

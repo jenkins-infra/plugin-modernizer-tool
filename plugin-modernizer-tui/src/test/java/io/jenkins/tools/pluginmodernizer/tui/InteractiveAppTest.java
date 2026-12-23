@@ -2,6 +2,7 @@ package io.jenkins.tools.pluginmodernizer.tui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -22,6 +23,18 @@ class InteractiveAppTest {
     @Test
     void splitsWordsLongerThanTheWidth() {
         assertEquals(3, InteractiveApp.wrappedLines("io.jenkins.tools.pluginmodernizer.Upgrade", 16));
+    }
+
+    @Test
+    void wrapTextJoinsWrappedLines() {
+        String error =
+                "No plugins found for this GitHub user. Set PLUGIN_MODERNIZER_MAINTAINER or --maintained-by to your Jenkins account ID";
+        String wrapped = InteractiveApp.wrapText(error, 40);
+        assertTrue(wrapped.contains("\n"));
+        assertTrue(wrapped.contains("PLUGIN_MODERNIZER_MAINTAINER"));
+        assertEquals(
+                InteractiveApp.wrappedLines(error, 40),
+                InteractiveApp.wrapTextLines(error, 40).size());
     }
 
     @Test
@@ -94,5 +107,13 @@ class InteractiveAppTest {
     void formatsScores() {
         assertEquals("100", InteractiveApp.score(100));
         assertEquals("87.5", InteractiveApp.score(87.5));
+    }
+
+    @Test
+    void namesFocusedPanesForStatusLine() {
+        assertEquals("My plugins", InteractiveApp.focusedPaneLabel("my-plugins"));
+        assertEquals("Actions", InteractiveApp.focusedPaneLabel("actions"));
+        assertEquals("Plugin status", InteractiveApp.focusedPaneLabel("status"));
+        assertNull(InteractiveApp.focusedPaneLabel("apply-plugins"));
     }
 }

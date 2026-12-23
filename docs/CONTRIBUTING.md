@@ -33,6 +33,8 @@ This will run all the tests of the application. You can speed up the process by 
 The CLI is a [Quarkus](https://quarkus.io/) command mode application built with the
 [Picocli extension](https://quarkus.io/guides/picocli). The JAR is a Quarkus uber-jar, run it with `java -jar`.
 
+To run recipes with this JAR, build it with `mvn install -DskipTests` instead of `package` or `verify`. When the tool runs a recipe, Maven resolves `io.jenkins.plugin-modernizer:plugin-modernizer-core:999999-SNAPSHOT` from your local repository, and only `install` puts it there. Without it the run ends with `Build failed`, and the plugin log (`~/.cache/jenkins-plugin-modernizer-cli/<plugin>/logs/invoker.logs`) shows `Could not find artifact io.jenkins.plugin-modernizer:plugin-modernizer-core:jar:999999-SNAPSHOT`.
+
 To iterate on the CLI, use Quarkus dev mode (live reload) and pass the CLI arguments with `quarkus.args`:
 
 ```shell

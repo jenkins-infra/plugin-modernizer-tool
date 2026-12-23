@@ -75,8 +75,27 @@ class FixJellyIssuesTest implements RewriteTest {
     }
 
     /**
-     * Documents why {@code EndOfLineAtEndOfFile} is required in {@code FixJellyIssues}: {@code AddJellyXmlDeclaration}
-     * alone does not guarantee a trailing newline.
+     * The Jelly line goes after an XML declaration, so the file stays valid XML.
+     */
+    @Test
+    void fixJellyIssuesKeepsTheXmlDeclarationFirst() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipeFromResource(
+                                "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.FixJellyIssues")
+                        .cycles(2)
+                        .expectedCyclesThatMakeChanges(2),
+                // language=xml
+                pomXml(PLUGIN_POM, PLUGIN_POM + "\n", s -> s.noTrim()),
+                text(
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<div>\n   Report info plugin\n</div>\n",
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?jelly escape-by-default='true'?>\n<div>\n"
+                                + "   Report info plugin\n</div>\n",
+                        s -> s.path(ArchetypeCommonFile.INDEX_JELLY.getPath()).noTrim()));
+    }
+
+    /**
+     * Shows that the rewrite-jenkins {@code AddJellyXmlDeclaration} recipe alone does not guarantee a trailing newline.
      */
     @Test
     void addJellyXmlDeclarationAloneDoesNotEnsureTrailingNewline() {

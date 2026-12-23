@@ -748,7 +748,9 @@ public class Plugin {
                 "-Dhpi.validate.skip=true",
                 "-Dmaven.antrun.skip=true",
                 "-Dmaven.javadoc.skip=true",
-                "-Dcheckstyle.skip=true");
+                "-Dcheckstyle.skip=true",
+                "-Denforcer.skip=true",
+                "-Dspotbugs.skip=true");
         LOG.info("Done");
     }
 

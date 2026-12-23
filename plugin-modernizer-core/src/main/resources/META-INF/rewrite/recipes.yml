@@ -664,7 +664,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: io.jenkins.plugins
       pluginArtifactId: apache-httpcomponents-client-5-api
-      pluginVersion: 5.6.5-212.v736928cef226
+      pluginVersion: 5.7-214.v2c6ecd1b_09e1
       replaces:
         - groupId: org.apache.httpcomponents.client5
           artifactId: httpclient5
@@ -780,7 +780,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.ReplaceLibrariesWithApiPlugin:
       pluginGroupId: org.jenkins-ci.plugins
       pluginArtifactId: jsch
-      pluginVersion: 2.28.3-111.v10294d67b_f72
+      pluginVersion: 2.28.9-115.v900409b_63eb_8
       replaces:
         - groupId: com.github.mwiede
           artifactId: jsch
@@ -1011,7 +1011,7 @@ description: Ensure the XML declaration `<?jelly escape-by-default='true'?>` is 
 tags: ['chore', 'skip-verification']
 recipeList:
   - org.openrewrite.jenkins.CreateIndexJelly
-  - org.openrewrite.jenkins.AddJellyXmlDeclaration
+  - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureJellyEscapeByDefault
   - org.openrewrite.text.EndOfLineAtEndOfFile
 ---
 type: specs.openrewrite.org/v1beta/recipe
