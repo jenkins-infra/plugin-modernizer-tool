@@ -36,6 +36,35 @@ public class UpdateParentTest implements RewriteTest {
     }
 
     @Test
+    @Issue("https://github.com/jenkins-infra/plugin-modernizer-tool/issues/2326")
+    void shouldSkipRepositoryLocalParent() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new UpdateParent()),
+                pomXml("""
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>example</groupId>
+                  <artifactId>parent-agg</artifactId>
+                  <version>1.0.0-SNAPSHOT</version>
+                  <packaging>pom</packaging>
+                </project>
+                """, spec -> spec.path("parent/pom.xml")),
+                pomXml("""
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>example</groupId>
+                    <artifactId>parent-agg</artifactId>
+                    <version>1.0.0-SNAPSHOT</version>
+                    <relativePath>../parent/pom.xml</relativePath>
+                  </parent>
+                  <artifactId>child</artifactId>
+                  <version>1.0.0-SNAPSHOT</version>
+                </project>
+                """, spec -> spec.path("child/pom.xml")));
+    }
+
+    @Test
     void shouldUpdateToLatestReleasedWithoutMavenConfig() {
         rewriteRun(
                 spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new UpdateParent()),
