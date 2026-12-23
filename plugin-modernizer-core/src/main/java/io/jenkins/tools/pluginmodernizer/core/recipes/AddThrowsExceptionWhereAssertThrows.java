@@ -67,6 +67,9 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
                                 "Found assertThrows for method {} in class {}",
                                 method.getSimpleName(),
                                 method.getMethodType().getDeclaringType().getFullyQualifiedName());
+                        if (declaresThrowable(method)) {
+                            return method;
+                        }
                         // Check if 'throws Exception' is already present
                         if (method.getThrows() == null
                                 || method.getThrows().stream()
@@ -108,6 +111,19 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
                     }
                 }
                 return method;
+            }
+
+            private boolean declaresThrowable(J.MethodDeclaration method) {
+                if (method.getThrows() == null) {
+                    return false;
+                }
+                return method.getThrows().stream().anyMatch(type -> {
+                    if (type instanceof J.Identifier identifier && "Throwable".equals(identifier.getSimpleName())) {
+                        return true;
+                    }
+                    return type.getType() != null
+                            && "java.lang.Throwable".equals(type.getType().toString());
+                });
             }
 
             private boolean containsAssertThrows(J.MethodDeclaration method) {
