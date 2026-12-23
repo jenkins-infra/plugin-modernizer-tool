@@ -2,6 +2,8 @@ package io.jenkins.tools.pluginmodernizer.core.extractor;
 
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
@@ -58,7 +60,7 @@ public enum ArchetypeCommonFile {
     /**
      * Codeowners file
      */
-    CODEOWNERS(".github/CODEOWNERS"),
+    CODEOWNERS(".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"),
 
     /**
      * Index jelly file
@@ -155,7 +157,8 @@ public enum ArchetypeCommonFile {
      * @return the paths
      */
     public Set<Path> getPaths() {
-        return Set.copyOf(Arrays.stream(paths).map(Path::of).toList());
+        return Collections.unmodifiableSet(
+                new LinkedHashSet<>(Arrays.stream(paths).map(Path::of).toList()));
     }
 
     /**

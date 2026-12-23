@@ -93,6 +93,9 @@ public class InteractiveApp extends ToolkitApp {
     static final Color NAVY = Color.rgb(51, 80, 97);
     static final Color SKY = Color.rgb(129, 176, 196);
     private static final Color ORANGE = Color.rgb(230, 130, 40);
+    /** Border color for the pane that currently has keyboard focus. */
+    static final Color FOCUS_BORDER = ORANGE;
+
     private static final Color LIGHT_BLUE = Color.rgb(160, 210, 235);
     private static final Color JENKINS_RED = Color.rgb(210, 73, 57);
     private static final Color ACCENT = SKY;
@@ -463,7 +466,7 @@ public class InteractiveApp extends ToolkitApp {
                     }
                 }
                 hints.add(new String[] {"/", "filter by label"});
-                hints.add(new String[] {"r", "reload"});
+                hints.add(new String[] {"r", "reload my plugins"});
                 hints.add(new String[] {"esc", pluginFilter.isEmpty() ? "back" : "clear filter"});
             }
             case APPLY_PLUGINS -> {
@@ -1507,20 +1510,18 @@ public class InteractiveApp extends ToolkitApp {
     private Element statusLine(Action action) {
         String focused = focusedId();
         String path = " " + action.label();
-        if (focused != null
-                && !focused.equals(ACTIONS)
-                && !focused.equals(PLUGIN)
-                && !focused.equals(STATUS)
-                && !focused.equals(MY_PLUGINS)
-                && !focused.equals(STATUS_INPUT)
-                && !focused.equals(RECIPES)
-                && !focused.equals(DOCTOR)) {
-            path += " › "
-                    + switch (focused) {
-                        case PROMPT -> prompt.name().toLowerCase(Locale.ROOT).replace('_', '-');
-                        case APPLY_PLUGINS, APPLY_DRY_RUN -> "apply " + applyRecipe.name();
-                        default -> focused;
-                    };
+        if (focused != null) {
+            String pane = focusedPaneLabel(focused);
+            if (pane == null) {
+                pane = switch (focused) {
+                    case PROMPT -> prompt.name().toLowerCase(Locale.ROOT).replace('_', '-');
+                    case APPLY_PLUGINS, APPLY_DRY_RUN -> "Apply " + applyRecipe.name();
+                    default -> null;
+                };
+            }
+            if (pane != null) {
+                path += " › " + pane;
+            }
         }
         boolean showFlash = flash != null && Instant.now().isBefore(flashUntil);
         return row(
@@ -2711,7 +2712,25 @@ public class InteractiveApp extends ToolkitApp {
     }
 
     private Color borderColor(String id) {
-        return id.equals(focusedId()) ? ACCENT : Color.DARK_GRAY;
+        return id.equals(focusedId()) ? FOCUS_BORDER : Color.DARK_GRAY;
+    }
+
+    static String focusedPaneLabel(String focusedId) {
+        if (focusedId == null) {
+            return null;
+        }
+        return switch (focusedId) {
+            case ACTIONS -> "Actions";
+            case MY_PLUGINS -> "My plugins";
+            case RECIPES -> "Recipes";
+            case DOCTOR -> "Doctor";
+            case PLUGIN -> "Fetch metadata";
+            case STATUS, STATUS_INPUT -> "Plugin status";
+            case TASKS -> "Tasks";
+            case LOGS -> "Logs";
+            case TASK_DETAILS -> "Task details";
+            default -> null;
+        };
     }
 
     /**

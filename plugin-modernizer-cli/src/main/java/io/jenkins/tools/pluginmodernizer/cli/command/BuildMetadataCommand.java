@@ -3,6 +3,7 @@ package io.jenkins.tools.pluginmodernizer.cli.command;
 import io.jenkins.tools.pluginmodernizer.cli.VersionProvider;
 import io.jenkins.tools.pluginmodernizer.cli.options.EnvOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.GlobalOptions;
+import io.jenkins.tools.pluginmodernizer.cli.options.PluginLabelOptions;
 import io.jenkins.tools.pluginmodernizer.cli.options.PluginOptions;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
@@ -35,6 +36,9 @@ public class BuildMetadataCommand implements ICommand {
     @CommandLine.ArgGroup
     private PluginOptions pluginOptions;
 
+    @CommandLine.Mixin
+    private PluginLabelOptions pluginLabels;
+
     /**
      * Path to the authentication key in case of private repo
      */
@@ -63,6 +67,7 @@ public class BuildMetadataCommand implements ICommand {
             pluginOptions = new PluginOptions();
         }
         pluginOptions.config(builder);
+        pluginLabels.config(builder);
         return builder.withSshPrivateKey(sshPrivateKey)
                 .withRecipe(Settings.FETCH_METADATA_RECIPE)
                 .build();
