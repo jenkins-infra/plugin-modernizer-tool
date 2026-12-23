@@ -83,6 +83,10 @@ public class UpdateParentVersionVisitor extends MavenIsoVisitor<ExecutionContext
             LOG.info("No parent found");
             return document;
         }
+        if (!isJenkinsPluginParent(parentTag)) {
+            LOG.debug("Parent is not the Jenkins plugin parent, skipping update");
+            return document;
+        }
 
         Xml.Tag versionTag = parentTag.getChild("version").orElseThrow();
         String version = versionTag.getValue().orElseThrow();
@@ -130,6 +134,19 @@ public class UpdateParentVersionVisitor extends MavenIsoVisitor<ExecutionContext
      */
     public static Xml.Tag getParentTag(Xml.Document document) {
         return document.getRoot().getChild("parent").orElse(null);
+    }
+
+    /**
+     * Check whether the parent is the Jenkins plugin parent targeted by this visitor.
+     * @param parentTag The parent tag
+     * @return Whether the parent is the Jenkins plugin parent
+     */
+    private static boolean isJenkinsPluginParent(Xml.Tag parentTag) {
+        String groupId =
+                parentTag.getChild("groupId").flatMap(Xml.Tag::getValue).orElse(null);
+        String artifactId =
+                parentTag.getChild("artifactId").flatMap(Xml.Tag::getValue).orElse(null);
+        return RecipesConsts.PLUGIN_POM_GROUP_ID.equals(groupId) && "plugin".equals(artifactId);
     }
 
     /**
