@@ -4,10 +4,14 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
+import io.jenkins.tools.pluginmodernizer.core.visitors.UpdateParentVersionVisitor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.Issue;
+import org.openrewrite.Recipe;
+import org.openrewrite.TreeVisitor;
 import org.openrewrite.maven.MavenParser;
 import org.openrewrite.test.RewriteTest;
 
@@ -39,7 +43,8 @@ public class UpdateParentTest implements RewriteTest {
     @Issue("https://github.com/jenkins-infra/plugin-modernizer-tool/issues/2326")
     void shouldSkipRepositoryLocalParent() {
         rewriteRun(
-                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new UpdateParent()),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new DeterministicUpdateParentRecipe()),
                 pomXml("""
                 <project>
                   <modelVersion>4.0.0</modelVersion>
@@ -62,6 +67,40 @@ public class UpdateParentTest implements RewriteTest {
                   <version>1.0.0-SNAPSHOT</version>
                 </project>
                 """, spec -> spec.path("child/pom.xml")));
+    }
+
+    /**
+     * Recipe with deterministic metadata for the repository-local parent regression test.
+     */
+    public static class DeterministicUpdateParentRecipe extends Recipe {
+        @Override
+        public String getDisplayName() {
+            return "Test update parent recipe";
+        }
+
+        @Override
+        public String getDescription() {
+            return "Test update parent recipe.";
+        }
+
+        @Override
+        public TreeVisitor<?, ExecutionContext> getVisitor() {
+            return new DeterministicUpdateParentVersionVisitor();
+        }
+    }
+
+    /**
+     * Visitor that avoids network access in the repository-local parent regression test.
+     */
+    public static class DeterministicUpdateParentVersionVisitor extends UpdateParentVersionVisitor {
+        public DeterministicUpdateParentVersionVisitor() {
+            super(null);
+        }
+
+        @Override
+        public String getLatestParentVersion(String currentVersion, boolean keepMajor, ExecutionContext ctx) {
+            return "6.2268.v7f93f89e0e95";
+        }
     }
 
     @Test
