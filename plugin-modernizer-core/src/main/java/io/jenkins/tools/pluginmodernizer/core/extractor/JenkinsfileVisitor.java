@@ -163,15 +163,15 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
             }
 
             // List of JDK versions from 'jdkVersions' parameter
-            List<Integer> jdkVersions = Stream.of(arg)
+            // An element that cannot be resolved is kept as a null JDK, like an unsupported version
+            List<JDK> jdkVersions = Stream.of(arg)
                     .map(G.MapEntry.class::cast)
                     .filter(entry -> "jdkVersions".equals(((J.Literal) entry.getKey()).getValue()))
                     .map(entry -> resolveIdentifier(entry.getValue()))
                     .filter(value -> value instanceof G.ListLiteral)
                     .map(value -> (G.ListLiteral) value)
                     .flatMap(value -> value.getElements().stream())
-                    .map(this::resolveJdkMajor)
-                    .filter(Objects::nonNull)
+                    .map(this::resolveJdk)
                     .toList();
 
             // List of platforms from 'platforms' parameter
@@ -187,8 +187,8 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
 
             // Combine all JDK versions with all platforms
             List<PlatformConfig> platformFromJdkVersions = new LinkedList<>();
-            for (Integer jdk : jdkVersions) {
-                platformFromJdkVersions.add(new PlatformConfig(Platform.UNKNOWN, JDK.get(jdk), null, true));
+            for (JDK jdk : jdkVersions) {
+                platformFromJdkVersions.add(new PlatformConfig(Platform.UNKNOWN, jdk, null, true));
             }
             for (String platform : platforms) {
                 platformFromJdkVersions.add(new PlatformConfig(Platform.fromPlatform(platform), null, null, true));
@@ -247,7 +247,8 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
             }
 
             // List of JDK versions from 'jdkVersions' parameter
-            List<Integer> jdkVersions = Stream.of(resolvedArg)
+            // An element that cannot be resolved is kept as a null JDK, like an unsupported version
+            List<JDK> jdkVersions = Stream.of(resolvedArg)
                     .filter(resolved -> resolved instanceof G.MapLiteral)
                     .flatMap(resolved -> ((G.MapLiteral) resolved).getElements().stream())
                     .filter(entry -> "jdkVersions".equals(((J.Literal) entry.getKey()).getValue()))
@@ -255,8 +256,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                     .filter(value -> value instanceof G.ListLiteral)
                     .map(value -> (G.ListLiteral) value)
                     .flatMap(value -> value.getElements().stream())
-                    .map(this::resolveJdkMajor)
-                    .filter(Objects::nonNull)
+                    .map(this::resolveJdk)
                     .toList();
 
             // List of platforms from 'platforms' parameter
@@ -273,8 +273,8 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
 
             // Combine all JDK versions with all platforms
             List<PlatformConfig> platformFromJdkVersions = new LinkedList<>();
-            for (Integer jdk : jdkVersions) {
-                platformFromJdkVersions.add(new PlatformConfig(Platform.UNKNOWN, JDK.get(jdk), null, true));
+            for (JDK jdk : jdkVersions) {
+                platformFromJdkVersions.add(new PlatformConfig(Platform.UNKNOWN, jdk, null, true));
             }
             for (String platform : platforms) {
                 platformFromJdkVersions.add(new PlatformConfig(Platform.fromPlatform(platform), null, null, true));
@@ -307,6 +307,16 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
         }
 
         return new PlatformConfig(Platform.fromPlatform(platform), jdk != null ? JDK.get(jdk) : null, null, false);
+    }
+
+    /**
+     * Resolve the JDK of a 'jdkVersions' element.
+     * @param expression The expression, which can be a literal or a variable
+     * @return The JDK or null if the version is not supported or cannot be determined statically
+     */
+    private JDK resolveJdk(Expression expression) {
+        Integer major = resolveJdkMajor(expression);
+        return major != null ? JDK.get(major) : null;
     }
 
     /**
