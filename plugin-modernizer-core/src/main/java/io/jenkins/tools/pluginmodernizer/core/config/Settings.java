@@ -76,8 +76,6 @@ public class Settings {
      */
     public static final String PLUGIN_MAINTAINER;
 
-    public static final Path GITHUB_APP_PRIVATE_KEY_FILE;
-
     public static final String GITHUB_METADATA_REPOSITORY = "metadata-plugin-modernizer";
 
     public static final String ORGANIZATION = getTargetOrganisation();
@@ -137,7 +135,6 @@ public class Settings {
         GITHUB_TOKEN = getGithubToken();
         GITHUB_OWNER = getGithubOwner();
         PLUGIN_MAINTAINER = System.getenv("PLUGIN_MODERNIZER_MAINTAINER");
-        GITHUB_APP_PRIVATE_KEY_FILE = getGithubAppPrivateKeyFile();
         try {
             DEFAULT_UPDATE_CENTER_URL = getUpdateCenterUrl();
         } catch (MalformedURLException e) {
@@ -402,14 +399,6 @@ public class Settings {
             token = System.getenv("GITHUB_TOKEN");
         }
         return token;
-    }
-
-    private static Path getGithubAppPrivateKeyFile() {
-        String privateKeyFile = System.getenv("GH_APP_PRIVATE_KEY_FILE");
-        if (privateKeyFile != null) {
-            return Path.of(privateKeyFile);
-        }
-        return null;
     }
 
     private static String getGithubOwner() {

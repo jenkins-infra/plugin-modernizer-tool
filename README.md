@@ -168,14 +168,6 @@ export GH_OWNER=your_github_username
 > The GitHub owner can be either a personal account or an organization.
 >
 
-The CLI also supports GitHub App installation for CI scenarios.
-
-The app must be installed on the owner's and target account and a private key generated and downloaded in PEM format.
-
-From there you need to save both ID of installation (found on URL)
-
-`https://github.com/organizations/<org>/settings/installations/<installation ID>`
-
 ### Configuring SSH Key for Commit Signing
 To ensure the commits are signed with your SSH key and marked as `Verified` on GitHub, run the commands inside your repository directory.
 
@@ -216,9 +208,38 @@ git config commit.gpgsign true
 
 # Auto completion
 
+The Plugin Modernizer CLI uses [Picocli](https://picocli.info/) to generate shell completion scripts for Bash and Zsh. Completion includes the available subcommands and options, with value suggestions for option types and parameters supported by Picocli.
+
+### Enable completion for the current session
+
+Run the following command in your terminal:
+
 ```shell
 source <(plugin-modernizer generate-completion)
 ```
+
+This enables completion in the current shell session. Type part of a command or option and press `Tab` to see the available matches.
+
+### Enable completion in future sessions
+
+Add the same command to your shell's startup file:
+
+**Bash** (`~/.bashrc`):
+
+```shell
+echo 'source <(plugin-modernizer generate-completion)' >> ~/.bashrc
+source ~/.bashrc
+```
+
+**Zsh** (`~/.zshrc`):
+
+```shell
+echo 'source <(plugin-modernizer generate-completion)' >> ~/.zshrc
+source ~/.zshrc
+```
+
+Picocli's generated script includes the compatibility setup needed to load Bash-style completion in Zsh.
+
 
 ## Global option
 
@@ -240,16 +261,7 @@ source <(plugin-modernizer generate-completion)
 
 ## GitHub options
 
-- `--github-owner` or `-g`: (Mandatory or optional if using GitHub app authentication) GitHub owner for forked repositories. Can also be set via the environment variable `GH_OWNER` or `GITHUB_OWNER`. Default to owner of the `GH_TOKEN`.
-
-
-- `--github-app-id <app-id>`: (optional) The GitHub application if using app authentication. Defaults to `GH_APP_ID` environment variable if set.
-
-
-- `--github-app-source-installation-id <installation-id>`: (optional) The GitHub app installation id for forked repositories. Defaults `GH_APP_SOURCE_INSTALLATION_ID` environment variable if set.
-
-
-- `--github-app-target-installation-id <installation-id>`: (optional) The GitHub app installation id for repositories. Defaults `GH_APP_TARGET_INSTALLATION_ID` environment variable if set.- `--github-app-private-key <path-to-private-key>`: (optional)  or `GH_APP_PRIVATE_KEY` environment variable
+- `--github-owner` or `-g`: (optional) GitHub owner for forked repositories. Can also be set via the environment variable `GH_OWNER` or `GITHUB_OWNER`. Default to owner of the `GH_TOKEN`.
 
 # Run option
 
