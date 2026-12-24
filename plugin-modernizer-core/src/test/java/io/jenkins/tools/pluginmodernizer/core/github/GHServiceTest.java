@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -803,6 +804,37 @@ public class GHServiceTest {
 
         assertDoesNotThrow(() -> service.deleteFork(plugin));
         verify(fork, never()).delete();
+    }
+
+    @Test
+    public void shouldNotDeleteForkWhenPullRequestCheckFails() throws Exception {
+
+        // Mock
+        doReturn("fake-owner").when(config).getGithubOwner();
+        GHRepository repository = Mockito.mock(GHRepository.class);
+        GHRepository fork = Mockito.mock(GHRepository.class);
+        GHMyself myself = Mockito.mock(GHMyself.class);
+        GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
+
+        // Only reached if the fork is about to be deleted
+        lenient().doReturn(true).when(fork).isFork();
+        lenient().doReturn("fake-owner").when(fork).getOwnerName();
+        lenient().doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
+        doReturn("fake-repo").when(plugin).getRepositoryName();
+        doReturn(myself).when(github).getMyself();
+        doReturn(fork).when(myself).getRepository(eq("fake-repo"));
+        doReturn(repository).when(plugin).getRemoteRepository(eq(service));
+        doReturn(fork).when(plugin).getRemoteForkRepository(eq(service));
+        doReturn(prQuery).when(repository).queryPullRequests();
+        doReturn(prQuery).when(prQuery).state(eq(GHIssueState.OPEN));
+        doReturn(prQueryList).when(prQuery).list();
+        doThrow(new IOException("timeout")).when(prQueryList).toList();
+
+        // Test
+        service.deleteFork(plugin);
+        verify(fork, never()).delete();
+        verify(plugin).raiseLastError();
     }
 
     @Test
