@@ -4,6 +4,8 @@ import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty;
 import io.jenkins.tools.pluginmodernizer.core.recipes.EnableCD;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
@@ -22,6 +24,11 @@ import org.slf4j.LoggerFactory;
 public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
 
     private static final Logger LOG = LoggerFactory.getLogger(EnableCDVisitor.class);
+
+    /**
+     * An entry of a YAML list, with its indentation.
+     */
+    private static final Pattern LIST_ENTRY = Pattern.compile("(?m)^( *)- ");
 
     private final EnableCD.ConfigState state;
 
@@ -125,12 +132,18 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
 
         LOG.debug("Adding github-actions section to dependabot.yml");
 
-        // Append the github-actions template to the content
-        // Note: Keep template formatting intact (don't trim) to preserve YAML indentation
-        String updatedContent = content.trim() + "\n" + EnableCD.DEPENDABOT_UPDATE_TEMPLATE;
+        // Indent the new entry like the existing entries of updates, which can start at column 0
+        String template = EnableCD.DEPENDABOT_UPDATE_TEMPLATE;
+        int updates = content.indexOf("updates:");
+        Matcher entry = LIST_ENTRY.matcher(content);
+        if (updates >= 0 && entry.find(updates)) {
+            template = template.indent(entry.group(1).length() - template.indexOf('-'));
+        }
+        String updatedContent = content.trim() + "\n" + template;
 
         // Return as PlainText to ensure the change is recognized by OpenRewrite
         return PlainText.builder()
+                .id(dependabot.getId())
                 .sourcePath(dependabot.getSourcePath())
                 .text(updatedContent)
                 .build();
