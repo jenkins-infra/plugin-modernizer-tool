@@ -219,6 +219,8 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
             // Temporary lists to hold legacy format values
             List<String> platforms = new ArrayList<>();
             List<Integer> jdks = new ArrayList<>();
+            boolean hasPlatforms = false;
+            boolean hasJdkVersions = false;
 
             for (Expression arg : method.getArguments()) {
                 if (arg instanceof G.MapEntry) {
@@ -242,6 +244,7 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                             }
                             break;
                         case "platforms": // Legacy format
+                            hasPlatforms = true;
                             if (entry.getValue() instanceof G.ListLiteral) {
                                 platforms = extractStringList((G.ListLiteral) entry.getValue());
                             } else {
@@ -249,6 +252,7 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                             }
                             break;
                         case "jdkVersions": // Legacy format
+                            hasJdkVersions = true;
                             if (entry.getValue() instanceof G.ListLiteral) {
                                 jdks = extractIntegerList((G.ListLiteral) entry.getValue());
                             } else {
@@ -280,16 +284,27 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                     }
                 }
             }
+            // buildPlugin runs on linux and windows with JDK 8 when one of the legacy lists is left out
+            if (hasPlatforms && !hasJdkVersions) {
+                jdks = List.of(JDK.getImplicit().getMajor());
+            } else if (hasJdkVersions && !hasPlatforms) {
+                platforms = List.of("linux", "windows");
+            }
             // If the modern 'configurations' block was not found, but legacy lists were,
             // build the configurations from the Cartesian product.
             if (this.platformConfigs.isEmpty() && !platforms.isEmpty() && !jdks.isEmpty()) {
                 for (String platform : platforms) {
+                    Platform legacyPlatform = Platform.fromPlatform(platform);
+                    if (legacyPlatform == Platform.UNKNOWN) {
+                        this.containsUnreadableConfiguration = true;
+                        continue;
+                    }
                     for (Integer jdk : jdks) {
                         JDK jdkVersion = JDK.get(jdk);
                         if (jdkVersion == null) {
                             this.containsUnsupportedJdk = true;
                         } else {
-                            this.platformConfigs.add(PlatformConfig.build(Platform.fromPlatform(platform), jdkVersion));
+                            this.platformConfigs.add(PlatformConfig.build(legacyPlatform, jdkVersion));
                         }
                     }
                 }
