@@ -491,6 +491,35 @@ public class CommandLineITCase {
     }
 
     @Test
+    @Tag("CI")
+    public void testRunFailsWhenMetadataPushFails(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+
+        Path logFile = setupLogs("testRunFailsWhenMetadataPushFails");
+        final String plugin = "empty";
+        System.out.printf("[[ATTACHMENT|%s]]%n", getMavenInvokerLog(plugin));
+
+        try (GitHubServerContainer gitRemote = new GitHubServerContainer(wmRuntimeInfo, keysPath, plugin, "main")) {
+
+            gitRemote.start();
+            gitRemote.breakMetadataFork();
+
+            InvocationResult result = buildInvoker()
+                    .execute(buildRequest(
+                            "run --recipe SetupDependabot %s"
+                                    .formatted(getRunArgs(wmRuntimeInfo, Plugin.build(plugin))),
+                            logFile));
+
+            // The plugin pull request is opened, only the push of the metadata fails
+            String log = Files.readString(logFile);
+            assertAll(
+                    () -> assertNotEquals(0, result.getExitCode()),
+                    () -> assertTrue(log.contains("Pull request created: https://github.com/fake/pull/1"), log),
+                    () -> assertTrue(log.contains("Failed to pushmetadatachanges"), log),
+                    () -> assertFalse(log.contains("Unexpected processing error"), log));
+        }
+    }
+
+    @Test
     @Tag("Slow")
     public void testDryRunAddDependabot(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
 
@@ -1001,6 +1030,7 @@ public class CommandLineITCase {
         --jenkins-plugin-info %s
         --plugin-health-score %s
         --jenkins-plugins-stats-installations-url %s
+        --opt-out-plugins-url %s
         """.formatted(
                         getModernizerMavenHome(),
                         keysPath.resolve(plugin.getName()),
@@ -1009,7 +1039,8 @@ public class CommandLineITCase {
                         wmRuntimeInfo.getHttpBaseUrl() + "/update-center.json",
                         wmRuntimeInfo.getHttpBaseUrl() + "/plugin-versions.json",
                         wmRuntimeInfo.getHttpBaseUrl() + "/scores",
-                        wmRuntimeInfo.getHttpBaseUrl() + "/jenkins-stats/svg/202406-plugins.csv")
+                        wmRuntimeInfo.getHttpBaseUrl() + "/jenkins-stats/svg/202406-plugins.csv",
+                        wmRuntimeInfo.getHttpBaseUrl() + "/opt-out-plugins.json")
                 .replaceAll("\\s+", " ");
         LOG.debug("Run args: {}", args);
         return args;
