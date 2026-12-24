@@ -10,6 +10,8 @@ import io.quarkus.test.junit.main.LaunchResult;
 import io.quarkus.test.junit.main.QuarkusMainIntegrationTest;
 import io.quarkus.test.junit.main.QuarkusMainLauncher;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,8 +27,16 @@ import org.junit.jupiter.params.provider.CsvSource;
 public class MainITCase extends MainTest {
 
     @ParameterizedTest
-    @CsvSource({"503, 1, Received response code: 503", "200, 0, not found in update center"})
-    void dryRunExitCode(
+    @CsvSource({
+        "dry-run --recipe=AddCodeOwner, 503, 1, Received response code: 503",
+        "dry-run --recipe=AddCodeOwner, 200, 0, not found in update center",
+        "run --recipe=AddCodeOwner --skip-metadata, 503, 1, Received response code: 503",
+        "run --recipe=AddCodeOwner --skip-metadata, 200, 0, not found in update center",
+        "build-metadata, 503, 1, Received response code: 503",
+        "build-metadata, 200, 0, not found in update center"
+    })
+    void exitCode(
+            String command,
             int status,
             int exitCode,
             String message,
@@ -41,15 +51,15 @@ public class MainITCase extends MainTest {
                 .willReturn(WireMock.okJson("{\"plugins\":{}}").withStatus(status)));
 
         String url = server.getHttpBaseUrl();
-        LaunchResult result = launcher.launch(
-                "dry-run",
+        List<String> args = new ArrayList<>(List.of(command.split(" ")));
+        args.addAll(List.of(
                 "--debug",
                 "--plugins=empty",
-                "--recipe=AddCodeOwner",
                 "--cache-path=" + cache,
                 "--github-api-url=" + url + "/api",
                 "--jenkins-plugin-info=" + url + "/versions",
-                "--jenkins-update-center=" + url + "/updates");
+                "--jenkins-update-center=" + url + "/updates"));
+        LaunchResult result = launcher.launch(args.toArray(String[]::new));
 
         String output = result.getOutput() + result.getErrorOutput();
         assertTrue(output.contains(message), output);
