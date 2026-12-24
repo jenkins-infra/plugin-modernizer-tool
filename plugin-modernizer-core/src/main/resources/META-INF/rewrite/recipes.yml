@@ -234,6 +234,12 @@ recipeList:
   - org.openrewrite.java.ChangeMethodName:
       methodPattern: "*..StringEscapeUtils escapeJavaScript(java.lang.String)"
       newMethodName: escapeEcmaScript
+  - org.openrewrite.java.ChangeMethodName:
+      methodPattern: "*..StringEscapeUtils unescapeHtml(java.lang.String)"
+      newMethodName: unescapeHtml4
+  - org.openrewrite.java.ChangeMethodName:
+      methodPattern: "*..StringEscapeUtils unescapeJavaScript(java.lang.String)"
+      newMethodName: unescapeEcmaScript
   - org.openrewrite.java.ChangeType:
       oldFullyQualifiedTypeName: org.apache.commons.lang3.WordUtils
       newFullyQualifiedTypeName: org.apache.commons.text.WordUtils
