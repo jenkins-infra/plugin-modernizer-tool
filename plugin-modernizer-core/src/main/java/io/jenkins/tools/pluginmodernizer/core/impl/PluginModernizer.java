@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.impl;
 
+import edu.umd.cs.findbugs.annotations.Nullable;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
@@ -351,12 +352,31 @@ public class PluginModernizer {
         start(plugins);
     }
 
+    /**
+     * Run a recipe on the given plugins as part of a campaign, overriding the configured recipe,
+     * dry-run mode, and campaign identifier.
+     * The configuration is shared, so callers must not process plugins concurrently.
+     * @param plugins The plugins to process
+     * @param recipe The recipe to apply
+     * @param dryRun True to only apply the recipe locally, false to also open pull requests
+     * @param campaignId Optional campaign identifier recorded in modernization metadata
+     */
+    public void start(List<Plugin> plugins, Recipe recipe, boolean dryRun, @Nullable String campaignId) {
+        config.reconfigure(recipe, dryRun, campaignId);
+        // GitHub settings are not validated at startup when only fetching metadata
+        ghService.validate();
+        start(plugins);
+    }
+
     private void prepare() {
         validate();
         cacheManager.init();
 
         // Debug config
         LOG.debug("Recipe: {}", config.getRecipe().getName());
+        if (config.getCampaignId() != null) {
+            LOG.debug("Campaign Id: {}", config.getCampaignId());
+        }
         LOG.debug("GitHub owner: {}", getGithubOwner());
         if (ghService.isSshKeyAuth()) {
             LOG.debug("SSH private key: {}", getSshPrivateKeyPath());
@@ -742,6 +762,7 @@ public class PluginModernizer {
         modernizationMetadata.setPluginName(plugin.getName());
         modernizationMetadata.setTags(plugin.getConfig().getRecipe().getTags());
         modernizationMetadata.setMigrationId(plugin.getConfig().getRecipe().getName());
+        modernizationMetadata.setCampaignId(plugin.getConfig().getCampaignId());
         modernizationMetadata.setPullRequestUrl(plugin.getPullRequestUrl());
         // if the there is any PR created, set the status to open by default
         if (plugin.getPullRequestUrl() != null && !plugin.getPullRequestUrl().isEmpty()) {

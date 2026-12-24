@@ -23,6 +23,7 @@ public class Config {
     private final boolean maintainedPlugins;
     private final List<String> pluginLabels;
     private volatile Recipe recipe;
+    private volatile String campaignId;
     private final URL jenkinsUpdateCenter;
     private final URL jenkinsPluginVersions;
     private final URL pluginHealthScore;
@@ -53,6 +54,7 @@ public class Config {
             boolean maintainedPlugins,
             List<String> pluginLabels,
             Recipe recipe,
+            @Nullable String campaignId,
             URL jenkinsUpdateCenter,
             URL jenkinsPluginVersions,
             URL pluginHealthScore,
@@ -79,6 +81,7 @@ public class Config {
         this.maintainedPlugins = maintainedPlugins;
         this.pluginLabels = pluginLabels == null ? List.of() : List.copyOf(pluginLabels);
         this.recipe = recipe;
+        this.campaignId = normalizeCampaignId(campaignId);
         this.jenkinsUpdateCenter = jenkinsUpdateCenter;
         this.jenkinsPluginVersions = jenkinsPluginVersions;
         this.pluginHealthScore = pluginHealthScore;
@@ -149,14 +152,38 @@ public class Config {
     }
 
     /**
-     * Change the recipe and dry-run mode used for the next plugins processed.
+     * Return the optional campaign identifier for the current modernization run, or null if not part of a campaign.
+     * @return the campaign identifier, or null
+     */
+    public @Nullable String getCampaignId() {
+        return campaignId;
+    }
+
+    /**
+     * Change the recipe and dry-run mode used for the next plugins processed, clearing any campaign identifier.
      * The configuration is shared by all services, so plugins must not be processed while it changes.
      * @param recipe the recipe to apply
      * @param dryRun true to only apply the recipe locally
      */
     public void reconfigure(Recipe recipe, boolean dryRun) {
+        reconfigure(recipe, dryRun, null);
+    }
+
+    /**
+     * Change the recipe, dry-run mode, and optional campaign identifier used for the next plugins processed.
+     * The configuration is shared by all services, so plugins must not be processed while it changes.
+     * @param recipe the recipe to apply
+     * @param dryRun true to only apply the recipe locally
+     * @param campaignId optional campaign identifier, or null for a standalone recipe run
+     */
+    public void reconfigure(Recipe recipe, boolean dryRun, @Nullable String campaignId) {
         this.recipe = recipe;
         this.dryRun = dryRun;
+        this.campaignId = normalizeCampaignId(campaignId);
+    }
+
+    private static @Nullable String normalizeCampaignId(@Nullable String campaignId) {
+        return (campaignId == null || campaignId.isBlank()) ? null : campaignId.strip();
     }
 
     /**
@@ -299,6 +326,7 @@ public class Config {
         private boolean maintainedPlugins;
         private List<String> pluginLabels = List.of();
         private Recipe recipe;
+        private String campaignId;
         private URL jenkinsUpdateCenter = Settings.DEFAULT_UPDATE_CENTER_URL;
         private URL jenkinsPluginVersions = Settings.DEFAULT_PLUGIN_VERSIONS;
         private URL pluginStatsInstallations = Settings.DEFAULT_PLUGINS_STATS_INSTALLATIONS_URL;
@@ -359,6 +387,11 @@ public class Config {
 
         public Builder withRecipe(Recipe recipe) {
             this.recipe = recipe;
+            return this;
+        }
+
+        public Builder withCampaignId(@Nullable String campaignId) {
+            this.campaignId = campaignId;
             return this;
         }
 
@@ -478,6 +511,7 @@ public class Config {
                     maintainedPlugins,
                     pluginLabels,
                     recipe,
+                    campaignId,
                     jenkinsUpdateCenter,
                     jenkinsPluginVersions,
                     pluginHealthScore,

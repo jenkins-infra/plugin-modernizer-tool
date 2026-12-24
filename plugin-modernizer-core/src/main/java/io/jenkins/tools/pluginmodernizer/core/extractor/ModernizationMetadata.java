@@ -77,6 +77,11 @@ public class ModernizationMetadata extends CacheEntry<ModernizationMetadata> {
     private String migrationId;
 
     /**
+     * Optional identifier of the campaign that triggered this modernization, if any
+     */
+    private String campaignId;
+
+    /**
      * Status of migration (success or fail)
      */
     private String migrationStatus;
@@ -251,6 +256,14 @@ public class ModernizationMetadata extends CacheEntry<ModernizationMetadata> {
 
     public void setMigrationId(String migrationId) {
         this.migrationId = migrationId;
+    }
+
+    public String getCampaignId() {
+        return campaignId;
+    }
+
+    public void setCampaignId(String campaignId) {
+        this.campaignId = campaignId;
     }
 
     public String getMigrationStatus() {
