@@ -3385,6 +3385,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                     public static String escapeJavaScript(String input) {
                         return input;
                     }
+                    public static String unescapeHtml(String input) {
+                        return input;
+                    }
+                    public static String unescapeJavaScript(String input) {
+                        return input;
+                    }
                 }
                 """, """
                 package org.apache.commons.text;
@@ -3393,6 +3399,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                         return input;
                     }
                     public static String escapeEcmaScript(String input) {
+                        return input;
+                    }
+                    public static String unescapeHtml4(String input) {
+                        return input;
+                    }
+                    public static String unescapeEcmaScript(String input) {
                         return input;
                     }
                 }
@@ -3431,6 +3443,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                         String unsafeInput = "<script>alert('xss')</script>";
                         return StringEscapeUtils.escapeHtml(unsafeInput);
                     }
+                    public String getText(String html, String script) {
+                        return StringEscapeUtils.unescapeHtml(html) + StringEscapeUtils.unescapeJavaScript(script);
+                    }
                 }
                 """, """
                 import org.apache.commons.lang3.StringUtils;
@@ -3440,6 +3455,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                     public String getHtml() {
                         String unsafeInput = "<script>alert('xss')</script>";
                         return StringEscapeUtils.escapeHtml4(unsafeInput);
+                    }
+                    public String getText(String html, String script) {
+                        return StringEscapeUtils.unescapeHtml4(html) + StringEscapeUtils.unescapeEcmaScript(script);
                     }
                 }
                 """));
