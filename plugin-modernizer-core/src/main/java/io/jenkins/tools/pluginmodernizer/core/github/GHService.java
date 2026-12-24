@@ -1119,7 +1119,8 @@ public class GHService {
             }
         } catch (IOException e) {
             plugin.addError("Failed to check for pull requests", e);
-            return false;
+            plugin.raiseLastError();
+            return true;
         }
         LOG.debug(
                 "No open pull requests found for plugin {} targeting {}", plugin.getName(), originalRepo.getFullName());
