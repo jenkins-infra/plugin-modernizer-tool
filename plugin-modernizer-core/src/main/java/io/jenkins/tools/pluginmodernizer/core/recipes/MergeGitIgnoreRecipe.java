@@ -90,6 +90,15 @@ public class MergeGitIgnoreRecipe extends Recipe {
                 }
             }
 
+            // Missing comments alone are not a reason to change the file
+            boolean hasMissingEntries = ARCHETYPE_GITIGNORE_CONTENT
+                    .lines()
+                    .filter(line -> !line.isBlank() && !line.startsWith("#"))
+                    .anyMatch(line -> !existingLines.contains(line));
+            if (!hasMissingEntries) {
+                return existingContent;
+            }
+
             StringBuilder merged = new StringBuilder();
 
             // Add existing content
@@ -136,7 +145,8 @@ public class MergeGitIgnoreRecipe extends Recipe {
             }
 
             String result = merged.toString();
-            if (!result.isEmpty() && result.endsWith("\n")) {
+            // Keep the final newline if the file already had one
+            if (!existingContent.endsWith("\n") && result.endsWith("\n")) {
                 result = result.substring(0, result.length() - 1);
             }
 
