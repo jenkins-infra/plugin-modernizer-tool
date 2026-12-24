@@ -122,6 +122,12 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                     return method;
                 }
 
+                // The configurations are rewritten from the model, so anything the model cannot hold would be lost
+                if (model.containsUnreadableConfiguration) {
+                    LOG.warn("Configurations that cannot be read found. No update will be made to the Jenkinsfile.");
+                    return method;
+                }
+
                 // see if java version is already present
                 boolean hasJavaVersion = model.platformConfigs.stream()
                         .anyMatch(p -> "linux".equalsIgnoreCase(p.name().toString())
@@ -156,7 +162,8 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
 
                     PlatformConfig lowest = model.platformConfigs.get(0);
                     if (lowest.jdk().getMajor() != javaVersion) {
-                        model.platformConfigs.set(0, PlatformConfig.build(Platform.WINDOWS, lowest.jdk()));
+                        model.platformConfigs.set(
+                                0, PlatformConfig.build(Platform.WINDOWS, lowest.jdk(), lowest.jenkins()));
                     }
                 }
 
@@ -176,7 +183,8 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                                 .anyMatch(p -> p.name() == Platform.WINDOWS && p.jdk() == lowest.jdk());
                         if (!hasWindowsOnLowestJdk) {
                             model.platformConfigs.remove(lowest);
-                            model.platformConfigs.add(PlatformConfig.build(Platform.WINDOWS, lowest.jdk()));
+                            model.platformConfigs.add(
+                                    PlatformConfig.build(Platform.WINDOWS, lowest.jdk(), lowest.jenkins()));
                         }
                     }
                 }
@@ -203,6 +211,7 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
     private static class JenkinsfileModel {
         List<PlatformConfig> platformConfigs = new ArrayList<>();
         boolean containsUnsupportedJdk = false;
+        boolean containsUnreadableConfiguration = false;
         Boolean useContainerAgent = null;
         String forkCount = null;
 
@@ -227,17 +236,27 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
                         case "configurations":
                             if (entry.getValue() instanceof G.ListLiteral) {
                                 this.platformConfigs = extractPlatformConfigs((G.ListLiteral) entry.getValue());
+                            } else {
+                                // For example a variable defined earlier in the Jenkinsfile
+                                this.containsUnreadableConfiguration = true;
                             }
                             break;
                         case "platforms": // Legacy format
                             if (entry.getValue() instanceof G.ListLiteral) {
                                 platforms = extractStringList((G.ListLiteral) entry.getValue());
+                            } else {
+                                this.containsUnreadableConfiguration = true;
                             }
                             break;
                         case "jdkVersions": // Legacy format
                             if (entry.getValue() instanceof G.ListLiteral) {
                                 jdks = extractIntegerList((G.ListLiteral) entry.getValue());
+                            } else {
+                                this.containsUnreadableConfiguration = true;
                             }
+                            break;
+                        case "jenkinsVersions": // Legacy format, not kept by the configurations we write
+                            this.containsUnreadableConfiguration = true;
                             break;
                         case "useContainerAgent":
                             if (entry.getValue() instanceof J.Literal) {
@@ -285,41 +304,71 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
         private List<PlatformConfig> extractPlatformConfigs(G.ListLiteral list) {
             List<PlatformConfig> configs = new ArrayList<>();
             for (Expression configExpr : list.getElements()) {
-                if (configExpr instanceof G.MapLiteral) {
-                    G.MapLiteral configMap = (G.MapLiteral) configExpr;
-                    String platform = null;
-                    Integer jdk = null;
-                    for (G.MapEntry entry : configMap.getElements()) {
-                        String key = "";
-                        if (entry.getKey() instanceof J.Identifier) {
-                            key = ((J.Identifier) entry.getKey()).getSimpleName();
-                        } else if (entry.getKey() instanceof J.Literal) {
-                            Object keyValue = ((J.Literal) entry.getKey()).getValue();
-                            if (keyValue != null) {
-                                key = keyValue.toString();
-                            }
-                        }
-                        if ("platform".equals(key) && entry.getValue() instanceof J.Literal) {
-                            assert ((J.Literal) entry.getValue()).getValue() != null;
-                            platform = ((J.Literal) entry.getValue()).getValue().toString();
-                        } else if ("jdk".equals(key) && entry.getValue() instanceof J.Literal) {
-                            Object jdkValue = ((J.Literal) entry.getValue()).getValue();
-                            if (jdkValue instanceof Number) {
-                                jdk = ((Number) jdkValue).intValue();
-                            }
+                if (configExpr instanceof J.Empty) {
+                    continue; // Empty list
+                }
+                if (!(configExpr instanceof G.MapLiteral configMap)) {
+                    this.containsUnreadableConfiguration = true;
+                    continue;
+                }
+                String platform = null;
+                Integer jdk = null;
+                String jenkins = null;
+                for (G.MapEntry entry : configMap.getElements()) {
+                    String key = "";
+                    if (entry.getKey() instanceof J.Identifier) {
+                        key = ((J.Identifier) entry.getKey()).getSimpleName();
+                    } else if (entry.getKey() instanceof J.Literal) {
+                        Object keyValue = ((J.Literal) entry.getKey()).getValue();
+                        if (keyValue != null) {
+                            key = keyValue.toString();
                         }
                     }
-                    if (platform != null && jdk != null) {
-                        JDK jdkVersion = JDK.get(jdk);
-                        if (jdkVersion == null) {
-                            this.containsUnsupportedJdk = true;
-                        } else {
-                            configs.add(PlatformConfig.build(Platform.fromPlatform(platform), jdkVersion));
+                    // Only literal values can be written back. A variable or an interpolated string cannot.
+                    Object value = entry.getValue() instanceof J.Literal literal ? literal.getValue() : null;
+                    switch (key) {
+                        case "platform" -> platform = value instanceof String s ? s : null;
+                        case "jdk" -> jdk = toJdkMajor(value);
+                        case "jenkins" -> {
+                            jenkins = value instanceof String s ? s : null;
+                            if (jenkins == null) {
+                                this.containsUnreadableConfiguration = true;
+                            }
                         }
+                        default -> this.containsUnreadableConfiguration = true;
                     }
+                }
+                if (platform == null || jdk == null || Platform.fromPlatform(platform) == Platform.UNKNOWN) {
+                    this.containsUnreadableConfiguration = true;
+                    continue;
+                }
+                JDK jdkVersion = JDK.get(jdk);
+                if (jdkVersion == null) {
+                    this.containsUnsupportedJdk = true;
+                } else {
+                    configs.add(PlatformConfig.build(Platform.fromPlatform(platform), jdkVersion, jenkins));
                 }
             }
             return configs;
+        }
+
+        /**
+         * Read a JDK major version written as a number (jdk: 21) or as a string (jdk: '21')
+         * @param value The literal value
+         * @return The major version or null if it cannot be read
+         */
+        private Integer toJdkMajor(Object value) {
+            if (value instanceof Number number) {
+                return number.intValue();
+            }
+            if (value instanceof String string) {
+                try {
+                    return Integer.parseInt(string.trim());
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+            }
+            return null;
         }
 
         /**
@@ -328,11 +377,15 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
          * @return A list of strings.
          */
         private List<String> extractStringList(G.ListLiteral list) {
-            return list.getElements().stream()
-                    .filter(J.Literal.class::isInstance)
-                    .map(J.Literal.class::cast)
-                    .map(l -> l.getValue().toString())
-                    .collect(Collectors.toList());
+            List<String> values = new ArrayList<>();
+            for (Expression element : list.getElements()) {
+                if (element instanceof J.Literal literal && literal.getValue() != null) {
+                    values.add(literal.getValue().toString());
+                } else if (!(element instanceof J.Empty)) {
+                    this.containsUnreadableConfiguration = true;
+                }
+            }
+            return values;
         }
 
         /**
@@ -341,18 +394,16 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
          * @return A list of integers.
          */
         private List<Integer> extractIntegerList(G.ListLiteral list) {
-            return list.getElements().stream()
-                    .filter(J.Literal.class::isInstance)
-                    .map(J.Literal.class::cast)
-                    .map(l -> {
-                        try {
-                            return Integer.parseInt(l.getValue().toString());
-                        } catch (NumberFormatException e) {
-                            return null;
-                        }
-                    })
-                    .filter(java.util.Objects::nonNull)
-                    .collect(Collectors.toList());
+            List<Integer> values = new ArrayList<>();
+            for (Expression element : list.getElements()) {
+                Integer value = element instanceof J.Literal literal ? toJdkMajor(literal.getValue()) : null;
+                if (value != null) {
+                    values.add(value);
+                } else if (!(element instanceof J.Empty)) {
+                    this.containsUnreadableConfiguration = true;
+                }
+            }
+            return values;
         }
     }
 }
