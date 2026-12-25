@@ -22,6 +22,23 @@ public final class PluginOptions implements IOption {
      */
     private static final Logger LOG = LoggerFactory.getLogger(PluginOptions.class);
 
+    private final String defaultPluginPath;
+
+    /**
+     * Default constructor for Picocli.
+     */
+    public PluginOptions() {
+        this(".");
+    }
+
+    /**
+     * Package-private constructor for testing the fallback plugin directory.
+     * @param defaultPluginPath Fallback directory path when no plugin source options are provided
+     */
+    PluginOptions(String defaultPluginPath) {
+        this.defaultPluginPath = defaultPluginPath;
+    }
+
     @CommandLine.Spec
     private CommandLine.Model.CommandSpec spec;
 
@@ -141,7 +158,7 @@ public final class PluginOptions implements IOption {
         // Use current folder as plugin if no plugin is provided
         if (effectivePlugins.isEmpty()) {
             try {
-                return List.of(new PluginPathConverter().convert("."));
+                return List.of(new PluginPathConverter().convert(defaultPluginPath));
             } catch (Exception e) {
                 throw new ModernizerException("Current directory doesn't seem to contains a plugin", e);
             }
