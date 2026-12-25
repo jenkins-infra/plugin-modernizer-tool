@@ -29,4 +29,7 @@ jobs:
         run: ruff check scripts/ --output-format=github
 
       - name: Run script unit tests
-        run: python3 scripts/test_migration_ids.py
+        run: |
+            pip install jsonschema
+            python3 scripts/test_migration_ids.py
+            python3 scripts/test_validate_metadata.py
