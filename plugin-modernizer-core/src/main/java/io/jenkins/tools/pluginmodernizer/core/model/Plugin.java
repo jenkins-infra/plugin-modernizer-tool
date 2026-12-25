@@ -808,7 +808,7 @@ public class Plugin {
      */
     public void collectMetadata(MavenInvoker maven) {
 
-        if (!getLocalRepository().resolve("target").toFile().mkdir()) {
+        if (!getMavenPomDirectory().resolve("target").toFile().mkdir()) {
             LOG.trace("Failed to create target directory for plugin {}", name);
         }
 
@@ -1254,8 +1254,8 @@ public class Plugin {
             return new CacheManager(getLocalRepository().resolve("target"));
         }
         // This is a relative path to the cache manager root
-        return new CacheManager(
-                Settings.getPluginsDirectory(this).resolve(getLocalRepository().resolve("target")));
+        return new CacheManager(Settings.getPluginsDirectory(this)
+                .resolve(getMavenPomDirectory().resolve("target")));
     }
 
     /**
