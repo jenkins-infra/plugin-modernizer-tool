@@ -2,17 +2,25 @@ package io.jenkins.tools.pluginmodernizer.core.utils;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
+import com.github.tomakehurst.wiremock.junit5.WireMockTest;
+import com.google.gson.JsonObject;
 import io.jenkins.tools.pluginmodernizer.core.extractor.MetadataFlag;
 import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
+import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
+import java.net.URI;
+import java.net.URL;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
-@Execution(ExecutionMode.CONCURRENT)
+@Execution(ExecutionMode.SAME_THREAD)
+@WireMockTest
 public class JsonUtilsTest {
 
     @Test
@@ -130,5 +138,42 @@ public class JsonUtilsTest {
 
         // Maps are merged
         assertEquals(Map.of("key1", "value1", "key2", "value2"), merged.getProperties());
+    }
+
+    @Test
+    public void fromUrlFetchesJsonData(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        WireMock wireMock = wmRuntimeInfo.getWireMock();
+        String body = "{\"plugin\":\"git\",\"count\":42}";
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/data.json")).willReturn(WireMock.okJson(body)));
+
+        URL url = URI.create(wmRuntimeInfo.getHttpBaseUrl() + "/data.json").toURL();
+        JsonObject result = JsonUtils.fromUrl(url, JsonObject.class);
+        assertEquals("git", result.get("plugin").getAsString());
+        assertEquals(42, result.get("count").getAsInt());
+    }
+
+    @Test
+    public void fromUrlThrowsOnNon200Status(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        WireMock wireMock = wmRuntimeInfo.getWireMock();
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/missing.json")).willReturn(WireMock.notFound()));
+
+        URL url = URI.create(wmRuntimeInfo.getHttpBaseUrl() + "/missing.json").toURL();
+        assertThrows(ModernizerException.class, () -> JsonUtils.fromUrl(url, JsonObject.class));
+    }
+
+    @Test
+    public void fromUrlRestoresInterruptFlagWhenInterrupted(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        WireMock wireMock = wmRuntimeInfo.getWireMock();
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/slow.json"))
+                .willReturn(WireMock.okJson("{\"ok\":true}").withFixedDelay(1000)));
+
+        URL url = URI.create(wmRuntimeInfo.getHttpBaseUrl() + "/slow.json").toURL();
+        try {
+            Thread.currentThread().interrupt();
+            assertThrows(ModernizerException.class, () -> JsonUtils.fromUrl(url, JsonObject.class));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
     }
 }
