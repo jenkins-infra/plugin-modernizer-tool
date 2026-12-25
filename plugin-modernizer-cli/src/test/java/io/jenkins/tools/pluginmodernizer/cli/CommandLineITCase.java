@@ -512,7 +512,7 @@ public class CommandLineITCase {
             // The plugin pull request is opened, only the push of the metadata fails
             String log = Files.readString(logFile);
             assertAll(
-() -> assertEquals(1, result.getExitCode()),
+                    () -> assertEquals(1, result.getExitCode()),
                     () -> assertTrue(log.contains("Pull request created: https://github.com/fake/pull/1"), log),
                     () -> assertTrue(log.contains("Failed to pushmetadatachanges"), log),
                     () -> assertFalse(log.contains("Unexpected processing error"), log));
