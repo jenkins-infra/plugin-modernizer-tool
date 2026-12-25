@@ -234,6 +234,12 @@ recipeList:
   - org.openrewrite.java.ChangeMethodName:
       methodPattern: "*..StringEscapeUtils escapeJavaScript(java.lang.String)"
       newMethodName: escapeEcmaScript
+  - org.openrewrite.java.ChangeMethodName:
+      methodPattern: "*..StringEscapeUtils unescapeHtml(java.lang.String)"
+      newMethodName: unescapeHtml4
+  - org.openrewrite.java.ChangeMethodName:
+      methodPattern: "*..StringEscapeUtils unescapeJavaScript(java.lang.String)"
+      newMethodName: unescapeEcmaScript
   - org.openrewrite.java.ChangeType:
       oldFullyQualifiedTypeName: org.apache.commons.lang3.WordUtils
       newFullyQualifiedTypeName: org.apache.commons.text.WordUtils
@@ -1008,7 +1014,7 @@ description: Ensure the XML declaration `<?jelly escape-by-default='true'?>` is 
 tags: ['chore', 'skip-verification']
 recipeList:
   - org.openrewrite.jenkins.CreateIndexJelly
-  - org.openrewrite.jenkins.AddJellyXmlDeclaration
+  - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureJellyEscapeByDefault
   - org.openrewrite.text.EndOfLineAtEndOfFile
 ---
 type: specs.openrewrite.org/v1beta/recipe
