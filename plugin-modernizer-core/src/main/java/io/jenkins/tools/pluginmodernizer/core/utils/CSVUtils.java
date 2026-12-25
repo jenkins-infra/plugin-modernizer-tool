@@ -8,6 +8,7 @@ import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -16,6 +17,8 @@ import org.slf4j.LoggerFactory;
 public class CSVUtils {
 
     private static final Logger LOG = LoggerFactory.getLogger(CSVUtils.class);
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
     private CSVUtils() {
         // Hide constructor
@@ -30,9 +33,13 @@ public class CSVUtils {
         try {
             HttpClient client = HttpClient.newBuilder()
                     .followRedirects(HttpClient.Redirect.NORMAL)
+                    .connectTimeout(CONNECT_TIMEOUT)
                     .build();
-            HttpRequest request =
-                    HttpRequest.newBuilder().GET().uri(url.toURI()).build();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .GET()
+                    .uri(url.toURI())
+                    .timeout(REQUEST_TIMEOUT)
+                    .build();
             LOG.debug("Fetching data from: {}", url);
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
@@ -41,7 +48,10 @@ public class CSVUtils {
             }
             LOG.debug("Fetched data from: {}", url);
             return response.body();
-        } catch (IOException | JsonSyntaxException | URISyntaxException | InterruptedException e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ModernizerException("Interrupted while fetching data from " + url, e);
+        } catch (IOException | JsonSyntaxException | URISyntaxException e) {
             throw new ModernizerException("Unable to fetch data from " + url, e);
         }
     }
@@ -53,13 +63,28 @@ public class CSVUtils {
      */
     public static Map<String, Integer> parseStats(String data) {
         Map<String, Integer> stats = new HashMap<>();
-        String[] lines = data.split("\n");
+        if (data == null || data.isBlank()) {
+            return stats;
+        }
+        String[] lines = data.split("\\R");
         for (String line : lines) {
-            String[] columns = line.split(",");
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] columns = line.split(",", -1);
             if (columns.length == 2) {
                 String pluginName = columns[0].trim().replace("\"", "");
-                Integer installations = Integer.parseInt(columns[1].trim().replace("\"", ""));
-                stats.put(pluginName, installations);
+                String countValue = columns[1].trim().replace("\"", "");
+                if (pluginName.isEmpty()) {
+                    LOG.debug("Skipping CSV row with empty plugin name: {}", line);
+                    continue;
+                }
+                try {
+                    Integer installations = Integer.parseInt(countValue);
+                    stats.put(pluginName, installations);
+                } catch (NumberFormatException e) {
+                    LOG.debug("Skipping CSV row with non-numeric installation count: {}", line);
+                }
             }
         }
         return stats;
