@@ -71,8 +71,7 @@ public final class PluginOptions implements IOption {
     public void setTopPluginsCount(int topPluginsCount) {
         if (topPluginsCount < 0) {
             throw new CommandLine.ParameterException(
-                    spec != null ? spec.commandLine() : new CommandLine(this),
-                    "--top-plugins must be non-negative");
+                    spec != null ? spec.commandLine() : new CommandLine(this), "--top-plugins must be non-negative");
         }
         this.topPluginsCount = topPluginsCount;
     }
@@ -115,13 +114,10 @@ public final class PluginOptions implements IOption {
         if (topPluginsCount <= 0) {
             List<Plugin> effectivePlugins = getEffectivePlugins();
             builder.withPlugins(effectivePlugins);
-            effectivePlugins.stream()
-                    .filter(Plugin::isLocal)
-                    .findFirst()
-                    .ifPresent(localPlugin -> {
-                        LOG.info("Running in dry-run because of local plugin: {}", localPlugin);
-                        builder.withDryRun(true);
-                    });
+            effectivePlugins.stream().filter(Plugin::isLocal).findFirst().ifPresent(localPlugin -> {
+                LOG.info("Running in dry-run because of local plugin: {}", localPlugin);
+                builder.withDryRun(true);
+            });
         }
         builder.withTopPluginsCount(topPluginsCount);
     }

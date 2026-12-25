@@ -153,21 +153,16 @@ public class PluginOptionsTest {
     @Test
     public void testNegativeTopPluginsWithMaintainedByThrowsException() {
         assertThrows(
-                CommandLine.ParameterException.class,
-                () -> parse("status", "--maintained-by", "--top-plugins", "-1"));
+                CommandLine.ParameterException.class, () -> parse("status", "--maintained-by", "--top-plugins", "-1"));
     }
 
     @Test
     public void testPluginPathOptionDescription() {
         CommandLine cmd = new CommandLine(new Main());
-        CommandLine.Model.OptionSpec pluginPathSpec = cmd.getSubcommands()
-                .get("run")
-                .getCommandSpec()
-                .findOption("--plugin-path");
-        CommandLine.Model.OptionSpec pluginFileSpec = cmd.getSubcommands()
-                .get("run")
-                .getCommandSpec()
-                .findOption("--plugin-file");
+        CommandLine.Model.OptionSpec pluginPathSpec =
+                cmd.getSubcommands().get("run").getCommandSpec().findOption("--plugin-path");
+        CommandLine.Model.OptionSpec pluginFileSpec =
+                cmd.getSubcommands().get("run").getCommandSpec().findOption("--plugin-file");
         assertFalse(
                 pluginPathSpec.description()[0].equals(pluginFileSpec.description()[0]),
                 "--plugin-path description should not match --plugin-file description");
