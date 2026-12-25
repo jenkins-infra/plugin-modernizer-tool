@@ -15,6 +15,224 @@ import org.openrewrite.test.RewriteTest;
 @Execution(ExecutionMode.CONCURRENT)
 public class AnnotateWithJenkinsTest implements RewriteTest {
     @Test
+    void importsJenkinsRuleWhenTheFieldTypeIsFullyQualified() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.junit.Test;
+
+                        public class MyTest {
+                            @Rule
+                            public org.jvnet.hudson.test.JenkinsRule jr = new org.jvnet.hudson.test.JenkinsRule();
+
+                            @Test
+                            public void check() {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            @Test
+                            public void check(JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
+    void replacesQualifiedRuleArgumentsInParentAndChild() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            @Test
+                            public void check() {
+                                org.junit.Assert.assertNotNull(this.jr);
+                            }
+                        }
+                        class Child extends MyTest {
+                            @Test
+                            public void checkInherited() {
+                                org.junit.Assert.assertNotNull(super.jr);
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            @Test
+                            public void check(JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        class Child extends MyTest {
+                            @Test
+                            public void checkInherited(JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
+    void forwardsRuleThroughHelpersWithoutChangingOtherOverloads() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            @Test
+                            public void check() {
+                                helper();
+                                verify(1);
+                            }
+
+                            protected void helper() {
+                                verify("rule");
+                            }
+
+                            private void verify(String message) {
+                                org.junit.Assert.assertNotNull(message, jr);
+                            }
+
+                            private void verify(int value) {}
+                        }
+                        class Child extends MyTest {
+                            @Test
+                            public void checkInheritedHelper() {
+                                helper();
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            @Test
+                            public void check(JenkinsRule jr) {
+                                helper(jr);
+                                verify(1);
+                            }
+
+                            protected void helper(JenkinsRule jr) {
+                                verify("rule", jr);
+                            }
+
+                            private void verify(String message, JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(message, jr);
+                            }
+
+                            private void verify(int value) {}
+                        }
+                        class Child extends MyTest {
+                            @Test
+                            public void checkInheritedHelper(JenkinsRule jr) {
+                                helper(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
+    void passesRuleToHelper() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins())
+                            .parser(parser)
+                            .expectedCyclesThatMakeChanges(1)
+                            .cycles(1);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.junit.Test;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            @Test
+                            public void myTestMethod() {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+
+                            @Test
+                            public void myTestMethodWithParam(String str) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+                        import org.junit.Test;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            @Test
+                            public void myTestMethod(JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+
+                            @Test
+                            public void myTestMethodWithParam(String str, JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void shouldAddWithJenkinsAnnotationWhenRuleWithJenkinsRuleIsUsedAndPassJenkinsRuleAsParameter() {
         rewriteRun(
                 spec -> {
