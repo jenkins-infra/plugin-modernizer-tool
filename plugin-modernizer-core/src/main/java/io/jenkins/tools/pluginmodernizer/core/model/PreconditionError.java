@@ -215,7 +215,11 @@ public enum PreconditionError {
                 : Settings.REMEDIATION_JENKINS_VERSION;
         String property = "<jenkins.version>" + version + "</jenkins.version>";
         if (pom.hasProperties()) {
-            return content.replaceFirst("<properties>", "<properties>\n    " + property);
+            // The first properties element is the top-level one, and it can be empty: <properties/>
+            return Pattern.compile("<properties(\\s*/)?>")
+                    .matcher(content)
+                    .replaceFirst(
+                            m -> "<properties>\n    " + property + (m.group(1) == null ? "" : "\n  </properties>"));
         }
         return content.replaceFirst("</parent>", "</parent>\n  <properties>\n    " + property + "\n  </properties>");
     }

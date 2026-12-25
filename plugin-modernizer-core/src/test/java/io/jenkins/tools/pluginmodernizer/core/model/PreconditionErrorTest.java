@@ -106,6 +106,36 @@ public class PreconditionErrorTest {
     }
 
     @Test
+    void remediateParentPom1xDeclaresTheCoreInEmptyProperties() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>1.532</version>
+                  </parent>
+                  <artifactId>example</artifactId>
+                  <properties/>
+                  <profiles>
+                    <profile>
+                      <id>example</id>
+                      <properties>
+                        <skipTests>true</skipTests>
+                      </properties>
+                    </profile>
+                  </profiles>
+                </project>
+                """);
+
+        assertTrue(PreconditionError.PARENT_POM_1X.remediate(Plugin.build("example", tempDir)));
+
+        assertEquals(Settings.REMEDIATION_JENKINS_VERSION, new StaticPomParser(pom.toString()).getJenkinsVersion());
+    }
+
+    @Test
     void remediateParentPom1xKeepsAnExistingJenkinsVersion() throws Exception {
         Path pom = tempDir.resolve("pom.xml");
         Files.writeString(pom, """
