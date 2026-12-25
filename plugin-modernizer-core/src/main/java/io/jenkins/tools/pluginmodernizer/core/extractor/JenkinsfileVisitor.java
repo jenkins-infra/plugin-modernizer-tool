@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.openrewrite.groovy.GroovyIsoVisitor;
 import org.openrewrite.groovy.tree.G;
@@ -153,7 +154,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                     .flatMap(value -> ((G.ListLiteral) value).getElements().stream())
                     .filter(expression -> expression instanceof G.MapLiteral)
                     .map(expression -> (G.MapLiteral) expression)
-                    .map(JenkinsfileVisitor::toPlatformEntry)
+                    .map(this::toPlatformEntry)
                     .toList();
 
             // Cannot be combinated
@@ -162,15 +163,15 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
             }
 
             // List of JDK versions from 'jdkVersions' parameter
-            List<Integer> jdkVersions = Stream.of(arg)
+            // An element that cannot be resolved is kept as a null JDK, like an unsupported version
+            List<JDK> jdkVersions = Stream.of(arg)
                     .map(G.MapEntry.class::cast)
                     .filter(entry -> "jdkVersions".equals(((J.Literal) entry.getKey()).getValue()))
                     .map(entry -> resolveIdentifier(entry.getValue()))
                     .filter(value -> value instanceof G.ListLiteral)
                     .map(value -> (G.ListLiteral) value)
                     .flatMap(value -> value.getElements().stream())
-                    .map(expression ->
-                            Integer.parseInt(((J.Literal) expression).getValue().toString()))
+                    .map(this::resolveJdk)
                     .toList();
 
             // List of platforms from 'platforms' parameter
@@ -186,8 +187,8 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
 
             // Combine all JDK versions with all platforms
             List<PlatformConfig> platformFromJdkVersions = new LinkedList<>();
-            for (Integer jdk : jdkVersions) {
-                platformFromJdkVersions.add(new PlatformConfig(Platform.UNKNOWN, JDK.get(jdk), null, true));
+            for (JDK jdk : jdkVersions) {
+                platformFromJdkVersions.add(new PlatformConfig(Platform.UNKNOWN, jdk, null, true));
             }
             for (String platform : platforms) {
                 platformFromJdkVersions.add(new PlatformConfig(Platform.fromPlatform(platform), null, null, true));
@@ -209,7 +210,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                     .flatMap(value -> ((G.ListLiteral) value).getElements().stream())
                     .filter(expression -> expression instanceof G.MapLiteral)
                     .map(expression -> (G.MapLiteral) expression)
-                    .map(JenkinsfileVisitor::toPlatformEntry)
+                    .map(this::toPlatformEntry)
                     .toList();
 
             // Get useContainerAgent
@@ -232,7 +233,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                     .map(entry -> resolveIdentifier(entry.getValue()))
                     .filter(value -> value instanceof J.Literal)
                     .map(value -> ((J.Literal) value).getValue())
-                    .filter(java.util.Objects::nonNull)
+                    .filter(Objects::nonNull)
                     .map(Object::toString)
                     .findFirst()
                     .orElse(null);
@@ -246,7 +247,8 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
             }
 
             // List of JDK versions from 'jdkVersions' parameter
-            List<Integer> jdkVersions = Stream.of(resolvedArg)
+            // An element that cannot be resolved is kept as a null JDK, like an unsupported version
+            List<JDK> jdkVersions = Stream.of(resolvedArg)
                     .filter(resolved -> resolved instanceof G.MapLiteral)
                     .flatMap(resolved -> ((G.MapLiteral) resolved).getElements().stream())
                     .filter(entry -> "jdkVersions".equals(((J.Literal) entry.getKey()).getValue()))
@@ -254,8 +256,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                     .filter(value -> value instanceof G.ListLiteral)
                     .map(value -> (G.ListLiteral) value)
                     .flatMap(value -> value.getElements().stream())
-                    .map(expression ->
-                            Integer.parseInt(((J.Literal) expression).getValue().toString()))
+                    .map(this::resolveJdk)
                     .toList();
 
             // List of platforms from 'platforms' parameter
@@ -272,8 +273,8 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
 
             // Combine all JDK versions with all platforms
             List<PlatformConfig> platformFromJdkVersions = new LinkedList<>();
-            for (Integer jdk : jdkVersions) {
-                platformFromJdkVersions.add(new PlatformConfig(Platform.UNKNOWN, JDK.get(jdk), null, true));
+            for (JDK jdk : jdkVersions) {
+                platformFromJdkVersions.add(new PlatformConfig(Platform.UNKNOWN, jdk, null, true));
             }
             for (String platform : platforms) {
                 platformFromJdkVersions.add(new PlatformConfig(Platform.fromPlatform(platform), null, null, true));
@@ -289,7 +290,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
      * @param mapLiteral The map entry
      * @return The platform config
      */
-    private static PlatformConfig toPlatformEntry(G.MapLiteral mapLiteral) {
+    private PlatformConfig toPlatformEntry(G.MapLiteral mapLiteral) {
         Stream<G.MapEntry> entries = mapLiteral.getElements().stream();
         List<G.MapEntry> list = entries.toList();
         Integer jdk = null;
@@ -297,7 +298,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
         for (G.MapEntry entry : list) {
             if (entry.getKey() instanceof J.Literal key) {
                 if ("jdk".equals(key.getValue())) {
-                    jdk = Integer.parseInt(entry.getValue().toString());
+                    jdk = resolveJdkMajor(entry.getValue());
                 }
                 if ("platform".equals(key.getValue())) {
                     platform = entry.getValue().toString();
@@ -305,7 +306,34 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
             }
         }
 
-        return new PlatformConfig(Platform.fromPlatform(platform), JDK.get(jdk), null, false);
+        return new PlatformConfig(Platform.fromPlatform(platform), jdk != null ? JDK.get(jdk) : null, null, false);
+    }
+
+    /**
+     * Resolve the JDK of a 'jdkVersions' element.
+     * @param expression The expression, which can be a literal or a variable
+     * @return The JDK or null if the version is not supported or cannot be determined statically
+     */
+    private JDK resolveJdk(Expression expression) {
+        Integer major = resolveJdkMajor(expression);
+        return major != null ? JDK.get(major) : null;
+    }
+
+    /**
+     * Resolve the JDK major version of a 'jdk' value or of a 'jdkVersions' element.
+     * @param expression The expression, which can be a literal or a variable
+     * @return The major version or null if it cannot be determined statically
+     */
+    private Integer resolveJdkMajor(Expression expression) {
+        Expression resolved = resolveIdentifier(expression);
+        if (resolved instanceof J.Literal literal && literal.getValue() != null) {
+            String value = literal.getValue().toString().trim();
+            if (value.matches("\\d{1,9}")) {
+                return Integer.parseInt(value);
+            }
+        }
+        LOG.debug("Cannot resolve JDK version from {}, leaving it unknown", expression);
+        return null;
     }
 
     /**
@@ -320,9 +348,8 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
         if (expression instanceof J.Literal) {
             return expression;
         }
-        String variableName = ((J.Identifier) expression).getSimpleName();
-        if (variableMap.containsKey(variableName)) {
-            return (Expression) variableMap.get(variableName);
+        if (expression instanceof J.Identifier identifier && variableMap.containsKey(identifier.getSimpleName())) {
+            return (Expression) variableMap.get(identifier.getSimpleName());
         }
         return expression;
     }
