@@ -21,6 +21,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -32,6 +33,8 @@ import org.slf4j.LoggerFactory;
 public class JsonUtils {
 
     private static final Logger LOG = LoggerFactory.getLogger(JsonUtils.class);
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
     private static final Gson gson;
 
@@ -204,9 +207,13 @@ public class JsonUtils {
         try {
             HttpClient client = HttpClient.newBuilder()
                     .followRedirects(HttpClient.Redirect.NORMAL)
+                    .connectTimeout(CONNECT_TIMEOUT)
                     .build();
-            HttpRequest request =
-                    HttpRequest.newBuilder().GET().uri(url.toURI()).build();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .GET()
+                    .uri(url.toURI())
+                    .timeout(REQUEST_TIMEOUT)
+                    .build();
             LOG.debug("Fetching data from: {}", url);
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
@@ -215,7 +222,10 @@ public class JsonUtils {
             }
             LOG.debug("Fetched data from: {}", url);
             return JsonUtils.fromJson(response.body(), clazz);
-        } catch (IOException | JsonSyntaxException | URISyntaxException | InterruptedException e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ModernizerException("Interrupted while fetching data from " + url, e);
+        } catch (IOException | JsonSyntaxException | URISyntaxException e) {
             throw new ModernizerException("Unable to fetch data from " + url, e);
         }
     }
