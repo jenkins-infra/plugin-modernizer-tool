@@ -3321,9 +3321,10 @@ public class DeclarativeRecipesTest implements RewriteTest {
     @Test
     void migrateCommonsLang2ToLang3AndCommonText() {
         rewriteRun(
-                spec -> spec.recipeFromResource(
-                        "/META-INF/rewrite/recipes.yml",
-                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipeFromResource(
+                                "/META-INF/rewrite/recipes.yml",
+                                "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
                 // language=xml
                 pomXml("""
                 <?xml version="1.0" encoding="UTF-8"?>
@@ -3461,6 +3462,134 @@ public class DeclarativeRecipesTest implements RewriteTest {
                     }
                 }
                 """));
+    }
+
+    @Test
+    void addsCommonsTextDependencyForAllMigratedTypes() throws IOException {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                mavenProject(
+                        "commons-text",
+                        pomXml("""
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>commons-text</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.version>2.492.1</jenkins.version>
+                                  </properties>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """, """
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>commons-text</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.version>2.492.1</jenkins.version>
+                                    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+                                  </properties>
+                                  <dependencies>
+                                    <dependency>
+                                      <groupId>io.jenkins.plugins</groupId>
+                                      <artifactId>commons-lang3-api</artifactId>
+                                      <version>%s</version>
+                                    </dependency>
+                                    <dependency>
+                                      <groupId>io.jenkins.plugins</groupId>
+                                      <artifactId>commons-text-api</artifactId>
+                                      <version>%s</version>
+                                    </dependency>
+                                  </dependencies>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """.formatted(
+                                getApiPluginVersion("commons-lang3-api"), getApiPluginVersion("commons-text-api"))),
+                        srcMainJava(java("""
+                                        package org.apache.commons.lang;
+
+                                        public class WordUtils {
+                                            public static String capitalize(String value) {
+                                                return value;
+                                            }
+                                        }
+                                        """, """
+                                        package org.apache.commons.text;
+
+                                        public class WordUtils {
+                                            public static String capitalize(String value) {
+                                                return value;
+                                            }
+                                        }
+                                        """), java("""
+                                        package org.apache.commons.lang3;
+
+                                        public class WordUtils {
+                                            public static String capitalize(String value) {
+                                                return value;
+                                            }
+                                        }
+                                        """, """
+                                        package org.apache.commons.text;
+
+                                        public class WordUtils {
+                                            public static String capitalize(String value) {
+                                                return value;
+                                            }
+                                        }
+                                        """), java("""
+                                        package org.apache.commons.lang3;
+
+                                        public class StringEscapeUtils {
+                                            public static String escapeHtml4(String value) {
+                                                return value;
+                                            }
+                                        }
+                                        """, """
+                                        package org.apache.commons.text;
+
+                                        public class StringEscapeUtils {
+                                            public static String escapeHtml4(String value) {
+                                                return value;
+                                            }
+                                        }
+                                        """), java("""
+                                        import org.apache.commons.lang.WordUtils;
+                                        import org.apache.commons.lang3.StringEscapeUtils;
+
+                                        class Example {
+                                            String transform(String value) {
+                                                return WordUtils.capitalize(value)
+                                                        + StringEscapeUtils.escapeHtml4(value)
+                                                        + org.apache.commons.lang3.WordUtils.capitalize(value);
+                                            }
+                                        }
+                                        """, """
+                                        import org.apache.commons.text.StringEscapeUtils;
+                                        import org.apache.commons.text.WordUtils;
+
+                                        class Example {
+                                            String transform(String value) {
+                                                return WordUtils.capitalize(value)
+                                                        + StringEscapeUtils.escapeHtml4(value)
+                                                        + WordUtils.capitalize(value);
+                                            }
+                                        }
+                                        """))));
     }
 
     @Test
