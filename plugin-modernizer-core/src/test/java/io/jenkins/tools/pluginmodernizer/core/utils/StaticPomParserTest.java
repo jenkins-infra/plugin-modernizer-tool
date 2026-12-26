@@ -160,4 +160,44 @@ public class StaticPomParserTest {
         Path missing = tempDir.resolve("missing-pom.xml");
         assertThrows(ModernizerException.class, () -> new StaticPomParser(missing.toString()));
     }
+
+    @Test
+    void readsPluginJavaMajorFromJavaVersion() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <project>
+                  <properties>
+                    <java.version>21</java.version>
+                  </properties>
+                </project>
+                """);
+        assertEquals(21, new StaticPomParser(pom.toString()).getPluginJavaMajor());
+    }
+
+    @Test
+    void prefersCompilerReleaseOverStaleJavaVersion() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <project>
+                  <properties>
+                    <java.version>8</java.version>
+                    <maven.compiler.release>21</maven.compiler.release>
+                  </properties>
+                </project>
+                """);
+        assertEquals(21, new StaticPomParser(pom.toString()).getPluginJavaMajor());
+    }
+
+    @Test
+    void readsPluginJavaMajorFromJavaLevelOneDotEight() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <project>
+                  <properties>
+                    <java.level>1.8</java.level>
+                  </properties>
+                </project>
+                """);
+        assertEquals(8, new StaticPomParser(pom.toString()).getPluginJavaMajor());
+    }
 }

@@ -80,6 +80,30 @@ class PluginModernizerTest {
         assertEquals(hpiModule.resolve("pom.xml"), pluginModernizer.pomForImplicitJdkFallback(plugin));
     }
 
+    @Test
+    void resolveVerificationJdkUsesLegacyPomJavaWhenMetadataStillOnJava8(@org.junit.jupiter.api.io.TempDir Path tempDir)
+            throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        java.nio.file.Files.writeString(pom, """
+                <project>
+                  <properties>
+                    <java.level>11</java.level>
+                    <jenkins.version>2.277.1</jenkins.version>
+                  </properties>
+                </project>
+                """);
+
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.getMavenPomDirectory()).thenReturn(tempDir);
+        when(plugin.getName()).thenReturn("example");
+
+        PluginMetadata metadata = new PluginMetadata();
+        metadata.setJdks(Set.of(JDK.JAVA_8));
+        metadata.setJenkinsVersion("2.277.1");
+
+        assertEquals(JDK.JAVA_11, pluginModernizer.resolveVerificationJdk(plugin, metadata));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void testVerificationSuccessMessage(boolean verificationFails) throws Exception {
