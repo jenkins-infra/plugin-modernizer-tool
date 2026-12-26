@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
+import io.jenkins.tools.pluginmodernizer.core.impl.CacheManager;
 import io.jenkins.tools.pluginmodernizer.core.impl.MavenInvoker;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -565,6 +566,14 @@ public class PluginTest {
         assertFalse(plugin.isLocal());
         assertEquals(rootDir, plugin.getLocalRepository());
         assertEquals(pluginModule, plugin.getMavenPomDirectory());
+
+        // Maven writes the metadata to the target directory of the plugin module
+        Files.createDirectories(pluginModule.resolve("target"));
+        Files.writeString(
+                pluginModule.resolve("target").resolve(CacheManager.PLUGIN_METADATA_CACHE_KEY),
+                "{\"pluginName\": \"openstack-cloud\"}");
+        plugin.copyMetadata(new CacheManager(tempDir));
+        assertEquals("openstack-cloud", plugin.getMetadata().getPluginName());
     }
 
     @Test
