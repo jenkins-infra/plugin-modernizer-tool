@@ -22,6 +22,26 @@ public final class PluginOptions implements IOption {
      */
     private static final Logger LOG = LoggerFactory.getLogger(PluginOptions.class);
 
+    private final String defaultPluginPath;
+
+    /**
+     * Default constructor for Picocli.
+     */
+    public PluginOptions() {
+        this(".");
+    }
+
+    /**
+     * Package-private constructor for testing the fallback plugin directory.
+     * @param defaultPluginPath Fallback directory path when no plugin source options are provided
+     */
+    PluginOptions(String defaultPluginPath) {
+        this.defaultPluginPath = defaultPluginPath;
+    }
+
+    @CommandLine.Spec
+    private CommandLine.Model.CommandSpec spec;
+
     /**
      * List of plugins from CLI
      */
@@ -46,7 +66,7 @@ public final class PluginOptions implements IOption {
      */
     @CommandLine.Option(
             names = {"--plugin-path"},
-            description = "Path to the file that contains a list of plugins.",
+            description = "Path to a local plugin directory.",
             converter = PluginPathConverter.class)
     private Plugin pluginPath;
 
@@ -54,12 +74,24 @@ public final class PluginOptions implements IOption {
      * Run the recipe on the N most-installed plugins according to Jenkins stats.
      * Mutually exclusive with --plugins, --plugin-file, and --plugin-path.
      */
+    private int topPluginsCount = 0;
+
+    /**
+     * Set and validate the number of top plugins to process.
+     * @param topPluginsCount Number of top plugins (must be non-negative)
+     */
     @CommandLine.Option(
             names = {"--top-plugins"},
             description =
                     "Run the recipe on the N most-installed plugins according to Jenkins installation stats instead of an explicit list.",
             defaultValue = "0")
-    private int topPluginsCount = 0;
+    public void setTopPluginsCount(int topPluginsCount) {
+        if (topPluginsCount < 0) {
+            throw new CommandLine.ParameterException(
+                    spec != null ? spec.commandLine() : new CommandLine(this), "--top-plugins must be non-negative");
+        }
+        this.topPluginsCount = topPluginsCount;
+    }
 
     /**
      * Plugins of a maintainer, from the developers listed in the update center
@@ -97,13 +129,14 @@ public final class PluginOptions implements IOption {
                     "--top-plugins cannot be combined with --plugins, --plugin-file, or --plugin-path");
         }
         if (topPluginsCount <= 0) {
-            builder.withPlugins(getEffectivePlugins());
+            List<Plugin> effectivePlugins = getEffectivePlugins();
+            builder.withPlugins(effectivePlugins);
+            effectivePlugins.stream().filter(Plugin::isLocal).findFirst().ifPresent(localPlugin -> {
+                LOG.info("Running in dry-run because of local plugin: {}", localPlugin);
+                builder.withDryRun(true);
+            });
         }
         builder.withTopPluginsCount(topPluginsCount);
-        if (pluginPath != null) {
-            LOG.info("Running in dry-run because of local plugin: {}", pluginPath);
-            builder.withDryRun(true);
-        }
     }
 
     /**
@@ -125,7 +158,7 @@ public final class PluginOptions implements IOption {
         // Use current folder as plugin if no plugin is provided
         if (effectivePlugins.isEmpty()) {
             try {
-                return List.of(new PluginPathConverter().convert("."));
+                return List.of(new PluginPathConverter().convert(defaultPluginPath));
             } catch (Exception e) {
                 throw new ModernizerException("Current directory doesn't seem to contains a plugin", e);
             }
