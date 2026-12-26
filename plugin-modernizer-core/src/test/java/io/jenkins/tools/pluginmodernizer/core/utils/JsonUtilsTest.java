@@ -141,6 +141,24 @@ public class JsonUtilsTest {
     }
 
     @Test
+    public void testEqualsWithDuplicateElementsDifferentCounts() {
+        String jsonString1 = "{\"key1\":[1,1,2]}";
+        String jsonString2 = "{\"key1\":[1,2,2]}";
+        assertFalse(
+                JsonUtils.equals(jsonString1, jsonString2),
+                "JSON arrays with different duplicate counts should not be equal");
+    }
+
+    @Test
+    public void testEqualsWithDuplicateElementsSameCounts() {
+        String jsonString1 = "{\"key1\":[1,2,1]}";
+        String jsonString2 = "{\"key1\":[2,1,1]}";
+        assertTrue(
+                JsonUtils.equals(jsonString1, jsonString2),
+                "JSON arrays with the same elements and counts should be equal regardless of order");
+    }
+
+    @Test
     public void fromUrlFetchesJsonData(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
         WireMock wireMock = wmRuntimeInfo.getWireMock();
         String body = "{\"plugin\":\"git\",\"count\":42}";
