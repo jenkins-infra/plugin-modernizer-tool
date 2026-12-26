@@ -18,6 +18,12 @@ import io.jenkins.tools.pluginmodernizer.core.utils.JsonUtils;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Stack;
+import java.util.logging.Handler;
+import java.util.logging.LogManager;
+import org.jboss.logmanager.ExtHandler;
+import org.jboss.logmanager.handlers.ConsoleHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
@@ -29,11 +35,15 @@ import picocli.CommandLine;
         name = "status",
         mixinStandardHelpOptions = true,
         versionProvider = VersionProvider.class,
+        preprocessor = StatusCommand.JsonOutput.class,
         description = "Show the health score and the open pull requests of plugins")
 @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "report lines from trusted services")
 public class StatusCommand implements ICommand {
 
     private static final Logger LOG = LoggerFactory.getLogger(StatusCommand.class);
+
+    @CommandLine.Spec
+    private CommandLine.Model.CommandSpec spec;
 
     @CommandLine.ArgGroup(exclusive = false, multiplicity = "1")
     private Selection selection;
@@ -92,7 +102,7 @@ public class StatusCommand implements ICommand {
             statuses.add(modernizer.getStatus(plugin, !summary));
         }
         if (json) {
-            LOG.info(JsonUtils.toJson(statuses));
+            spec.commandLine().getOut().println(JsonUtils.toJson(statuses));
         } else if (summary) {
             StatusReport.summary(statuses).forEach(LOG::info);
         } else {
@@ -102,5 +112,30 @@ public class StatusCommand implements ICommand {
             }
         }
         return statuses.stream().allMatch(status -> status.errors().isEmpty()) ? 0 : 1;
+    }
+
+    public static class JsonOutput implements CommandLine.IParameterPreprocessor {
+        @Override
+        public boolean preprocess(
+                Stack<String> args,
+                CommandLine.Model.CommandSpec commandSpec,
+                CommandLine.Model.ArgSpec argSpec,
+                Map<String, Object> info) {
+            // Redirect before parsing because option converters can also log messages.
+            if (args.stream().anyMatch(arg -> arg.equals("--json") || arg.equalsIgnoreCase("--json=true"))) {
+                redirectConsoleLogs(LogManager.getLogManager().getLogger("").getHandlers());
+            }
+            return false;
+        }
+
+        private static void redirectConsoleLogs(Handler[] handlers) {
+            for (Handler handler : handlers) {
+                if (handler instanceof ConsoleHandler console) {
+                    console.setTarget(ConsoleHandler.Target.SYSTEM_ERR);
+                } else if (handler instanceof ExtHandler ext) {
+                    redirectConsoleLogs(ext.getHandlers());
+                }
+            }
+        }
     }
 }
