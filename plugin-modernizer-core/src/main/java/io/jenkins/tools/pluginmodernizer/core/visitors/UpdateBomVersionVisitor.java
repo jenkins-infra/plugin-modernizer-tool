@@ -81,14 +81,15 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
             version = versionProperty != null ? versionProperty.getValue().orElseThrow() : null;
         }
         LOG.debug("Updating bom version from {} to latest.release", version);
-        if (artifactId.equals("bom-${jenkins.baseline}.x")) {
-            artifactId = "bom-" + properties.getChildValue("jenkins.baseline").orElseThrow() + ".x";
-        }
-
         if (artifactId.contains("${")) {
-            artifactId = properties
-                    .getChildValue(artifactId.substring(2, artifactId.length() - 1))
-                    .orElseThrow();
+            // Placeholders can be anywhere in the artifactId (bom-${bom}, bom-${jenkins.baseline}.x)
+            // and properties can refer to other properties
+            String resolvedArtifactId = getResolutionResult().getPom().getValue(artifactId);
+            if (resolvedArtifactId == null || resolvedArtifactId.contains("${")) {
+                LOG.warn("Cannot resolve BOM artifactId {}", artifactId);
+                return document;
+            }
+            artifactId = resolvedArtifactId;
         }
 
         String newBomVersion = getLatestBomVersion(artifactId, version, ctx);
