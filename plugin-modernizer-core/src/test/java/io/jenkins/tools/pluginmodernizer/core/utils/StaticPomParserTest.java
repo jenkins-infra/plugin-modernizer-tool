@@ -88,6 +88,21 @@ public class StaticPomParserTest {
         assertEquals("jenkinsci/my-plugin", parser.getGithubRepoProperty());
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {
+                "<jenkins.version>2.479.1</jenkins.version>, 2.479.1",
+                "<jenkins.baseline>2.568</jenkins.baseline><jenkins.version>${jenkins.baseline}.3</jenkins.version>, 2.568.3",
+                "<jenkins.version>${jenkins.baseline}.3</jenkins.version>, ${jenkins.baseline}.3",
+                "<jenkins.baseline>2.568</jenkins.baseline>, null",
+            })
+    void shouldResolveJenkinsBaseline(String properties, String expected) throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, "<project><properties>" + properties + "</properties></project>");
+        assertEquals(expected, new StaticPomParser(pom.toString()).getResolvedJenkinsVersion());
+    }
+
     @Test
     void shouldNotMatchScmConnectionUnderProperties() throws Exception {
         // language=xml

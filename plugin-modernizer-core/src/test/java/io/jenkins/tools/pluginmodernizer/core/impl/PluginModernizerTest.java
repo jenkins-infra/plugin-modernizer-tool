@@ -25,16 +25,20 @@ import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
 import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
+import java.io.IOException;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
@@ -44,6 +48,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 class PluginModernizerTest {
+    @TempDir
+    private Path tempDir;
+
     @Mock
     private Config config;
 
@@ -89,6 +96,8 @@ class PluginModernizerTest {
         when(plugin.isLocal()).thenReturn(true);
         when(plugin.hasMetadata()).thenReturn(true);
         when(plugin.getMetadata()).thenReturn(metadata);
+        when(plugin.getMavenPomDirectory()).thenReturn(tempDir);
+        when(plugin.getLocalRepository()).thenReturn(tempDir);
         when(metadata.getJdks()).thenReturn(Set.of(JDK.JAVA_21));
         when(metadata.getJenkinsVersion()).thenReturn("2.479.3");
         when(metadata.getProperties()).thenReturn(Map.of());
@@ -119,6 +128,89 @@ class PluginModernizerTest {
             logger.detachAppender(appender);
             appender.stop();
         }
+    }
+
+    @Test
+    void testVerifyUsesJdkOfUpgradedJenkinsVersion() throws Exception {
+        assertEquals(
+                JDK.JAVA_21,
+                verifyAfterRecipe(
+                        "<jenkins.baseline>2.568</jenkins.baseline>"
+                                + "<jenkins.version>${jenkins.baseline}.3</jenkins.version>",
+                        null));
+        assertEquals(JDK.JAVA_17, verifyAfterRecipe("<jenkins.version>2.479.3</jenkins.version>", null));
+    }
+
+    @Test
+    void testVerifyUsesJenkinsVersionOfRootPom() throws Exception {
+        assertEquals(JDK.JAVA_21, verifyAfterRecipe("", "<jenkins.version>2.568.3</jenkins.version>"));
+    }
+
+    @Test
+    void testVerifyKeepsMetadataJenkinsVersionWhenPomHasNone() throws Exception {
+        assertEquals(JDK.JAVA_8, verifyAfterRecipe("", null));
+        assertEquals(JDK.JAVA_8, verifyAfterRecipe("<jenkins.version>${core.version}</jenkins.version>", null));
+    }
+
+    /**
+     * Process a plugin with metadata for Java 8 and Jenkins 2.164.3, and a recipe changing its properties
+     * @param properties The pom properties after the recipe
+     * @param rootProperties The root pom properties after the recipe, or null if the plugin has a single module
+     * @return The JDK used to verify the plugin
+     */
+    private JDK verifyAfterRecipe(String properties, String rootProperties) throws Exception {
+        Path repository = Files.createTempDirectory(tempDir, "plugin");
+        Path module = rootProperties == null ? repository : Files.createDirectory(repository.resolve("module"));
+        writePom(module, "<jenkins.version>2.164.3</jenkins.version>");
+
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.isLocal()).thenReturn(true);
+        when(plugin.hasMetadata()).thenReturn(true);
+        when(plugin.getMetadata()).thenReturn(metadata);
+        when(plugin.getMavenPomDirectory()).thenReturn(module);
+        when(plugin.getLocalRepository()).thenReturn(repository);
+        when(metadata.getJdks()).thenReturn(Set.of(JDK.JAVA_8));
+        when(metadata.getJenkinsVersion()).thenReturn("2.164.3");
+        when(metadata.getProperties()).thenReturn(Map.of());
+        when(config.isSkipMetadata()).thenReturn(true);
+        doAnswer(invocation -> {
+                    writePom(module, properties);
+                    if (rootProperties != null) {
+                        writePom(repository, rootProperties);
+                    }
+                    return null;
+                })
+                .when(plugin)
+                .runOpenRewrite(mavenInvoker);
+
+        AtomicReference<JDK> currentJdk = new AtomicReference<>();
+        AtomicReference<JDK> verifyJdk = new AtomicReference<>();
+        doAnswer(invocation -> {
+                    currentJdk.set(invocation.getArgument(0));
+                    return plugin;
+                })
+                .when(plugin)
+                .withJDK(any());
+        // Failing the verification stops the process there
+        doAnswer(invocation -> {
+                    verifyJdk.set(currentJdk.get());
+                    when(plugin.hasErrors()).thenReturn(true);
+                    return null;
+                })
+                .when(plugin)
+                .verify(mavenInvoker);
+
+        java.lang.reflect.Method process = PluginModernizer.class.getDeclaredMethod("process", Plugin.class);
+        process.setAccessible(true);
+        process.invoke(pluginModernizer, plugin);
+        return verifyJdk.get();
+    }
+
+    private void writePom(Path directory, String properties) throws IOException {
+        Files.writeString(
+                directory.resolve("pom.xml"), "<project><properties>" + properties + "</properties></project>");
     }
 
     @ParameterizedTest
@@ -602,6 +694,8 @@ class PluginModernizerTest {
         when(plugin.hasMetadata()).thenReturn(true);
         when(plugin.getMetadata()).thenReturn(metadata);
         when(plugin.getModifiedFiles()).thenReturn(Set.of());
+        when(plugin.getMavenPomDirectory()).thenReturn(tempDir);
+        when(plugin.getLocalRepository()).thenReturn(tempDir);
         when(metadata.getJdks()).thenReturn(Set.of(JDK.JAVA_21));
         when(metadata.getJenkinsVersion()).thenReturn("2.479.3");
         when(metadata.getProperties()).thenReturn(Map.of());

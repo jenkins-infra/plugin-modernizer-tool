@@ -89,6 +89,18 @@ public class StaticPomParser {
     }
 
     /**
+     * Return the Jenkins version of the POM file, with the jenkins.baseline property resolved.
+     * @return the Jenkins version or null if not found
+     */
+    public String getResolvedJenkinsVersion() {
+        String jenkinsVersion = getJenkinsVersion();
+        String baseline = getBaseline();
+        return jenkinsVersion == null || baseline == null
+                ? jenkinsVersion
+                : jenkinsVersion.replace("${jenkins.baseline}", baseline);
+    }
+
+    /**
      * Return the Jenkins baseline of the POM file.
      * @return the Jenkins baseline or null if not found
      */

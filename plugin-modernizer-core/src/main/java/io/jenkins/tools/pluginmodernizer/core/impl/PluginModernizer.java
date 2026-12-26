@@ -22,6 +22,7 @@ import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -516,11 +517,7 @@ public class PluginModernizer {
                         "Plugin look outdated or without Jenkinsfile. Or fail it's parsing, falling back to jenkins.version");
                 StaticPomParser parser =
                         new StaticPomParser(pomForImplicitJdkFallback(plugin).toString());
-                String jenkinsVersion = parser.getJenkinsVersion();
-                String baseline = parser.getBaseline();
-                if (baseline != null && jenkinsVersion != null && jenkinsVersion.contains("${jenkins.baseline}")) {
-                    jenkinsVersion = jenkinsVersion.replace("${jenkins.baseline}", baseline);
-                }
+                String jenkinsVersion = parser.getResolvedJenkinsVersion();
                 JDK jdk = JDK.get(jenkinsVersion).stream().findFirst().orElse(JDK.min());
                 LOG.info("Found jenkins version {} from pom which support Java {}", jenkinsVersion, jdk.getMajor());
                 applyFallbackJdk(plugin, jdk);
@@ -870,6 +867,7 @@ public class PluginModernizer {
      */
     private JDK verifyPlugin(Plugin plugin) {
         PluginMetadata metadata = plugin.getMetadata();
+        String jenkinsVersion = getJenkinsVersionAfterRecipes(plugin);
 
         // Determine the JDK
         JDK jdk;
@@ -879,12 +877,12 @@ public class PluginModernizer {
                     "No JDKs found in metadata for plugin {}. Using same JDK as rewrite for verification",
                     plugin.getName());
         } else {
-            jdk = JDK.min(metadata.getJdks(), metadata.getJenkinsVersion());
+            jdk = JDK.min(metadata.getJdks(), jenkinsVersion);
             LOG.info("Using minimum JDK {} from metadata for plugin {}", jdk.getMajor(), plugin.getName());
         }
         // If the plugin was modernized we should find next JDK compatible
         // For example a Java 8 plugin was modernized to Java 11
-        while (JDK.hasNext(jdk) && !jdk.supported(metadata.getJenkinsVersion())) {
+        while (JDK.hasNext(jdk) && !jdk.supported(jenkinsVersion)) {
             jdk = jdk.next();
         }
 
@@ -898,6 +896,25 @@ public class PluginModernizer {
         }
 
         return jdk;
+    }
+
+    /**
+     * Get the Jenkins version of a plugin after the recipes ran.
+     * The metadata is collected before the recipes, so its version is outdated if they upgraded Jenkins.
+     * @param plugin The plugin
+     * @return The version from the module or root pom, or from the metadata if neither pom sets it
+     */
+    private String getJenkinsVersionAfterRecipes(Plugin plugin) {
+        for (Path directory : List.of(plugin.getMavenPomDirectory(), plugin.getLocalRepository())) {
+            Path pom = directory.resolve("pom.xml");
+            if (Files.isRegularFile(pom)) {
+                String jenkinsVersion = new StaticPomParser(pom.toString()).getResolvedJenkinsVersion();
+                if (jenkinsVersion != null && !jenkinsVersion.contains("${")) {
+                    return jenkinsVersion;
+                }
+            }
+        }
+        return plugin.getMetadata().getJenkinsVersion();
     }
 
     /**
