@@ -1,7 +1,9 @@
 package io.jenkins.tools.pluginmodernizer.core.github;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,6 +25,7 @@ import com.google.inject.Guice;
 import io.jenkins.tools.pluginmodernizer.core.GuiceModule;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
+import io.jenkins.tools.pluginmodernizer.core.model.DiffStats;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
@@ -32,11 +35,17 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import org.eclipse.jgit.api.CloneCommand;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheEditor;
+import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.transport.CredentialsProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1387,5 +1396,122 @@ public class GHServiceTest {
         service.sync(plugin, RepoType.PLUGIN);
 
         verify(plugin, never()).addError(anyString(), any(Exception.class));
+    }
+
+    @Test
+    public void shouldGetDiffStatsInDryRunWithUntrackedFilesUsingLocalRepository() throws Exception {
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Path pom = pluginDir.resolve("pom.xml");
+            Files.writeString(pom, "<project>\n  <name>test</name>\n</project>\n");
+            git.add().addFilepattern("pom.xml").call();
+            git.commit()
+                    .setMessage("Initial commit")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+
+            // Modify tracked file (+1 addition, -1 deletion)
+            Files.writeString(pom, "<project>\n  <name>updated</name>\n</project>\n");
+            // Create untracked files (+3 and +2 additions)
+            Files.writeString(pluginDir.resolve("Jenkinsfile"), "buildPlugin(\n  useContainerAgent: true\n)\n");
+            Path githubDir = pluginDir.resolve(".github");
+            Files.createDirectories(githubDir);
+            Files.writeString(githubDir.resolve("CODEOWNERS"), "* @org/team\n# comment\n");
+        }
+
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+
+        DiffStats stats = service.getDiffStats(plugin, true);
+
+        assertNotNull(stats);
+        assertEquals(6, stats.additions());
+        assertEquals(1, stats.deletions());
+        assertEquals(3, stats.changedFiles());
+    }
+
+    @Test
+    public void shouldGetDiffStatsFallbackToCachePathWhenLocalRepositoryIsNull() throws Exception {
+        Path cacheSources = pluginDir.resolve("test-plugin").resolve("sources");
+        Files.createDirectories(cacheSources);
+        try (Git git = Git.init()
+                .setDirectory(cacheSources.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Path readme = cacheSources.resolve("README.md");
+            Files.writeString(readme, "line1\n");
+            git.add().addFilepattern("README.md").call();
+            git.commit()
+                    .setMessage("Initial commit")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+
+            Files.writeString(readme, "line1\nline2\n");
+        }
+
+        doReturn(null).when(plugin).getLocalRepository();
+        doReturn("test-plugin").when(plugin).getName();
+        doReturn(pluginDir).when(config).getCachePath();
+
+        DiffStats stats = service.getDiffStats(plugin, true);
+
+        assertNotNull(stats);
+        assertEquals(1, stats.additions());
+        assertEquals(0, stats.deletions());
+        assertEquals(1, stats.changedFiles());
+    }
+
+    @Test
+    public void shouldGetDiffStatsNonDryRunWithSubmodule() throws Exception {
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Path readme = pluginDir.resolve("README.md");
+            Files.writeString(readme, "hello\n");
+            git.add().addFilepattern("README.md").call();
+            git.commit()
+                    .setMessage("Initial commit")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+
+            git.checkout().setCreateBranch(true).setName("modernize").call();
+            Files.writeString(readme, "hello\nworld\n");
+            git.add().addFilepattern("README.md").call();
+
+            // Add a gitlink (submodule) entry pointing to an external commit not in this repo's object db
+            DirCache dirCache = git.getRepository().lockDirCache();
+            DirCacheEditor editor = dirCache.editor();
+            editor.add(new DirCacheEditor.PathEdit("submodule-dir") {
+                @Override
+                public void apply(DirCacheEntry ent) {
+                    ent.setFileMode(FileMode.GITLINK);
+                    ent.setObjectId(ObjectId.fromString("1234567890abcdef1234567890abcdef12345678"));
+                }
+            });
+            editor.commit();
+
+            git.commit()
+                    .setMessage("Update readme and submodule")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+        }
+
+        GHRepository remoteRepo = Mockito.mock(GHRepository.class);
+        doReturn("main").when(remoteRepo).getDefaultBranch();
+        doReturn(remoteRepo).when(plugin).getRemoteRepository(service);
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+
+        DiffStats stats = service.getDiffStats(plugin, false);
+
+        assertNotNull(stats);
+        assertEquals(1, stats.additions());
+        assertEquals(0, stats.deletions());
+        assertEquals(1, stats.changedFiles());
     }
 }
