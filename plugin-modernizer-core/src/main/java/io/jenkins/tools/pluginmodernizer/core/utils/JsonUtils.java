@@ -23,8 +23,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.Set;
 import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
@@ -283,11 +285,11 @@ public class JsonUtils {
         if (array1.size() != array2.size()) {
             return false;
         }
-        Set<JsonNode> set1 = new HashSet<>();
-        Set<JsonNode> set2 = new HashSet<>();
-        array1.forEach(set1::add);
-        array2.forEach(set2::add);
-        return set1.equals(set2);
+        Map<JsonNode, Integer> counts1 = new HashMap<>();
+        Map<JsonNode, Integer> counts2 = new HashMap<>();
+        array1.forEach(node -> counts1.merge(node, 1, Integer::sum));
+        array2.forEach(node -> counts2.merge(node, 1, Integer::sum));
+        return counts1.equals(counts2);
     }
 
     private static String prettyPrint(String uglyJson) {
