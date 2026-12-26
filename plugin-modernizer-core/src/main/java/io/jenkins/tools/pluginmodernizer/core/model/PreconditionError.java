@@ -2,6 +2,7 @@ package io.jenkins.tools.pluginmodernizer.core.model;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
+import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathConstants;
+import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
 
@@ -109,6 +111,10 @@ public enum PreconditionError {
                                 "$1\n    <relativePath />");
                     }
 
+                    // Parent 1.x builds against the core of its own version, so these poms often have no
+                    // jenkins.version property. Recipes such as AddPluginsBom need it, so declare it.
+                    newContent = declareJenkinsVersion(plugin, newContent);
+
                     if (!content.equals(newContent)) {
                         Files.writeString(plugin.getLocalRepository().resolve("pom.xml"), newContent);
                         return true;
@@ -186,6 +192,37 @@ public enum PreconditionError {
                 }
             },
             "No .mvn/maven.config found. Maven could use a .mvn directory from a parent directory");
+
+    /**
+     * Declare jenkins.version in a pom leaving plugin parent 1.x, unless the pom already has it.
+     * The value is the core the build already uses: the old parent version, or the default of the
+     * remediation parent when the old parent is older.
+     * @param plugin The plugin, whose pom on disk still has the old parent
+     * @param content The remediated pom content
+     * @return The pom content with jenkins.version declared
+     */
+    private static String declareJenkinsVersion(Plugin plugin, String content) {
+        StaticPomParser pom = new StaticPomParser(
+                plugin.getLocalRepository().resolve("pom.xml").toString());
+        String parentVersion = pom.getParentVersion();
+        if (pom.getJenkinsVersion() != null || parentVersion == null) {
+            return content;
+        }
+        String version = new ComparableVersion(parentVersion)
+                                .compareTo(new ComparableVersion(Settings.REMEDIATION_JENKINS_VERSION))
+                        > 0
+                ? parentVersion
+                : Settings.REMEDIATION_JENKINS_VERSION;
+        String property = "<jenkins.version>" + version + "</jenkins.version>";
+        if (pom.hasProperties()) {
+            // The first properties element is the top-level one, and it can be empty: <properties/>
+            return Pattern.compile("<properties(\\s*/)?>")
+                    .matcher(content)
+                    .replaceFirst(
+                            m -> "<properties>\n    " + property + (m.group(1) == null ? "" : "\n  </properties>"));
+        }
+        return content.replaceFirst("</parent>", "</parent>\n  <properties>\n    " + property + "\n  </properties>");
+    }
 
     /**
      * Check if a precondition error applies to a plugin
