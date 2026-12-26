@@ -225,6 +225,21 @@ recipeList:
       artifactId: commons-text-api
       version: latest.release
       onlyIfUsing: org.apache.commons.text.WordUtils
+  - org.openrewrite.maven.AddDependency:
+      groupId: io.jenkins.plugins
+      artifactId: commons-text-api
+      version: latest.release
+      onlyIfUsing: org.apache.commons.lang.WordUtils
+  - org.openrewrite.maven.AddDependency:
+      groupId: io.jenkins.plugins
+      artifactId: commons-text-api
+      version: latest.release
+      onlyIfUsing: org.apache.commons.lang3.WordUtils
+  - org.openrewrite.maven.AddDependency:
+      groupId: io.jenkins.plugins
+      artifactId: commons-text-api
+      version: latest.release
+      onlyIfUsing: org.apache.commons.lang3.StringEscapeUtils
   - org.openrewrite.java.ChangeType:
       oldFullyQualifiedTypeName: org.apache.commons.lang3.StringEscapeUtils
       newFullyQualifiedTypeName: org.apache.commons.text.StringEscapeUtils
