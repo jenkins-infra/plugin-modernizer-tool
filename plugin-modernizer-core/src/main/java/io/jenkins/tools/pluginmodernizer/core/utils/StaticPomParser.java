@@ -22,6 +22,8 @@ public class StaticPomParser {
     private static final Logger LOG = LoggerFactory.getLogger(StaticPomParser.class);
     private final Document document;
 
+    private final Path pomPath;
+
     /**
      * Constructor for StaticPomParser.
      *
@@ -36,6 +38,7 @@ public class StaticPomParser {
                 throw new ModernizerException("Invalid file path: " + path);
             }
 
+            pomPath = path;
             File pomFile = path.toFile();
             DocumentBuilderFactory dbFactory = DocumentBuilderFactory.newInstance();
             dbFactory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -98,6 +101,37 @@ public class StaticPomParser {
         return jenkinsVersion == null || baseline == null
                 ? jenkinsVersion
                 : jenkinsVersion.replace("${jenkins.baseline}", baseline);
+    }
+
+    /**
+     * Return the POM file of the parent if it is part of the same sources, looked up like Maven does.
+     * @return the POM file of the parent or null if the parent is not found locally
+     */
+    public Path getLocalParentPom() {
+        String parentArtifactId = evaluateXPath("/project/parent/artifactId", "parent artifactId");
+        String relativePath = evaluateXPath("/project/parent/relativePath", "parent relativePath");
+        boolean emptyRelativePath = relativePath == null
+                && Boolean.parseBoolean(evaluateXPath("boolean(/project/parent/relativePath)", "parent relativePath"));
+        if (parentArtifactId == null || emptyRelativePath) {
+            return null;
+        }
+        Path parentPom = pomPath.resolveSibling(relativePath == null ? "../pom.xml" : relativePath.trim())
+                .normalize();
+        if (Files.isDirectory(parentPom)) {
+            parentPom = parentPom.resolve("pom.xml");
+        }
+        if (!Files.isRegularFile(parentPom)) {
+            return null;
+        }
+        try {
+            // The default path can be the POM file of an unrelated project
+            return parentArtifactId.equals(new StaticPomParser(parentPom.toString()).getArtifactId())
+                    ? parentPom
+                    : null;
+        } catch (ModernizerException e) {
+            LOG.debug("Ignoring invalid POM file {}: {}", parentPom, e.getMessage());
+            return null;
+        }
     }
 
     /**

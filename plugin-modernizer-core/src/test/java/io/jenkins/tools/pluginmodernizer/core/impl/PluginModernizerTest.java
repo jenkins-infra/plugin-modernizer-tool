@@ -147,6 +147,15 @@ class PluginModernizerTest {
     }
 
     @Test
+    void testVerifyUsesJenkinsVersionOfRootPomForLocalMultiModulePlugin() throws Exception {
+        Path root = Files.createTempDirectory(tempDir, "plugin");
+        Path module = Files.createDirectory(root.resolve("module"));
+
+        // The root is unknown for a local plugin, both directories are the module
+        assertEquals(JDK.JAVA_21, verifyAfterRecipe(module, module, "", "<jenkins.version>2.568.3</jenkins.version>"));
+    }
+
+    @Test
     void testVerifyKeepsMetadataJenkinsVersionWhenPomHasNone() throws Exception {
         assertEquals(JDK.JAVA_8, verifyAfterRecipe("", null));
         assertEquals(JDK.JAVA_8, verifyAfterRecipe("<jenkins.version>${core.version}</jenkins.version>", null));
@@ -161,6 +170,11 @@ class PluginModernizerTest {
     private JDK verifyAfterRecipe(String properties, String rootProperties) throws Exception {
         Path repository = Files.createTempDirectory(tempDir, "plugin");
         Path module = rootProperties == null ? repository : Files.createDirectory(repository.resolve("module"));
+        return verifyAfterRecipe(repository, module, properties, rootProperties);
+    }
+
+    private JDK verifyAfterRecipe(Path repository, Path module, String properties, String rootProperties)
+            throws Exception {
         writePom(module, "<jenkins.version>2.164.3</jenkins.version>");
 
         Plugin plugin = mock(Plugin.class);
@@ -178,7 +192,7 @@ class PluginModernizerTest {
         doAnswer(invocation -> {
                     writePom(module, properties);
                     if (rootProperties != null) {
-                        writePom(repository, rootProperties);
+                        writePom(module.getParent(), rootProperties);
                     }
                     return null;
                 })
@@ -210,7 +224,10 @@ class PluginModernizerTest {
 
     private void writePom(Path directory, String properties) throws IOException {
         Files.writeString(
-                directory.resolve("pom.xml"), "<project><properties>" + properties + "</properties></project>");
+                directory.resolve("pom.xml"),
+                "<project><parent><artifactId>root</artifactId></parent><artifactId>"
+                        + (directory.endsWith("module") ? "module" : "root") + "</artifactId><properties>" + properties
+                        + "</properties></project>");
     }
 
     @ParameterizedTest

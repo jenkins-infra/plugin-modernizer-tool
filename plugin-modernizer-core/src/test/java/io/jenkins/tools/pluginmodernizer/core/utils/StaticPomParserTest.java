@@ -103,6 +103,39 @@ public class StaticPomParserTest {
         assertEquals(expected, new StaticPomParser(pom.toString()).getResolvedJenkinsVersion());
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {
+                "<artifactId>root</artifactId>, pom.xml",
+                "<artifactId>root</artifactId><relativePath>..</relativePath>, pom.xml",
+                "<artifactId>bom</artifactId><relativePath>../bom/pom.xml</relativePath>, bom/pom.xml",
+                "<artifactId>root</artifactId><relativePath/>, null",
+                "<artifactId>plugin</artifactId>, null",
+                "<artifactId>root</artifactId><relativePath>../missing</relativePath>, null",
+                "<artifactId>broken</artifactId><relativePath>../broken</relativePath>, null",
+            })
+    void shouldFindLocalParentPom(String parent, String expected) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), "<project><artifactId>root</artifactId></project>");
+        Files.writeString(
+                Files.createDirectory(tempDir.resolve("bom")).resolve("pom.xml"),
+                "<project><artifactId>bom</artifactId></project>");
+        Files.writeString(Files.createDirectory(tempDir.resolve("broken")).resolve("pom.xml"), "<project>");
+        Path pom = Files.createDirectory(tempDir.resolve("module")).resolve("pom.xml");
+        Files.writeString(pom, "<project><parent>" + parent + "</parent></project>");
+
+        assertEquals(
+                expected == null ? null : tempDir.resolve(expected).toAbsolutePath(),
+                new StaticPomParser(pom.toString()).getLocalParentPom());
+    }
+
+    @Test
+    void shouldNotFindLocalParentPomWithoutParent() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, "<project/>");
+        assertNull(new StaticPomParser(pom.toString()).getLocalParentPom());
+    }
+
     @Test
     void shouldNotMatchScmConnectionUnderProperties() throws Exception {
         // language=xml
