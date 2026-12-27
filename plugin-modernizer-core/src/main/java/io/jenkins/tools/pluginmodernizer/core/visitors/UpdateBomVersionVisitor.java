@@ -4,6 +4,8 @@ import io.jenkins.tools.pluginmodernizer.core.config.RecipesConsts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenIsoVisitor;
@@ -28,6 +30,16 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
      * LOGGER.
      */
     private static final Logger LOG = LoggerFactory.getLogger(UpdateBomVersionVisitor.class);
+
+    /**
+     * A property placeholder like ${jenkins.baseline}
+     */
+    private static final Pattern PROPERTY_REFERENCE = Pattern.compile("\\$\\{([^}]+)}");
+
+    /**
+     * How many levels of properties referring to other properties are resolved
+     */
+    private static final int MAX_PROPERTY_DEPTH = 10;
 
     /**
      * The metadata failures from recipe
@@ -82,10 +94,8 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
         }
         LOG.debug("Updating bom version from {} to latest.release", version);
         if (artifactId.contains("${")) {
-            // Placeholders can be anywhere in the artifactId (bom-${bom}, bom-${jenkins.baseline}.x)
-            // and properties can refer to other properties
-            String resolvedArtifactId = getResolutionResult().getPom().getValue(artifactId);
-            if (resolvedArtifactId == null || resolvedArtifactId.contains("${")) {
+            String resolvedArtifactId = resolveProperties(artifactId, properties);
+            if (resolvedArtifactId.contains("${")) {
                 LOG.warn("Cannot resolve BOM artifactId {}", artifactId);
                 return document;
             }
@@ -105,6 +115,32 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
                     new ChangeTagValueVisitor<>(versionProperty, newBomVersion).visitNonNull(document, ctx);
         }
         return (Xml.Document) new ChangeTagValueVisitor<>(versionTag, newBomVersion).visitNonNull(document, ctx);
+    }
+
+    /**
+     * Replace property placeholders anywhere in a value (bom-${bom}, bom-${jenkins.baseline}.x).
+     * Properties are read from the document, not the resolved pom, because an earlier recipe
+     * of the same run may have changed them (e.g. jenkins.baseline).
+     * @param value The value with placeholders
+     * @param properties The properties tag of the document
+     * @return The value with every known property replaced
+     */
+    static String resolveProperties(String value, Xml.Tag properties) {
+        String resolved = value;
+        for (int i = 0; i < MAX_PROPERTY_DEPTH && resolved.contains("${"); i++) {
+            Matcher matcher = PROPERTY_REFERENCE.matcher(resolved);
+            StringBuilder result = new StringBuilder();
+            while (matcher.find()) {
+                String replacement = properties.getChildValue(matcher.group(1)).orElse(matcher.group());
+                matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
+            }
+            matcher.appendTail(result);
+            if (result.toString().equals(resolved)) {
+                break;
+            }
+            resolved = result.toString();
+        }
+        return resolved;
     }
 
     /**
