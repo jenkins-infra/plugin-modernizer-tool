@@ -132,21 +132,33 @@ public class StatusCommand implements ICommand {
      */
     static List<PluginStatus> fetchStatuses(
             PluginModernizer modernizer, List<Plugin> plugins, boolean withPullRequests) {
-        if (plugins.size() <= 1) {
-            return plugins.stream()
-                    .map(plugin -> modernizer.getStatus(plugin, withPullRequests))
-                    .toList();
+        if (plugins.isEmpty()) {
+            return List.of();
         }
 
-        int concurrency = Math.min(STATUS_CONCURRENCY, plugins.size());
+        // Prime the shared PluginService caches before starting concurrent lookups. The first
+        // status lookup loads the update-center and installation-statistics datasets, whose
+        // cache files must not be read while another worker is writing them.
+        List<PluginStatus> statuses = new ArrayList<>(plugins.size());
+        try {
+            statuses.add(modernizer.getStatus(plugins.get(0), withPullRequests));
+        } catch (RuntimeException e) {
+            LOG.error("Failed to fetch status for plugin {}", plugins.get(0).getName(), e);
+            statuses.add(failedStatus(plugins.get(0), e));
+        }
+        if (plugins.size() == 1) {
+            return statuses;
+        }
+
+        int remainingPlugins = plugins.size() - 1;
+        int concurrency = Math.min(STATUS_CONCURRENCY, remainingPlugins);
         ExecutorService executor = Executors.newFixedThreadPool(concurrency);
         try {
-            List<Future<PluginStatus>> futures = new ArrayList<>(plugins.size());
-            for (Plugin plugin : plugins) {
+            List<Future<PluginStatus>> futures = new ArrayList<>(remainingPlugins);
+            for (Plugin plugin : plugins.subList(1, plugins.size())) {
                 futures.add(executor.submit(() -> modernizer.getStatus(plugin, withPullRequests)));
             }
 
-            List<PluginStatus> statuses = new ArrayList<>(plugins.size());
             for (int i = 0; i < futures.size(); i++) {
                 try {
                     statuses.add(futures.get(i).get());
@@ -155,11 +167,9 @@ public class StatusCommand implements ICommand {
                     throw new ModernizerException("Interrupted while fetching plugin statuses", e);
                 } catch (ExecutionException e) {
                     Throwable cause = e.getCause();
-                    LOG.error(
-                            "Failed to fetch status for plugin {}",
-                            plugins.get(i).getName(),
-                            cause);
-                    statuses.add(failedStatus(plugins.get(i), cause));
+                    Plugin plugin = plugins.get(i + 1);
+                    LOG.error("Failed to fetch status for plugin {}", plugin.getName(), cause);
+                    statuses.add(failedStatus(plugin, cause));
                 }
             }
             return statuses;
