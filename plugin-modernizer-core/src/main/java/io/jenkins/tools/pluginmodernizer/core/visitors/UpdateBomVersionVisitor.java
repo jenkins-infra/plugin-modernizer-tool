@@ -2,8 +2,10 @@ package io.jenkins.tools.pluginmodernizer.core.visitors;
 
 import io.jenkins.tools.pluginmodernizer.core.config.RecipesConsts;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
@@ -35,11 +37,6 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
      * A property placeholder like ${jenkins.baseline}
      */
     private static final Pattern PROPERTY_REFERENCE = Pattern.compile("\\$\\{([^}]+)}");
-
-    /**
-     * How many levels of properties referring to other properties are resolved
-     */
-    private static final int MAX_PROPERTY_DEPTH = 10;
 
     /**
      * The metadata failures from recipe
@@ -126,21 +123,35 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
      * @return The value with every known property replaced
      */
     static String resolveProperties(String value, Xml.Tag properties) {
-        String resolved = value;
-        for (int i = 0; i < MAX_PROPERTY_DEPTH && resolved.contains("${"); i++) {
-            Matcher matcher = PROPERTY_REFERENCE.matcher(resolved);
-            StringBuilder result = new StringBuilder();
-            while (matcher.find()) {
-                String replacement = properties.getChildValue(matcher.group(1)).orElse(matcher.group());
-                matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
+        return resolveProperties(value, properties, new HashSet<>());
+    }
+
+    /**
+     * Replace property placeholders, skipping a property already being resolved so that
+     * properties referring to each other in a cycle stay unresolved instead of looping.
+     * @param value The value with placeholders
+     * @param properties The properties tag of the document
+     * @param resolving The names of the properties being resolved
+     * @return The value with every known property replaced
+     */
+    private static String resolveProperties(String value, Xml.Tag properties, Set<String> resolving) {
+        Matcher matcher = PROPERTY_REFERENCE.matcher(value);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String name = matcher.group(1);
+            String replacement = matcher.group();
+            if (!resolving.contains(name)) {
+                String propertyValue = properties.getChildValue(name).orElse(null);
+                if (propertyValue != null) {
+                    resolving.add(name);
+                    replacement = resolveProperties(propertyValue, properties, resolving);
+                    resolving.remove(name);
+                }
             }
-            matcher.appendTail(result);
-            if (result.toString().equals(resolved)) {
-                break;
-            }
-            resolved = result.toString();
+            matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
         }
-        return resolved;
+        matcher.appendTail(result);
+        return result.toString();
     }
 
     /**
