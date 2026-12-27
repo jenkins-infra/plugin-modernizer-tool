@@ -720,7 +720,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                 import java.io.File;
                                 import java.io.IOException;
                                 import javax.annotation.CheckForNull;
+                                import javax.annotation.Generated;
                                 import javax.annotation.Nonnull;
+                                import javax.annotation.PostConstruct;
 
                                 public class Foo {
 
@@ -733,6 +735,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                     public String getOther() {
                                        return "something";
                                     }
+
+                                    @Generated("example")
+                                    private String generated;
+
+                                    @PostConstruct
+                                    private void initialize() {}
 
                                     public static void main(String[] args) {
                                         try {
@@ -751,10 +759,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                     }
                                 }
                                 """, """
+                                import edu.umd.cs.findbugs.annotations.CheckForNull;
                                 import edu.umd.cs.findbugs.annotations.NonNull;
                                 import java.io.File;
                                 import java.io.IOException;
-                                import edu.umd.cs.findbugs.annotations.CheckForNull;
+                                import javax.annotation.Generated;
+                                import javax.annotation.PostConstruct;
 
                                 public class Foo {
 
@@ -767,6 +777,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                     public String getOther() {
                                        return "something";
                                     }
+
+                                    @Generated("example")
+                                    private String generated;
+
+                                    @PostConstruct
+                                    private void initialize() {}
 
                                     public static void main(String[] args) {
                                         try {
