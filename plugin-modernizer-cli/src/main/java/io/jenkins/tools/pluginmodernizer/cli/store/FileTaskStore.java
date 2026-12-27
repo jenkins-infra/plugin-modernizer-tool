@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -61,7 +62,7 @@ public final class FileTaskStore implements TaskStore {
 
     @Override
     public List<SavedTask> loadTasks() {
-        if (Files.notExists(tasksFile)) {
+        if (Files.notExists(tasksFile, LinkOption.NOFOLLOW_LINKS)) {
             return List.of();
         }
         try {
