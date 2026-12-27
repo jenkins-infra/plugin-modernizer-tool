@@ -20,6 +20,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Stack;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.LogManager;
 import org.jboss.logmanager.ExtHandler;
@@ -41,6 +46,11 @@ import picocli.CommandLine;
 public class StatusCommand implements ICommand {
 
     private static final Logger LOG = LoggerFactory.getLogger(StatusCommand.class);
+
+    /**
+     * Maximum number of plugin status lookups to run at once.
+     */
+    static final int STATUS_CONCURRENCY = 5;
 
     @CommandLine.Spec
     private CommandLine.Model.CommandSpec spec;
@@ -97,10 +107,8 @@ public class StatusCommand implements ICommand {
             LOG.error(e.getMessage());
             return 1;
         }
-        List<PluginStatus> statuses = new ArrayList<>();
-        for (Plugin plugin : plugins) {
-            statuses.add(modernizer.getStatus(plugin, !summary));
-        }
+
+        List<PluginStatus> statuses = fetchStatuses(modernizer, plugins, !summary);
         if (json) {
             spec.commandLine().getOut().println(JsonUtils.toJson(statuses));
         } else if (summary) {
@@ -112,6 +120,79 @@ public class StatusCommand implements ICommand {
             }
         }
         return statuses.stream().allMatch(status -> status.errors().isEmpty()) ? 0 : 1;
+    }
+
+    /**
+     * Fetch plugin statuses using a bounded pool while retaining the input order.
+     *
+     * @param modernizer the service used to fetch each status
+     * @param plugins the plugins to inspect
+     * @param withPullRequests whether to include pull requests in the result
+     * @return statuses in the same order as the plugins
+     */
+    static List<PluginStatus> fetchStatuses(
+            PluginModernizer modernizer, List<Plugin> plugins, boolean withPullRequests) {
+        if (plugins.size() <= 1) {
+            return plugins.stream()
+                    .map(plugin -> modernizer.getStatus(plugin, withPullRequests))
+                    .toList();
+        }
+
+        int concurrency = Math.min(STATUS_CONCURRENCY, plugins.size());
+        ExecutorService executor = Executors.newFixedThreadPool(concurrency);
+        try {
+            List<Future<PluginStatus>> futures = new ArrayList<>(plugins.size());
+            for (Plugin plugin : plugins) {
+                futures.add(executor.submit(() -> modernizer.getStatus(plugin, withPullRequests)));
+            }
+
+            List<PluginStatus> statuses = new ArrayList<>(plugins.size());
+            for (int i = 0; i < futures.size(); i++) {
+                try {
+                    statuses.add(futures.get(i).get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new ModernizerException("Interrupted while fetching plugin statuses", e);
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause();
+                    LOG.error(
+                            "Failed to fetch status for plugin {}",
+                            plugins.get(i).getName(),
+                            cause);
+                    statuses.add(failedStatus(plugins.get(i), cause));
+                }
+            }
+            return statuses;
+        } finally {
+            executor.shutdown();
+            try {
+                if (!executor.awaitTermination(1, TimeUnit.MINUTES)) {
+                    executor.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                executor.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /**
+     * Turn an unexpected lookup failure into a plugin result so other results remain reportable.
+     */
+    private static PluginStatus failedStatus(Plugin plugin, Throwable failure) {
+        String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+        return new PluginStatus(
+                plugin.getName(),
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                false,
+                false,
+                List.of(),
+                List.of("Status lookup: " + message),
+                List.of());
     }
 
     public static class JsonOutput implements CommandLine.IParameterPreprocessor {
