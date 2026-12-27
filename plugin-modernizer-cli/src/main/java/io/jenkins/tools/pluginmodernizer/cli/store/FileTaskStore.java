@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.cli.store;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -31,7 +32,10 @@ public final class FileTaskStore implements TaskStore {
 
     private static final Logger LOG = LoggerFactory.getLogger(FileTaskStore.class);
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .enable(
+                    DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                    DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
 
     private static final int FORMAT = 1;
 
@@ -42,6 +46,9 @@ public final class FileTaskStore implements TaskStore {
     private final Path directory;
     private final Path tasksFile;
     private final Path logsDirectory;
+
+    // A partial restore can reuse task IDs. Keep the original list and logs intact for the whole session.
+    private boolean readOnly;
 
     /**
      * @param directory the state directory, created on first save
@@ -54,27 +61,43 @@ public final class FileTaskStore implements TaskStore {
 
     @Override
     public List<SavedTask> loadTasks() {
-        if (!Files.isRegularFile(tasksFile)) {
+        if (Files.notExists(tasksFile)) {
             return List.of();
         }
         try {
+            if (!Files.isRegularFile(tasksFile)) {
+                throw new IOException("Expected a regular file");
+            }
             JsonNode root = MAPPER.readTree(tasksFile.toFile());
+            if (root == null || !root.path("tasks").isArray()) {
+                throw new IOException("Expected a tasks array");
+            }
+            JsonNode format = root.get("format");
+            if (format != null && (!format.isInt() || format.intValue() != FORMAT)) {
+                throw new IOException("Unsupported task history format");
+            }
             List<SavedTask> tasks = new ArrayList<>();
             for (JsonNode node : root.path("tasks")) {
                 SavedTask task = toTask(node);
                 if (task != null) {
                     tasks.add(task);
+                } else {
+                    readOnly = true;
                 }
             }
             return tasks;
         } catch (IOException e) {
-            LOG.warn("Cannot read the tasks from {}, starting without tasks: {}", tasksFile, e.getMessage());
+            readOnly = true;
+            LOG.warn("Cannot read {}. Task history is read-only for this session: {}", tasksFile, e.getMessage());
             return List.of();
         }
     }
 
     @Override
     public void saveTasks(List<SavedTask> tasks) {
+        if (readOnly) {
+            return;
+        }
         ObjectNode root = MAPPER.createObjectNode();
         root.put("format", FORMAT);
         ArrayNode array = root.putArray("tasks");
@@ -102,6 +125,9 @@ public final class FileTaskStore implements TaskStore {
 
     @Override
     public void saveLogs(int id, List<String> lines) {
+        if (readOnly) {
+            return;
+        }
         String content = lines.isEmpty() ? "" : String.join("\n", lines) + "\n";
         try {
             AtomicFiles.write(logsDirectory, logName(id), content.getBytes(StandardCharsets.UTF_8));
@@ -112,6 +138,9 @@ public final class FileTaskStore implements TaskStore {
 
     @Override
     public void deleteLogs(int id) {
+        if (readOnly) {
+            return;
+        }
         try {
             Files.deleteIfExists(logFile(id));
         } catch (IOException e) {
@@ -121,7 +150,7 @@ public final class FileTaskStore implements TaskStore {
 
     @Override
     public void pruneLogs(Set<Integer> keep) {
-        if (!Files.isDirectory(logsDirectory)) {
+        if (readOnly || !Files.isDirectory(logsDirectory)) {
             return;
         }
         try (DirectoryStream<Path> files = Files.newDirectoryStream(logsDirectory)) {
@@ -174,6 +203,9 @@ public final class FileTaskStore implements TaskStore {
      */
     private static SavedTask toTask(JsonNode node) {
         try {
+            if (!node.path("id").isInt() || node.path("id").asInt() <= 0) {
+                throw new IllegalArgumentException("Invalid task ID");
+            }
             TaskSpec spec = null;
             JsonNode specNode = node.get("spec");
             if (specNode != null && specNode.isObject()) {
@@ -192,7 +224,7 @@ public final class FileTaskStore implements TaskStore {
                     instant(node, "startedAt"),
                     instant(node, "endedAt"));
         } catch (IllegalArgumentException | DateTimeParseException e) {
-            LOG.warn("Skipping a task that cannot be read: {}", e.getMessage());
+            LOG.warn("Skipping unreadable task. Task history is read-only for this session: {}", e.getMessage());
             return null;
         }
     }

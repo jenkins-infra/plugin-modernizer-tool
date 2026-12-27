@@ -5,15 +5,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.jenkins.tools.pluginmodernizer.tui.task.SavedTask;
+import io.jenkins.tools.pluginmodernizer.tui.task.TaskJournal;
+import io.jenkins.tools.pluginmodernizer.tui.task.TaskQueue;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskSpec;
 import io.jenkins.tools.pluginmodernizer.tui.task.TaskStatus;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class FileTaskStoreTest {
 
@@ -61,6 +66,84 @@ class FileTaskStoreTest {
                 """);
         List<SavedTask> tasks = new FileTaskStore(directory).loadTasks();
         assertEquals(List.of("ok"), tasks.stream().map(SavedTask::name).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{ not json",
+                "",
+                "{}",
+                "{\"tasks\":null}",
+                "{\"tasks\":[]} {}",
+                "{\"tasks\":[{\"id\":1,\"status\":\"FAILED\"}],\"tasks\":[]}",
+                "{\"format\":2,\"tasks\":[]}",
+                "{\"tasks\":[{\"name\":\"missing ID\",\"status\":\"FAILED\"}]}"
+            })
+    void preservesHistoryWhenTaskListCannotBeRead(String contents) throws Exception {
+        FileTaskStore store = new FileTaskStore(directory);
+        Path file = Files.writeString(directory.resolve("tasks.json"), contents);
+        store.saveLogs(1, List.of("previous run"));
+
+        try (TaskQueue queue = new TaskQueue();
+                TaskJournal journal = TaskJournal.open(queue, store, spec -> () -> true)) {
+            assertTrue(queue.tasks().isEmpty());
+            assertEquals(List.of("previous run"), store.loadLogs(1));
+            queue.submit("new task", () -> true);
+            assertTrue(queue.shutdown(Duration.ofSeconds(5)));
+            journal.save();
+        }
+
+        assertEquals(contents, Files.readString(file));
+        assertEquals(List.of("previous run"), store.loadLogs(1));
+    }
+
+    @Test
+    void preservesLogsWhenTaskListIsNotARegularFile() throws Exception {
+        FileTaskStore store = new FileTaskStore(directory);
+        Files.createDirectory(directory.resolve("tasks.json"));
+        store.saveLogs(1, List.of("previous run"));
+        try (TaskQueue queue = new TaskQueue()) {
+            TaskJournal.open(queue, store, spec -> () -> true).close();
+        }
+        assertEquals(List.of("previous run"), store.loadLogs(1));
+    }
+
+    @Test
+    void preservesHistoryWhenOnlySomeTasksCanBeRestored() throws Exception {
+        FileTaskStore store = new FileTaskStore(directory);
+        String contents = """
+                {"format":1,"tasks":[
+                  {"id":1,"name":"ok","status":"FAILED"},
+                  {"id":2,"name":"future","status":"PAUSED"}
+                ]}
+                """;
+        Path file = Files.writeString(directory.resolve("tasks.json"), contents);
+        store.saveLogs(1, List.of("first"));
+        store.saveLogs(2, List.of("second"));
+
+        try (TaskQueue queue = new TaskQueue();
+                TaskJournal journal = TaskJournal.open(queue, store, spec -> () -> true)) {
+            assertEquals(1, queue.tasks().size());
+            assertEquals(List.of("first"), queue.tasks().getFirst().logs().snapshot());
+            queue.clearFinished();
+            journal.save();
+        }
+
+        assertEquals(contents, Files.readString(file));
+        assertEquals(List.of("first"), store.loadLogs(1));
+        assertEquals(List.of("second"), store.loadLogs(2));
+    }
+
+    @Test
+    void prunesOrphanLogsAfterReadingAnEmptyTaskList() {
+        FileTaskStore store = new FileTaskStore(directory);
+        store.saveTasks(List.of());
+        store.saveLogs(1, List.of("orphan"));
+        try (TaskQueue queue = new TaskQueue()) {
+            TaskJournal.open(queue, store, spec -> () -> true).close();
+        }
+        assertFalse(Files.exists(directory.resolve("logs/1.log")));
     }
 
     @Test
