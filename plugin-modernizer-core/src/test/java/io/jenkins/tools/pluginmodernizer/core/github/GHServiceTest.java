@@ -1483,13 +1483,13 @@ public class GHServiceTest {
             Files.writeString(readme, "hello\nworld\n");
             git.add().addFilepattern("README.md").call();
 
-            // Add a gitlink (submodule) entry pointing to an external commit not in this repo's object db
+            // Add an entry pointing to a missing object not in this repo's object db
             DirCache dirCache = git.getRepository().lockDirCache();
             DirCacheEditor editor = dirCache.editor();
-            editor.add(new DirCacheEditor.PathEdit("submodule-dir") {
+            editor.add(new DirCacheEditor.PathEdit("missing-object-file") {
                 @Override
                 public void apply(DirCacheEntry ent) {
-                    ent.setFileMode(FileMode.GITLINK);
+                    ent.setFileMode(FileMode.REGULAR_FILE);
                     ent.setObjectId(ObjectId.fromString("1234567890abcdef1234567890abcdef12345678"));
                 }
             });

@@ -1253,32 +1253,8 @@ public class GHService {
                 // UNSTAGED: Working Directory vs Index
                 DirCacheIterator indexTree = new DirCacheIterator(repository.readDirCache());
                 FileTreeIterator workingTree = new FileTreeIterator(repository);
-
-                List<DiffEntry> unstagedDiffs = git.diff()
-                        .setOldTree(indexTree)
-                        .setNewTree(workingTree)
-                        .setShowNameAndStatusOnly(false)
-                        .call();
-
-                DiffStats trackedStats = countDiffStats(formatter, unstagedDiffs);
-                int additions = trackedStats.additions();
-                int deletions = trackedStats.deletions();
-                int changedFiles = trackedStats.changedFiles();
-
-                Status status = git.status().call();
-                Path workTree = repository.getWorkTree().toPath();
-                for (String untracked : status.getUntracked()) {
-                    Path filePath = workTree.resolve(untracked);
-                    if (Files.isRegularFile(filePath)) {
-                        try {
-                            additions += Files.readAllLines(filePath).size();
-                            changedFiles++;
-                        } catch (IOException e) {
-                            LOG.warn("Skipping untracked file {}: {}", untracked, e.getMessage());
-                        }
-                    }
-                }
-                return new DiffStats(additions, deletions, changedFiles);
+                List<DiffEntry> unstagedDiffs = formatter.scan(indexTree, workingTree);
+                return countDiffStats(formatter, unstagedDiffs);
             }
             // COMMITTED: HEAD vs default branch or previous commit
             ObjectId head = repository.resolve("HEAD");
@@ -1299,7 +1275,7 @@ public class GHService {
             List<DiffEntry> committedDiffs = git.diff()
                     .setOldTree(oldTree)
                     .setNewTree(newTree)
-                    .setShowNameAndStatusOnly(false)
+                    .setShowNameAndStatusOnly(true)
                     .call();
 
             return countDiffStats(formatter, committedDiffs);
