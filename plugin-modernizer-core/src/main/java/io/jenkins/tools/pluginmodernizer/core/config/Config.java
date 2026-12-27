@@ -22,6 +22,7 @@ public class Config {
     private final String maintainer;
     private final boolean maintainedPlugins;
     private final List<String> pluginLabels;
+    private final List<String> excludedPlugins;
     private volatile Recipe recipe;
     private final URL jenkinsUpdateCenter;
     private final URL jenkinsPluginVersions;
@@ -52,6 +53,7 @@ public class Config {
             String maintainer,
             boolean maintainedPlugins,
             List<String> pluginLabels,
+            List<String> excludedPlugins,
             Recipe recipe,
             URL jenkinsUpdateCenter,
             URL jenkinsPluginVersions,
@@ -78,6 +80,7 @@ public class Config {
         this.maintainer = maintainer;
         this.maintainedPlugins = maintainedPlugins;
         this.pluginLabels = pluginLabels == null ? List.of() : List.copyOf(pluginLabels);
+        this.excludedPlugins = excludedPlugins == null ? List.of() : List.copyOf(excludedPlugins);
         this.recipe = recipe;
         this.jenkinsUpdateCenter = jenkinsUpdateCenter;
         this.jenkinsPluginVersions = jenkinsPluginVersions;
@@ -142,6 +145,13 @@ public class Config {
      */
     public List<String> getPluginLabels() {
         return pluginLabels;
+    }
+
+    /**
+     * @return plugin short names excluded from bulk processing
+     */
+    public List<String> getExcludedPlugins() {
+        return excludedPlugins;
     }
 
     public Recipe getRecipe() {
@@ -298,6 +308,7 @@ public class Config {
         private String maintainer = Settings.PLUGIN_MAINTAINER;
         private boolean maintainedPlugins;
         private List<String> pluginLabels = List.of();
+        private List<String> excludedPlugins = List.of();
         private Recipe recipe;
         private URL jenkinsUpdateCenter = Settings.DEFAULT_UPDATE_CENTER_URL;
         private URL jenkinsPluginVersions = Settings.DEFAULT_PLUGIN_VERSIONS;
@@ -354,6 +365,11 @@ public class Config {
 
         public Builder withPluginLabels(List<String> pluginLabels) {
             this.pluginLabels = pluginLabels;
+            return this;
+        }
+
+        public Builder withExcludedPlugins(List<String> excludedPlugins) {
+            this.excludedPlugins = excludedPlugins;
             return this;
         }
 
@@ -477,6 +493,7 @@ public class Config {
                     maintainer,
                     maintainedPlugins,
                     pluginLabels,
+                    excludedPlugins,
                     recipe,
                     jenkinsUpdateCenter,
                     jenkinsPluginVersions,

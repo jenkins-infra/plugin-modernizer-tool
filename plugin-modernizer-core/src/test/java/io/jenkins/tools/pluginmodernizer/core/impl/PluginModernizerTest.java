@@ -177,6 +177,49 @@ class PluginModernizerTest {
     }
 
     @Test
+    void excludesPluginsAfterApplyingSelectionAndLabelFilters() {
+        Plugin git = Plugin.build("git");
+        Plugin workflow = Plugin.build("workflow-job");
+        Plugin keep = Plugin.build("credentials");
+        when(config.isMaintainedPlugins()).thenReturn(false);
+        when(config.getTopPluginsCount()).thenReturn(0);
+        when(config.getPlugins()).thenReturn(List.of(git, workflow, keep));
+        when(config.getPluginLabels()).thenReturn(List.of("api-plugin"));
+        when(config.getExcludedPlugins()).thenReturn(List.of("git", "workflow-job"));
+        when(pluginService.getLabels(git)).thenReturn(List.of("api-plugin"));
+        when(pluginService.getLabels(workflow)).thenReturn(List.of("api-plugin"));
+        when(pluginService.getLabels(keep)).thenReturn(List.of("api-plugin"));
+
+        assertEquals(List.of(keep), pluginModernizer.getPlugins());
+    }
+
+    @Test
+    void exclusionIsOptionalAndDoesNotChangeExistingPluginSelection() {
+        Plugin keep = Plugin.build("credentials");
+        Plugin git = Plugin.build("git");
+        when(config.isMaintainedPlugins()).thenReturn(false);
+        when(config.getTopPluginsCount()).thenReturn(0);
+        when(config.getPlugins()).thenReturn(List.of(keep, git));
+        when(config.getPluginLabels()).thenReturn(List.of());
+        when(config.getExcludedPlugins()).thenReturn(List.of());
+
+        assertEquals(List.of(keep, git), pluginModernizer.getPlugins());
+    }
+
+    @Test
+    void exclusionAlsoAppliesWhenSelectingMaintainedPlugins() {
+        Plugin keep = Plugin.build("credentials");
+        Plugin excluded = Plugin.build("git");
+        when(config.isMaintainedPlugins()).thenReturn(true);
+        when(config.getMaintainer()).thenReturn("alice");
+        when(config.getPluginLabels()).thenReturn(List.of());
+        when(config.getExcludedPlugins()).thenReturn(List.of("git"));
+        when(pluginService.getMaintainedPlugins("alice")).thenReturn(List.of(keep, excluded));
+
+        assertEquals(List.of(keep), pluginModernizer.getPlugins());
+    }
+
+    @Test
     void testValidate() {
         when(ghService.isConnected()).thenReturn(true);
         pluginModernizer.validate();

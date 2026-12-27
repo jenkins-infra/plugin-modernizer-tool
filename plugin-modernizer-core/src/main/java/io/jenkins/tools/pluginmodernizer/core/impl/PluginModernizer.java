@@ -323,6 +323,18 @@ public class PluginModernizer {
             LOG.info("{} of {} plugins have the label {}", labeled.size(), plugins.size(), String.join(" or ", labels));
             plugins = labeled;
         }
+        List<String> excludedPlugins = config.getExcludedPlugins();
+        if (!excludedPlugins.isEmpty()) {
+            List<Plugin> filtered = plugins.stream()
+                    .filter(plugin -> !excludedPlugins.contains(plugin.getName()))
+                    .toList();
+            LOG.info(
+                    "{} of {} plugins remain after excluding {}",
+                    filtered.size(),
+                    plugins.size(),
+                    String.join(", ", excludedPlugins));
+            plugins = filtered;
+        }
         return plugins;
     }
 

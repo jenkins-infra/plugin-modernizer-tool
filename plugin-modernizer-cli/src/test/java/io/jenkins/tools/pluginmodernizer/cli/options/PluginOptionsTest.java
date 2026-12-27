@@ -104,8 +104,71 @@ public class PluginOptionsTest {
     @Test
     void rejectMultiplePluginSources() {
         assertThrows(
-                CommandLine.MutuallyExclusiveArgsException.class,
+                ModernizerException.class,
                 () -> parse("build-metadata", "--maintained-by", "alice", "--plugins", "git"));
+    }
+
+    @Test
+    public void testExcludePluginsCanBeRepeated() {
+        Config config = parse(
+                "run",
+                "--recipe",
+                "AddCodeOwner",
+                "--maintained-by",
+                "--exclude-plugins",
+                "git",
+                "--exclude-plugins",
+                "workflow-job");
+        assertEquals(List.of("git", "workflow-job"), config.getExcludedPlugins());
+    }
+
+    @Test
+    public void testExcludePluginsCanBeUsedWithExplicitPlugins() {
+        Config config =
+                parse("run", "--recipe", "AddCodeOwner", "--plugins", "git,credentials", "--exclude-plugins", "git");
+        assertEquals(
+                List.of("git", "credentials"),
+                config.getPlugins().stream().map(Plugin::getName).toList());
+        assertEquals(List.of("git"), config.getExcludedPlugins());
+    }
+
+    @Test
+    public void testExcludePluginsCanBeUsedWithTopPlugins() {
+        Config config = parse(
+                "run", "--recipe", "AddCodeOwner", "--top-plugins", "10", "--exclude-plugins", "git,workflow-job");
+        assertEquals(10, config.getTopPluginsCount());
+        assertEquals(List.of("git", "workflow-job"), config.getExcludedPlugins());
+    }
+
+    @Test
+    public void testExcludePluginsAcceptsOneOrMultipleNames() {
+        Config config = parse(
+                "run", "--recipe", "AddCodeOwner", "--maintained-by", "--exclude-plugins", "git, workflow-job,git");
+        assertEquals(List.of("git", "workflow-job"), config.getExcludedPlugins());
+    }
+
+    @Test
+    public void testExcludePluginsCanBeCombinedWithLabelsAndMaintainer() {
+        Config config = parse(
+                "run",
+                "--recipe",
+                "AddCodeOwner",
+                "--maintained-by",
+                "alice",
+                "--label",
+                "api-plugin, ui",
+                "--exclude-plugins",
+                "git,workflow-job");
+        assertEquals("alice", config.getMaintainer());
+        assertEquals(List.of("api-plugin", "ui"), config.getPluginLabels());
+        assertEquals(List.of("git", "workflow-job"), config.getExcludedPlugins());
+    }
+
+    @Test
+    public void testExcludePluginsDefaultsToEmpty() {
+        assertEquals(
+                List.of(),
+                parse("run", "--recipe", "AddCodeOwner", "--maintained-by").getExcludedPlugins());
     }
 
     @Test
