@@ -34,7 +34,7 @@ public class BuildMetadataCommand implements ICommand {
     /**
      * Plugins options
      */
-    @CommandLine.Mixin
+    @CommandLine.ArgGroup
     private PluginOptions pluginOptions;
 
     @CommandLine.Mixin
