@@ -24,6 +24,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -224,6 +226,61 @@ public class JdkFetcherTest {
 
     private void invokeExtractTarGz(Path tarGz, Path extractionDir) throws Exception {
         invokePrivate("extractTarGz", tarGz, extractionDir);
+    }
+
+    private void invokeExtractZip(Path zipFile, Path extractionDir) throws Exception {
+        invokePrivate("extractZip", zipFile, extractionDir);
+    }
+
+    @Test
+    void extractTarGzRejectsPathTraversalEntry() throws Exception {
+        Path tarGz = tempDir.resolve("traversal.tar.gz");
+        try (OutputStream fos = Files.newOutputStream(tarGz);
+                GZIPOutputStream gzip = new GZIPOutputStream(fos);
+                TarArchiveOutputStream tar = new TarArchiveOutputStream(gzip)) {
+            putFile(tar, "jdk-17/../../escaped.txt", "bad", MODE_FILE_644);
+        }
+
+        Path extractionDir = tempDir.resolve("extracted-tar");
+        Files.createDirectories(extractionDir);
+
+        IOException error = assertThrows(IOException.class, () -> invokeExtractTarGz(tarGz, extractionDir));
+        assertTrue(error.getMessage().contains("escapes target directory"), error.getMessage());
+        assertFalse(Files.exists(tempDir.resolve("escaped.txt")));
+    }
+
+    @Test
+    void extractZipRejectsPathTraversalEntry() throws Exception {
+        Path zipFile = tempDir.resolve("traversal.zip");
+        try (OutputStream fos = Files.newOutputStream(zipFile);
+                ZipOutputStream zip = new ZipOutputStream(fos)) {
+            zip.putNextEntry(new ZipEntry("jdk-17/../../escaped.txt"));
+            zip.write("bad".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+
+        Path extractionDir = tempDir.resolve("extracted-zip");
+        Files.createDirectories(extractionDir);
+
+        IOException error = assertThrows(IOException.class, () -> invokeExtractZip(zipFile, extractionDir));
+        assertTrue(error.getMessage().contains("escapes target directory"), error.getMessage());
+        assertFalse(Files.exists(tempDir.resolve("escaped.txt")));
+    }
+
+    @Test
+    void extractTarGzRejectsSingleSegmentEntry() throws Exception {
+        Path tarGz = tempDir.resolve("single-segment.tar.gz");
+        try (OutputStream fos = Files.newOutputStream(tarGz);
+                GZIPOutputStream gzip = new GZIPOutputStream(fos);
+                TarArchiveOutputStream tar = new TarArchiveOutputStream(gzip)) {
+            putFile(tar, "README.txt", "top-level", MODE_FILE_644);
+        }
+
+        Path extractionDir = tempDir.resolve("extracted-single");
+        Files.createDirectories(extractionDir);
+
+        IOException error = assertThrows(IOException.class, () -> invokeExtractTarGz(tarGz, extractionDir));
+        assertTrue(error.getMessage().contains("Invalid JDK archive entry path"), error.getMessage());
     }
 
     private void invokeSetJavaBinariesPermissions(Path jdkPath) throws Exception {

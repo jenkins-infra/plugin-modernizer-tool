@@ -1227,7 +1227,7 @@ public class Plugin {
      * @return Set of modified files
      */
     public Set<String> getModifiedFiles() {
-        return Set.of(modifiedFiles.toArray(new String[0]));
+        return Set.copyOf(modifiedFiles);
     }
 
     /**

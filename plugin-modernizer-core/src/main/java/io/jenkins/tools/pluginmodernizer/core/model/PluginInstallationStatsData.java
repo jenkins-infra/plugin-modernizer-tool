@@ -11,8 +11,18 @@ public class PluginInstallationStatsData extends CacheEntry<PluginInstallationSt
      */
     private Map<String, Integer> plugins;
 
+    private String sourceUrl;
+
     public PluginInstallationStatsData(CacheManager cacheManager) {
         super(cacheManager, PluginInstallationStatsData.class, CacheManager.INSTALLATION_STATS_KEY, Path.of("."));
+    }
+
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
+    public void setSourceUrl(String sourceUrl) {
+        this.sourceUrl = sourceUrl;
     }
 
     public Map<String, Integer> getPlugins() {

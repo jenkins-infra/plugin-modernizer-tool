@@ -353,6 +353,63 @@ class PluginServiceTest {
                 pluginInstallationStatsData.getPlugins().size());
     }
 
+    @Test
+    @ExtendWith(WireMockExtension.class)
+    public void shouldRefreshInstallationStatsWhenUrlChanges(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        WireMock wireMock = wmRuntimeInfo.getWireMock();
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/old-plugins.csv"))
+                .willReturn(WireMock.ok("first-plugin,100\nsecond-plugin,50")));
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/new-plugins.csv"))
+                .willReturn(WireMock.ok("first-plugin,50\nsecond-plugin,100")));
+
+        CacheManager cacheManager = new CacheManager(tempDir);
+        Config config = Mockito.mock(Config.class);
+        doReturn(tempDir).when(config).getCachePath();
+        URL oldUrl = new URL(wmRuntimeInfo.getHttpBaseUrl() + "/old-plugins.csv");
+        URL newUrl = new URL(wmRuntimeInfo.getHttpBaseUrl() + "/new-plugins.csv");
+        doReturn(oldUrl).when(config).getPluginStatsInstallations();
+        PluginService service = getService(config, cacheManager);
+
+        assertEquals("first-plugin", service.getTopPlugins(1).getFirst().getName());
+        assertEquals(100, service.extractInstallationStats(Plugin.build("first-plugin")));
+        wireMock.verifyThat(1, WireMock.getRequestedFor(WireMock.urlEqualTo("/old-plugins.csv")));
+
+        doReturn(newUrl).when(config).getPluginStatsInstallations();
+
+        assertEquals("second-plugin", service.getTopPlugins(1).getFirst().getName());
+        assertEquals(50, service.extractInstallationStats(Plugin.build("first-plugin")));
+        wireMock.verifyThat(1, WireMock.getRequestedFor(WireMock.urlEqualTo("/new-plugins.csv")));
+
+        doReturn(oldUrl).when(config).getPluginStatsInstallations();
+
+        assertEquals("first-plugin", service.getTopPlugins(1).getFirst().getName());
+        wireMock.verifyThat(2, WireMock.getRequestedFor(WireMock.urlEqualTo("/old-plugins.csv")));
+    }
+
+    @Test
+    @ExtendWith(WireMockExtension.class)
+    public void shouldRefreshInstallationStatsWithoutSourceUrl(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        WireMock wireMock = wmRuntimeInfo.getWireMock();
+        wireMock.register(
+                WireMock.get(WireMock.urlEqualTo("/plugins.csv")).willReturn(WireMock.ok("valid-plugin,200")));
+
+        CacheManager cacheManager = new CacheManager(tempDir);
+        PluginInstallationStatsData cached = new PluginInstallationStatsData(cacheManager);
+        cached.setPlugins(Map.of("valid-plugin", 100));
+        cacheManager.put(cached);
+
+        Config config = Mockito.mock(Config.class);
+        doReturn(tempDir).when(config).getCachePath();
+        doReturn(new URL(wmRuntimeInfo.getHttpBaseUrl() + "/plugins.csv"))
+                .when(config)
+                .getPluginStatsInstallations();
+        PluginService service = getService(config, cacheManager);
+
+        assertEquals(200, service.extractInstallationStats(Plugin.build("valid-plugin")));
+        assertEquals(200, service.extractInstallationStats(Plugin.build("valid-plugin")));
+        wireMock.verifyThat(1, WireMock.getRequestedFor(WireMock.urlEqualTo("/plugins.csv")));
+    }
+
     /**
      * Get the update center service to test
      * @param cacheManager Cache manager
@@ -507,6 +564,9 @@ class PluginServiceTest {
         Config config = Mockito.mock(Config.class);
         PluginInstallationStatsData statsData =
                 setup(config, cacheManager, cacheRoot).getRight();
+        URL url = new URL("http://localhost/plugins.csv");
+        doReturn(url).when(config).getPluginStatsInstallations();
+        statsData.setSourceUrl(url.toExternalForm());
 
         doReturn(statsData)
                 .when(cacheManager)
