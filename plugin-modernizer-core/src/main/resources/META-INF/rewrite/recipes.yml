@@ -1078,10 +1078,18 @@ recipeList:
       oldFullyQualifiedTypeName: javax.annotation.Nonnull
       newFullyQualifiedTypeName: edu.umd.cs.findbugs.annotations.NonNull
       ignoreDefinition: true
-  - org.openrewrite.java.ChangePackage:
-      oldPackageName: javax.annotation
-      newPackageName: edu.umd.cs.findbugs.annotations
-      recursive: false
+  - org.openrewrite.java.ChangeType:
+      oldFullyQualifiedTypeName: javax.annotation.CheckForNull
+      newFullyQualifiedTypeName: edu.umd.cs.findbugs.annotations.CheckForNull
+      ignoreDefinition: true
+  - org.openrewrite.java.ChangeType:
+      oldFullyQualifiedTypeName: javax.annotation.CheckReturnValue
+      newFullyQualifiedTypeName: edu.umd.cs.findbugs.annotations.CheckReturnValue
+      ignoreDefinition: true
+  - org.openrewrite.java.ChangeType:
+      oldFullyQualifiedTypeName: javax.annotation.Nullable
+      newFullyQualifiedTypeName: edu.umd.cs.findbugs.annotations.Nullable
+      ignoreDefinition: true
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.AutoMergeWorkflows
