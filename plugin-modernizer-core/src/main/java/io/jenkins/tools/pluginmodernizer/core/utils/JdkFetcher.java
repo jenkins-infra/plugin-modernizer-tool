@@ -412,9 +412,16 @@ public class JdkFetcher {
     private void extractFile(String entryName, InputStream inputStream, Path extractionDir, Integer unixMode)
             throws IOException {
         Path entryPath = Paths.get(entryName);
+        if (entryPath.getNameCount() < 2) {
+            throw new IOException("Invalid JDK archive entry path: " + entryName);
+        }
         Path strippedPath = entryPath.subpath(1, entryPath.getNameCount());
 
-        Path filePath = extractionDir.resolve(strippedPath);
+        Path normalizedExtractionDir = extractionDir.toAbsolutePath().normalize();
+        Path filePath = normalizedExtractionDir.resolve(strippedPath).normalize();
+        if (!filePath.startsWith(normalizedExtractionDir) || filePath.equals(normalizedExtractionDir)) {
+            throw new IOException("JDK archive entry escapes target directory: " + entryName);
+        }
         Path parentPath = filePath.getParent();
         if (parentPath != null) {
             Files.createDirectories(parentPath);

@@ -88,6 +88,68 @@ public class PreconditionErrorTest {
     }
 
     @Test
+    void localFileRepositoriesAreNotReportedAsHttp() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <artifactId>example</artifactId>
+                  <repositories>
+                    <repository>
+                      <id>relative-to-project</id>
+                      <url>file:${project.basedir}/lib</url>
+                    </repository>
+                    <repository>
+                      <id>absolute</id>
+                      <url>file:///opt/lib</url>
+                    </repository>
+                  </repositories>
+                </project>
+                """);
+
+        Document document =
+                DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(pom.toFile());
+        var xpath = XPathFactory.newInstance().newXPath();
+        Plugin plugin = Plugin.build("example", tempDir);
+
+        assertFalse(PreconditionError.MAVEN_REPOSITORIES_HTTP.isApplicable(plugin, document, xpath));
+    }
+
+    @Test
+    void remediateHttpRepositoryNextToLocalFileRepository() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <artifactId>example</artifactId>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>http://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                    <repository>
+                      <id>local</id>
+                      <url>file:${project.basedir}/lib</url>
+                    </repository>
+                  </repositories>
+                </project>
+                """);
+
+        var documentBuilder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
+        var xpath = XPathFactory.newInstance().newXPath();
+        Plugin plugin = Plugin.build("example", tempDir);
+
+        assertTrue(PreconditionError.MAVEN_REPOSITORIES_HTTP.isApplicable(
+                plugin, documentBuilder.parse(pom.toFile()), xpath));
+        assertTrue(PreconditionError.MAVEN_REPOSITORIES_HTTP.remediate(plugin));
+        assertFalse(PreconditionError.MAVEN_REPOSITORIES_HTTP.isApplicable(
+                plugin, documentBuilder.parse(pom.toFile()), xpath));
+        assertTrue(Files.readString(pom).contains("<url>file:${project.basedir}/lib</url>"));
+    }
+
+    @Test
     void detectAndRemediateMissingMavenConfig() throws Exception {
         Path pom = tempDir.resolve("pom.xml");
         Files.writeString(pom, """
