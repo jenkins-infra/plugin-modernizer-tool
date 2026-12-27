@@ -34,7 +34,7 @@ public class RunCommand implements ICommand {
     /**
      * Plugins options
      */
-    @CommandLine.Mixin
+    @CommandLine.ArgGroup
     private PluginOptions pluginOptions;
 
     @CommandLine.Mixin
