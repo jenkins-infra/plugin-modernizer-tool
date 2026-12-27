@@ -34,7 +34,7 @@ public class DryRunCommand implements ICommand {
     /**
      * Plugins options
      */
-    @CommandLine.ArgGroup
+    @CommandLine.ArgGroup(exclusive = false)
     private PluginOptions pluginOptions;
 
     @CommandLine.Mixin
