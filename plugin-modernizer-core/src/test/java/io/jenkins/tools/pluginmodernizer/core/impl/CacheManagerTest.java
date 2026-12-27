@@ -150,4 +150,14 @@ public class CacheManagerTest {
         cacheManager.remove(cacheManager.root(), cacheKey);
         assertFalse(Files.exists(fileToRemove));
     }
+
+    @Test
+    void testInitWithNestedMissingParentDirectories() {
+        Path nestedCachePath = tempDir.resolve("custom").resolve("nested").resolve("cache");
+        CacheManager nestedCacheManager = new CacheManager(nestedCachePath);
+
+        nestedCacheManager.init();
+
+        assertTrue(Files.isDirectory(nestedCachePath));
+    }
 }
