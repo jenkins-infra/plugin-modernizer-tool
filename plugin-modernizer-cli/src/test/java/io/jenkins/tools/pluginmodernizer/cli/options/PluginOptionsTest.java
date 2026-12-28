@@ -189,4 +189,28 @@ public class PluginOptionsTest {
                 pluginPathSpec.description()[0],
                 "--plugin-path description should refer to a local plugin directory");
     }
+
+    @Test
+    void ignoresBlankEntriesInPlugins() {
+        Config config = parse("run", "--recipe", "AddCodeOwner", "--plugins", "git, ,junit");
+        assertEquals(
+                List.of("git", "junit"),
+                config.getPlugins().stream().map(Plugin::getName).toList());
+    }
+
+    @Test
+    void trimsWhitespaceAroundPluginNames() {
+        Config config = parse("run", "--recipe", "AddCodeOwner", "--plugins", "git, junit");
+        assertEquals(
+                List.of("git", "junit"),
+                config.getPlugins().stream().map(Plugin::getName).toList());
+    }
+
+    @Test
+    void ignoresTrailingCommaInPlugins() {
+        Config config = parse("run", "--recipe", "AddCodeOwner", "--plugins", "git,");
+        assertEquals(
+                List.of("git"),
+                config.getPlugins().stream().map(Plugin::getName).toList());
+    }
 }

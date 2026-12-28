@@ -9,9 +9,10 @@ import picocli.CommandLine;
 public final class PluginConverter implements CommandLine.ITypeConverter<Plugin> {
     @Override
     public Plugin convert(String value) {
-        if (value.trim().isBlank()) {
+        String trimmed = value.strip();
+        if (trimmed.isEmpty()) {
             return null;
         }
-        return Plugin.build(value);
+        return Plugin.build(trimmed);
     }
 }
