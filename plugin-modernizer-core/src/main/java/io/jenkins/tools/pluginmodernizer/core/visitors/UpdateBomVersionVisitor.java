@@ -100,11 +100,14 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
         }
 
         String newBomVersion = getLatestBomVersion(artifactId, version, ctx);
-        if (newBomVersion == null) {
+        if (newBomVersion == null || newBomVersion.equals(version)) {
             LOG.debug("No newer version available for {}", artifactId);
             return document;
         }
         LOG.debug("Newer version available for {}: {}", artifactId, newBomVersion);
+
+        // Next recipes need the versions managed by the new bom
+        maybeUpdateModel();
 
         // Change the property
         if (versionProperty != null) {

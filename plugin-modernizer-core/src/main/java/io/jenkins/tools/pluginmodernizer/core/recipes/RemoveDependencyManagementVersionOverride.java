@@ -1,6 +1,8 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
 import java.util.List;
+import java.util.Set;
+import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.NlsRewrite;
 import org.openrewrite.Preconditions;
@@ -13,14 +15,18 @@ import org.openrewrite.maven.tree.ManagedDependency;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedPom;
+import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.RemoveContentVisitor;
 import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Remove explicit versions from {@code dependencyManagement} entries when a Jenkins BOM is used.
- * Only versions also managed by an imported BOM or the parent are removed, others (like testcontainers) are kept.
+ * Remove {@code dependencyManagement} entries that override the version of a Jenkins BOM.
+ * Only entries also managed by an imported BOM or the parent are removed, others (like testcontainers) are kept.
+ * Versions newer than the managed one are kept too.
+ * An entry without a version would still take precedence over the BOM, so the whole entry is removed. Entries with
+ * other settings, like a scope or exclusions, are kept with the managed version.
  * <p>
  * {@link org.openrewrite.maven.RemoveRedundantDependencyVersions} only strips versions from
  * {@code dependencies}, leaving stale {@code dependencyManagement} overrides that prevent compilation.
@@ -36,7 +42,7 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
 
     @Override
     public @NlsRewrite.Description String getDescription() {
-        return "Remove explicit versions from dependencyManagement entries managed by the Jenkins BOM.";
+        return "Remove dependencyManagement entries that override the Jenkins BOM with an older or equal version.";
     }
 
     @Override
@@ -45,6 +51,8 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
     }
 
     private static class RemoveDependencyManagementVersionOverrideVisitor extends MavenIsoVisitor<ExecutionContext> {
+
+        private static final Set<String> COORDINATES = Set.of("groupId", "artifactId", "version", "type", "classifier");
 
         /**
          * The pom resolved without its own managed dependencies, so only the imported BOMs and the parent manage
@@ -72,15 +80,38 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
                     String type = pom.getValue(tag.getChildValue("type").orElse("jar"));
                     String classifier =
                             tag.getChildValue("classifier").map(pom::getValue).orElse(null);
-                    if (managedElsewhere.getManagedVersion(groupId, artifactId, type, classifier) == null) {
+                    String managedVersion = managedElsewhere.getManagedVersion(groupId, artifactId, type, classifier);
+                    if (managedVersion == null) {
                         LOG.debug(
                                 "Keeping dependencyManagement version of {}:{}, not managed by a BOM or the parent",
                                 groupId,
                                 artifactId);
                         return;
                     }
-                    LOG.info("Removing dependencyManagement version override for {}:{}", groupId, artifactId);
-                    doAfterVisit(new RemoveContentVisitor<>(versionTag, true, true));
+                    String version = pom.getValue(versionTag.getValue().orElse(""));
+                    if (new ComparableVersion(version).compareTo(new ComparableVersion(managedVersion)) > 0) {
+                        LOG.debug(
+                                "Keeping dependencyManagement version {} of {}:{}, newer than managed version {}",
+                                version,
+                                groupId,
+                                artifactId,
+                                managedVersion);
+                        return;
+                    }
+                    if (hasOnlyCoordinates(tag)) {
+                        LOG.info("Removing dependencyManagement override for {}:{}", groupId, artifactId);
+                        doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
+                    } else {
+                        if (managedVersion.equals(version)) {
+                            return;
+                        }
+                        LOG.info(
+                                "Using managed version {} in dependencyManagement for {}:{}",
+                                managedVersion,
+                                groupId,
+                                artifactId);
+                        doAfterVisit(new ChangeTagValueVisitor<>(versionTag, managedVersion));
+                    }
                     maybeUpdateModel();
                 });
             }
@@ -108,6 +139,13 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
                 LOG.warn("Unable to resolve {} without its dependencyManagement overrides", requested.getGav(), e);
                 return null;
             }
+        }
+
+        /**
+         * Whether the entry sets nothing but a version, unlike entries with a scope or exclusions
+         */
+        private static boolean hasOnlyCoordinates(Xml.Tag dependency) {
+            return dependency.getChildren().stream().map(Xml.Tag::getName).allMatch(COORDINATES::contains);
         }
 
         private static boolean isBomImport(Xml.Tag dependency) {
