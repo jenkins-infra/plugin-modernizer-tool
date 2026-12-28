@@ -215,6 +215,105 @@ class PluginServiceTest {
     }
 
     @Test
+    public void shouldExtractRepoNameForRemoteScmUrlsWithTrailingSlashesAndGitSubstrings() throws Exception {
+        CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Path cacheRoot = Mockito.mock(Path.class);
+        Config config = Mockito.mock(Config.class);
+        UpdateCenterData updateCenterData =
+                setup(config, cacheManager, cacheRoot).getLeft();
+
+        Map<String, UpdateCenterData.UpdateCenterPlugin> plugins = updateCenterData.getPlugins();
+        plugins.put(
+                "trailing-slash-plugin",
+                new UpdateCenterData.UpdateCenterPlugin(
+                        "trailing-slash-plugin",
+                        "1.0",
+                        "https://github.com/jenkinsci/git-plugin/",
+                        "main",
+                        "gav",
+                        null,
+                        null));
+        plugins.put(
+                "git-trailing-slash-plugin",
+                new UpdateCenterData.UpdateCenterPlugin(
+                        "git-trailing-slash-plugin",
+                        "1.0",
+                        "https://github.com/jenkinsci/git-plugin.git/",
+                        "main",
+                        "gav",
+                        null,
+                        null));
+        plugins.put(
+                "foo-agit",
+                new UpdateCenterData.UpdateCenterPlugin(
+                        "foo-agit", "1.0", "https://github.com/jenkinsci/foo-agit", "main", "gav", null, null));
+        plugins.put(
+                "jgit",
+                new UpdateCenterData.UpdateCenterPlugin(
+                        "jgit", "1.0", "https://github.com/jenkinsci/jgit", "main", "gav", null, null));
+
+        setupUpdateCenterMocks(updateCenterData, cacheManager, cacheRoot);
+        PluginService service = getService(config, cacheManager);
+
+        assertEquals(
+                "git-plugin",
+                service.extractRepoName(Plugin.build("trailing-slash-plugin").withConfig(config)));
+        assertEquals(
+                "git-plugin",
+                service.extractRepoName(
+                        Plugin.build("git-trailing-slash-plugin").withConfig(config)));
+        assertEquals("foo-agit", service.extractRepoName(Plugin.build("foo-agit").withConfig(config)));
+        assertEquals("jgit", service.extractRepoName(Plugin.build("jgit").withConfig(config)));
+    }
+
+    @Test
+    public void shouldExtractRepoNameForLocalScmConnectionsWithTrailingSlashesAndGitSubstrings() throws Exception {
+        CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Path cacheRoot = Mockito.mock(Path.class);
+        Config config = Mockito.mock(Config.class);
+        setup(config, cacheManager, cacheRoot);
+        PluginService service = getService(config, cacheManager);
+
+        Map<String, String> cases = Map.of(
+                "scm:git:https://github.com/jenkinsci/git-plugin.git/", "git-plugin",
+                "scm:git:https://github.com/jenkinsci/foo-agit", "foo-agit",
+                "scm:git:https://github.com/jenkinsci/jgit", "jgit");
+
+        for (Map.Entry<String, String> entry : cases.entrySet()) {
+            // language=xml
+            String pom = """
+                    <project>
+                        <scm>
+                           <connection>%s</connection>
+                        </scm>
+                    </project>
+                    """.formatted(entry.getKey());
+            Plugin plugin = Plugin.build("valid-plugin")
+                    .withConfig(config)
+                    .withLocal(true)
+                    .withLocalRepository(tempDir);
+            Files.writeString(tempDir.resolve("pom.xml"), pom);
+            assertEquals(entry.getValue(), service.extractRepoName(plugin), entry.getKey());
+        }
+    }
+
+    @Test
+    public void shouldFailIfRootSlashScmFormatIsInvalid() throws Exception {
+        CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Path cacheRoot = Mockito.mock(Path.class);
+        Config config = Mockito.mock(Config.class);
+        UpdateCenterData updateCenterData =
+                setup(config, cacheManager, cacheRoot).getLeft();
+        setupUpdateCenterMocks(updateCenterData, cacheManager, cacheRoot);
+
+        PluginService service = getService(config, cacheManager);
+        Exception exception = assertThrows(ModernizerException.class, () -> {
+            service.extractRepoName(Plugin.build("invalid-plugin-2").withConfig(config));
+        });
+        assertEquals("Invalid SCM URL format", exception.getMessage());
+    }
+
+    @Test
     @ExtendWith(WireMockExtension.class)
     public void shouldDownloadPluginVersionDataUpdateCenterData(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
 
