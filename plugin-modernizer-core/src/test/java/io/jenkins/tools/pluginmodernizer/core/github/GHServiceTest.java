@@ -32,12 +32,17 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import org.eclipse.jgit.api.CloneCommand;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.ResetCommand;
+import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.transport.CredentialsProvider;
+import org.eclipse.jgit.transport.RefSpec;
+import org.eclipse.jgit.transport.URIish;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -80,6 +85,9 @@ public class GHServiceTest {
 
     @TempDir
     private Path sshDir;
+
+    @TempDir
+    private Path remoteDir;
 
     /**
      * Tested instance
@@ -1286,6 +1294,54 @@ public class GHServiceTest {
 
         // Test
         service.openPullRequest(plugin, RepoType.PLUGIN);
+    }
+
+    @Test
+    public void shouldFailWhenPushIsRejected() throws Exception {
+        // The remote refuses the update, like GitHub does for a workflow file without the workflow scope
+        try (Git remote =
+                Git.init().setBare(true).setDirectory(remoteDir.toFile()).call()) {
+            StoredConfig remoteConfig = remote.getRepository().getConfig();
+            remoteConfig.setBoolean("receive", null, "denynonfastforwards", true);
+            remoteConfig.save();
+        }
+        String branch = "plugin-modernizer/recipe1";
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            git.remoteAdd()
+                    .setName("origin")
+                    .setUri(new URIish(remoteDir.toUri().toString()))
+                    .call();
+            Files.writeString(pluginDir.resolve("a.txt"), "a");
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage("initial").setSign(false).call();
+            // Branch of an earlier run is on the remote
+            git.checkout().setCreateBranch(true).setName(branch).call();
+            Files.writeString(pluginDir.resolve("a.txt"), "old");
+            git.commit().setAll(true).setMessage("old run").setSign(false).call();
+            git.push()
+                    .setRemote("origin")
+                    .setRefSpecs(new RefSpec(branch + ":" + branch))
+                    .call();
+            // The new run starts again from main
+            git.reset().setMode(ResetCommand.ResetType.HARD).setRef("main").call();
+            Files.writeString(pluginDir.resolve("a.txt"), "new");
+            git.commit().setAll(true).setMessage("new run").setSign(false).call();
+        }
+
+        Recipe recipe = Mockito.mock(Recipe.class);
+        doReturn(recipe).when(config).getRecipe();
+        doReturn("recipe1").when(recipe).getName();
+        doReturn(true).when(plugin).hasCommits();
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+        doThrow(new PluginProcessingException("rejected", plugin)).when(plugin).raiseLastError();
+
+        assertThrows(PluginProcessingException.class, () -> service.pushChanges(plugin, RepoType.PLUGIN));
+
+        verify(plugin).addError(anyString());
+        verify(plugin, never()).withChangesPushed();
     }
 
     @Test

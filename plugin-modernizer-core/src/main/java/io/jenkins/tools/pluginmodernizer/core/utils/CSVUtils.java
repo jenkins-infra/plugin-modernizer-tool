@@ -81,6 +81,10 @@ public class CSVUtils {
                 }
                 try {
                     Integer installations = Integer.parseInt(countValue);
+                    if (installations < 0) {
+                        LOG.debug("Skipping CSV row with negative installation count: {}", line);
+                        continue;
+                    }
                     stats.put(pluginName, installations);
                 } catch (NumberFormatException e) {
                     LOG.debug("Skipping CSV row with non-numeric installation count: {}", line);

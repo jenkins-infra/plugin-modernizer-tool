@@ -2096,8 +2096,21 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                 import hudson.util.IOException2;
                                 import java.io.File;
                                 import java.io.IOException;
+                                import javax.annotation.CheckForNull;
+                                import javax.annotation.Nonnull;
+                                import javax.annotation.PostConstruct;
 
                                 public class Foo extends SecurityRealm {
+                                    @CheckForNull
+                                    public String getSomething() {
+                                       return "something";
+                                    }
+                                    @Nonnull
+                                    public String getOther() {
+                                       return "something";
+                                    }
+                                    @PostConstruct
+                                    private void initialize() {}
                                     @Override
                                     public UserDetails loadUserByUsername(String username) {
                                        return null;
@@ -2145,9 +2158,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                 import org.springframework.security.core.userdetails.UsernameNotFoundException;
                                 import jenkins.model.Jenkins;
                                 import jenkins.security.SecurityListener;
+                                import edu.umd.cs.findbugs.annotations.CheckForNull;
+                                import edu.umd.cs.findbugs.annotations.NonNull;
                                 import hudson.security.SecurityRealm;
                                 import java.io.File;
                                 import java.io.IOException;
+                                import javax.annotation.PostConstruct;
                                 import org.springframework.security.core.authority.SimpleGrantedAuthority;
                                 import org.springframework.security.authentication.AbstractAuthenticationToken;
                                 import java.util.List;
@@ -2156,6 +2172,16 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                 import org.springframework.security.authentication.BadCredentialsException;
 
                                 public class Foo extends SecurityRealm {
+                                    @CheckForNull
+                                    public String getSomething() {
+                                       return "something";
+                                    }
+                                    @NonNull
+                                    public String getOther() {
+                                       return "something";
+                                    }
+                                    @PostConstruct
+                                    private void initialize() {}
                                     @Override
                                     public UserDetails loadUserByUsername2(String username) {
                                        return null;
