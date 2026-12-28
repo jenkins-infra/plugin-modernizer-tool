@@ -5,10 +5,12 @@ import io.jenkins.tools.pluginmodernizer.core.model.Platform;
 import io.jenkins.tools.pluginmodernizer.core.model.PlatformConfig;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.openrewrite.groovy.GroovyIsoVisitor;
 import org.openrewrite.groovy.tree.G;
@@ -182,7 +184,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                     .filter(value -> value instanceof G.ListLiteral)
                     .map(value -> (G.ListLiteral) value)
                     .flatMap(value -> value.getElements().stream())
-                    .map(expression -> expression instanceof J.Literal ? expression.toString() : null)
+                    .map(this::resolvePlatform)
                     .toList();
 
             // Combine all JDK versions with all platforms
@@ -268,7 +270,7 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                     .filter(value -> value instanceof G.ListLiteral)
                     .map(value -> (G.ListLiteral) value)
                     .flatMap(value -> value.getElements().stream())
-                    .map(expression -> expression instanceof J.Literal ? expression.toString() : null)
+                    .map(this::resolvePlatform)
                     .toList();
 
             // Combine all JDK versions with all platforms
@@ -351,20 +353,32 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
     }
 
     /**
-     * Resolve an identifier to its value. Return it's value if it's a litteral already
+     * Resolve an identifier to its value, following chained variable references.
+     * Returns the expression itself if it is already a non-identifier or cannot be resolved further.
      * @param expression The expression
      * @return The resolved expression
      */
     private Expression resolveIdentifier(Expression expression) {
-        if (expression instanceof G.ListLiteral) {
+        if (!(expression instanceof J.Identifier)) {
             return expression;
         }
-        if (expression instanceof J.Literal) {
-            return expression;
+        Set<String> visited = new HashSet<>();
+        Expression current = expression;
+        while (current instanceof J.Identifier identifier) {
+            String name = identifier.getSimpleName();
+            if (!visited.add(name)) {
+                LOG.debug("Circular variable reference detected while resolving '{}'", name);
+                return current;
+            }
+            if (!variableMap.containsKey(name)) {
+                return current;
+            }
+            Object value = variableMap.get(name);
+            if (!(value instanceof Expression next)) {
+                return current;
+            }
+            current = next;
         }
-        if (expression instanceof J.Identifier identifier && variableMap.containsKey(identifier.getSimpleName())) {
-            return (Expression) variableMap.get(identifier.getSimpleName());
-        }
-        return expression;
+        return current;
     }
 }
