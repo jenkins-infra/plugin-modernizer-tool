@@ -295,6 +295,7 @@ recipeList:
       oldArtifactId: jackson2-api
       newGroupId: io.jenkins.plugins
       newArtifactId: jackson3-api
+      newVersion: 3.2.4-103.vf5a_b_3f4ea_cec
   - org.openrewrite.java.jackson.UpgradeJackson_2_3
 ---
 type: specs.openrewrite.org/v1beta/recipe
