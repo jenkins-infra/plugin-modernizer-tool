@@ -44,7 +44,9 @@ public class MigrateJsr305WhenAnnotations extends Recipe {
                     @Override
                     public J.Annotation visitAnnotation(J.Annotation annotation, Set<String> retained) {
                         JavaType.FullyQualified type = TypeUtils.asFullyQualified(annotation.getType());
-                        if (type != null && TYPES.containsKey(type.getFullyQualifiedName()) && !canMigrate(annotation)) {
+                        if (type != null
+                                && TYPES.containsKey(type.getFullyQualifiedName())
+                                && !canMigrate(annotation)) {
                             retained.add(type.getFullyQualifiedName());
                         }
                         return super.visitAnnotation(annotation, retained);
@@ -97,8 +99,10 @@ public class MigrateJsr305WhenAnnotations extends Recipe {
         if (arguments == null || arguments.isEmpty() || arguments.size() == 1 && arguments.get(0) instanceof J.Empty) {
             return true;
         }
-        if (arguments.size() != 1 || !(arguments.get(0) instanceof J.Assignment assignment)
-                || !(assignment.getVariable() instanceof J.Identifier name) || !"when".equals(name.getSimpleName())) {
+        if (arguments.size() != 1
+                || !(arguments.get(0) instanceof J.Assignment assignment)
+                || !(assignment.getVariable() instanceof J.Identifier name)
+                || !"when".equals(name.getSimpleName())) {
             return false;
         }
         JavaType.Variable constant = null;
@@ -107,7 +111,8 @@ public class MigrateJsr305WhenAnnotations extends Recipe {
         } else if (assignment.getAssignment() instanceof J.Identifier identifier) {
             constant = identifier.getFieldType();
         }
-        return constant != null && "ALWAYS".equals(constant.getName())
+        return constant != null
+                && "ALWAYS".equals(constant.getName())
                 && TypeUtils.isOfClassType(constant.getOwner(), WHEN);
     }
 }

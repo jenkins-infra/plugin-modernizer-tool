@@ -23,7 +23,6 @@ class JavaxAnnotationsToSpotbugsTest implements RewriteTest {
                 })
                 .forEach(parser::addClasspathEntry);
         spec.parser(parser).recipeFromResource("/META-INF/rewrite/recipes.yml", NAME);
-
     }
 
     @Test
