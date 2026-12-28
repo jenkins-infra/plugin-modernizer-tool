@@ -119,6 +119,10 @@ public class CacheManager {
             }
             LOG.debug("Cache entry found for cache {} at path {} and key {}", location, path, cacheKey);
             T entry = JsonUtils.fromJson(cachedPath, clazz);
+            if (entry == null) {
+                LOG.debug("Cache entry was empty for cache {} at path {} and key {}", location, path, cacheKey);
+                return null;
+            }
             entry.setCacheManager(this);
             return entry;
         } catch (NoSuchFileException e) {
