@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenIsoVisitor;
 import org.openrewrite.maven.internal.MavenPomDownloader;
@@ -90,6 +91,12 @@ public class UpdateParentVersionVisitor extends MavenIsoVisitor<ExecutionContext
 
         Xml.Tag versionTag = parentTag.getChild("version").orElseThrow();
         String version = versionTag.getValue().orElseThrow();
+
+        String major = Semver.majorVersion(version);
+        if (majorVersion != null && StringUtils.isNumeric(major) && Integer.parseInt(major) > majorVersion) {
+            LOG.debug("Parent version {} is already above major version {}, skipping update", version, majorVersion);
+            return document;
+        }
 
         LOG.debug("Updating parent version from {} to latest.release", version);
 

@@ -160,4 +160,20 @@ public class CacheManagerTest {
 
         assertTrue(Files.isDirectory(nestedCachePath));
     }
+
+    @Test
+    void testGetWhenCacheFileIsEmptyReturnsNull() throws IOException {
+        String cacheKey = "empty.json";
+        Files.writeString(cachePath.resolve(cacheKey), "");
+
+        assertNull(cacheManager.get(cacheManager.root(), cacheKey, TestCacheEntry.class));
+    }
+
+    @Test
+    void testGetWhenCacheFileContainsNullReturnsNull() throws IOException {
+        String cacheKey = "null.json";
+        Files.writeString(cachePath.resolve(cacheKey), "null");
+
+        assertNull(cacheManager.get(cacheManager.root(), cacheKey, TestCacheEntry.class));
+    }
 }

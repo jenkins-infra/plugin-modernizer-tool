@@ -188,4 +188,50 @@ public class AddPropertyTest implements RewriteTest {
                         </project>
                         """));
     }
+
+    @Test
+    void shouldNotAddPropertyToProfiles() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new AddProperty("ban-junit4-imports.skip", "false")),
+                // language=xml
+                pomXml("""
+                        <project>
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <properties>
+                            <jenkins.version>2.440</jenkins.version>
+                          </properties>
+                          <profiles>
+                            <profile>
+                              <id>integration-test</id>
+                              <properties>
+                                <skipTests>true</skipTests>
+                              </properties>
+                            </profile>
+                          </profiles>
+                        </project>
+                        """, """
+                        <project>
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <properties>
+                            <jenkins.version>2.440</jenkins.version>
+                            <ban-junit4-imports.skip>false</ban-junit4-imports.skip>
+                          </properties>
+                          <profiles>
+                            <profile>
+                              <id>integration-test</id>
+                              <properties>
+                                <skipTests>true</skipTests>
+                              </properties>
+                            </profile>
+                          </profiles>
+                        </project>
+                        """));
+    }
 }
