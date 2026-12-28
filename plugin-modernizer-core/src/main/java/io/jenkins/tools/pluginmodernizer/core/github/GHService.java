@@ -51,6 +51,7 @@ import org.eclipse.jgit.transport.CredentialItem;
 import org.eclipse.jgit.transport.CredentialsProvider;
 import org.eclipse.jgit.transport.PushResult;
 import org.eclipse.jgit.transport.RefSpec;
+import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.SshSessionFactory;
 import org.eclipse.jgit.transport.URIish;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
@@ -968,6 +969,15 @@ public class GHService {
                 if (result.getMessages().contains("error")) {
                     plugin.addError("Unexpected push error: %s".formatted(result.getMessages()));
                     plugin.raiseLastError();
+                }
+                // A rejected ref, like a workflow file pushed without the workflow scope, is only in its status
+                for (RemoteRefUpdate update : result.getRemoteUpdates()) {
+                    if (update.getStatus() != RemoteRefUpdate.Status.OK
+                            && update.getStatus() != RemoteRefUpdate.Status.UP_TO_DATE) {
+                        plugin.addError("Push of %s was rejected: %s %s"
+                                .formatted(update.getRemoteName(), update.getStatus(), update.getMessage()));
+                        plugin.raiseLastError();
+                    }
                 }
             });
 
