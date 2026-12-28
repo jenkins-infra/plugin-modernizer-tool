@@ -2,6 +2,7 @@ package io.jenkins.tools.pluginmodernizer.core.github;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
+import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.model.DiffStats;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
@@ -21,6 +22,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.apache.sshd.client.SshClient;
 import org.apache.sshd.common.keyprovider.FileKeyPairProvider;
@@ -766,6 +768,9 @@ public class GHService {
      */
     public void commitChanges(Plugin plugin, RepoType repoType) {
         Path localRepository = repoType.getLocalRepository(plugin);
+        if (repoType == RepoType.PLUGIN) {
+            removeLoneEmptyMavenConfig(localRepository);
+        }
         // Collect local changes
         if ((plugin.isLocal() || config.isDryRun()) && repoType == RepoType.PLUGIN) {
             try (Git git = Git.open(localRepository.toFile())) {
@@ -843,6 +848,40 @@ public class GHService {
         } catch (IOException | IllegalArgumentException | GitAPIException e) {
             plugin.addError("Failed to commit" + repoType.getType() + "changes", e);
             plugin.raiseLastError();
+        }
+    }
+
+    /**
+     * Remove the empty .mvn/maven.config created by the MISSING_MAVEN_CONFIG remediation when nothing else changed.
+     * It only keeps the build from using a .mvn directory of a parent folder, so on its own it must not
+     * make a recipe that changed nothing open a pull request.
+     *
+     * @param localRepository The local plugin repository
+     */
+    private void removeLoneEmptyMavenConfig(Path localRepository) {
+        Path mavenConfig = localRepository.resolve(ArchetypeCommonFile.MAVEN_CONFIG.getPath());
+        // Git paths always use forward slashes
+        String mavenConfigPath =
+                ArchetypeCommonFile.MAVEN_CONFIG.getPath().toString().replace('\\', '/');
+        if (!Files.isRegularFile(mavenConfig)) {
+            return;
+        }
+        try (Git git = Git.open(localRepository.toFile())) {
+            Status status = git.status().call();
+            if (!status.getUntracked().equals(Set.of(mavenConfigPath))
+                    || !status.getUncommittedChanges().isEmpty()
+                    || Files.size(mavenConfig) > 0) {
+                return;
+            }
+            Files.delete(mavenConfig);
+            try (Stream<Path> files = Files.list(mavenConfig.getParent())) {
+                if (files.findAny().isEmpty()) {
+                    Files.delete(mavenConfig.getParent());
+                }
+            }
+            LOG.debug("Removed {} as it is the only change", mavenConfigPath);
+        } catch (IOException | GitAPIException e) {
+            LOG.debug("Failed to check {}: {}", mavenConfigPath, e.getMessage());
         }
     }
 

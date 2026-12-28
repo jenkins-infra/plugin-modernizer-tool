@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doReturn;
@@ -25,6 +26,7 @@ import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
+import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
 import java.io.File;
@@ -32,6 +34,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -1286,6 +1289,49 @@ public class GHServiceTest {
 
         // Test
         service.openPullRequest(plugin, RepoType.PLUGIN);
+    }
+
+    @Test
+    public void shouldNotReportLoneEmptyMavenConfigAsChange() throws Exception {
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Files.writeString(pluginDir.resolve("pom.xml"), "<project/>");
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage("initial").setSign(false).call();
+        }
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+        doReturn(true).when(config).isDryRun();
+
+        // Created before the build, then the recipe changes nothing
+        PreconditionError.MISSING_MAVEN_CONFIG.remediate(plugin);
+        service.commitChanges(plugin, RepoType.PLUGIN);
+
+        verify(plugin, never()).addModifiedFiles(argThat(files -> !files.isEmpty()));
+        assertFalse(Files.exists(pluginDir.resolve(".mvn")));
+    }
+
+    @Test
+    public void shouldKeepEmptyMavenConfigWithOtherChanges() throws Exception {
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Files.writeString(pluginDir.resolve("pom.xml"), "<project/>");
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage("initial").setSign(false).call();
+        }
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+        doReturn(true).when(config).isDryRun();
+
+        PreconditionError.MISSING_MAVEN_CONFIG.remediate(plugin);
+        Files.writeString(pluginDir.resolve("pom.xml"), "<project><modelVersion>4.0.0</modelVersion></project>");
+        service.commitChanges(plugin, RepoType.PLUGIN);
+
+        verify(plugin).addModifiedFiles(Set.of(".mvn/maven.config"));
+        verify(plugin).addModifiedFiles(Set.of("pom.xml"));
+        assertTrue(Files.exists(pluginDir.resolve(".mvn/maven.config")));
     }
 
     @Test
