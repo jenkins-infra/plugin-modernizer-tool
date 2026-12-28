@@ -194,4 +194,19 @@ public class JsonUtilsTest {
             Thread.interrupted();
         }
     }
+
+    @Test
+    public void testMergePreservesArrayInsertionOrder() {
+        String first = "{\"items\":[3,1,2]}";
+        String second = "{\"items\":[2,4,1,5]}";
+
+        String merged = JsonUtils.merge(first, second);
+
+        JsonObject result = JsonUtils.fromJson(merged, JsonObject.class);
+
+        assertEquals(
+                "[3,1,2,4,5]",
+                result.getAsJsonArray("items").toString(),
+                "Merged arrays should preserve insertion order and remove duplicates");
+    }
 }

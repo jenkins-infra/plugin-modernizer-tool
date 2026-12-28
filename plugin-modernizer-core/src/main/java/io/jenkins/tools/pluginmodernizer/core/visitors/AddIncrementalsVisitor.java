@@ -6,6 +6,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenIsoVisitor;
+import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
@@ -85,11 +86,14 @@ public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
                 root = document.getRoot();
                 scmTag = root.getChild("scm");
 
-                // Update SCM tag to use ${scmTag}
+                // Update or add SCM tag to use ${scmTag}
                 Optional<Xml.Tag> tagTag = scmTag.isPresent() ? scmTag.get().getChild("tag") : Optional.empty();
                 if (tagTag.isPresent()) {
                     document = (Xml.Document)
                             new ChangeTagValueVisitor<>(tagTag.get(), "${scmTag}").visitNonNull(document, ctx);
+                } else if (scmTag.isPresent()) {
+                    document = (Xml.Document) new AddToTagVisitor<>(scmTag.get(), Xml.Tag.build("<tag>${scmTag}</tag>"))
+                            .visitNonNull(document, ctx);
                 }
             }
 
