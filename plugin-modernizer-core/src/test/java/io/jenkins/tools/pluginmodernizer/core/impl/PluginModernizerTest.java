@@ -36,6 +36,7 @@ import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -68,6 +69,77 @@ class PluginModernizerTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = JDK.class,
+            names = {"JAVA_8", "JAVA_11", "JAVA_17", "JAVA_21"})
+    void testMetadataRetryWithOlderJdk(JDK successfulJdk) throws Exception {
+        Plugin plugin = metadataRetryPlugin(successfulJdk);
+
+        invokeMetadataCollection(plugin);
+
+        assertFalse(plugin.hasErrors());
+        assertEquals(JDK.JAVA_25, plugin.getJDK());
+        List<JDK> jdks = List.of(JDK.JAVA_8, JDK.JAVA_21, JDK.JAVA_17, JDK.JAVA_11);
+        var order = inOrder(plugin);
+        for (JDK jdk : jdks.subList(0, jdks.indexOf(successfulJdk) + 1)) {
+            order.verify(plugin).verifyQuickBuild(mavenInvoker, jdk);
+        }
+        verify(plugin, times(jdks.indexOf(successfulJdk) + 1)).verifyQuickBuild(eq(mavenInvoker), any(JDK.class));
+        if (successfulJdk == JDK.JAVA_8) {
+            verify(plugin, times(2)).collectMetadata(mavenInvoker);
+            verify(plugin, never()).collectMetadata(mavenInvoker, true);
+            verify(plugin, never()).clean(mavenInvoker);
+        } else {
+            verify(plugin).collectMetadata(mavenInvoker, true);
+        }
+        verify(plugin).copyMetadata(cacheManager);
+    }
+
+    @Test
+    void testMetadataRetryStopsWhenAllQuickBuildsFail() {
+        Plugin plugin = metadataRetryPlugin(null);
+
+        assertThrows(java.lang.reflect.InvocationTargetException.class, () -> invokeMetadataCollection(plugin));
+
+        assertTrue(plugin.hasErrors());
+        verify(plugin, times(4)).verifyQuickBuild(eq(mavenInvoker), any(JDK.class));
+        verify(plugin, never()).collectMetadata(mavenInvoker, true);
+        verify(plugin, never()).copyMetadata(cacheManager);
+    }
+
+    private Plugin metadataRetryPlugin(JDK successfulJdk) {
+        Plugin plugin = spy(Plugin.build("test-plugin").withConfig(config));
+        doAnswer(invocation -> {
+                    plugin.addError("Metadata compilation failed");
+                    return null;
+                })
+                .doNothing()
+                .when(plugin)
+                .collectMetadata(mavenInvoker);
+        doAnswer(invocation -> {
+                    if (invocation.getArgument(1) != successfulJdk) {
+                        plugin.addError("Quick build failed");
+                    }
+                    return null;
+                })
+                .when(plugin)
+                .verifyQuickBuild(eq(mavenInvoker), any(JDK.class));
+        doNothing().when(plugin).clean(mavenInvoker);
+        doNothing().when(plugin).collectMetadata(mavenInvoker, true);
+        doNothing().when(plugin).copyMetadata(cacheManager);
+        doNothing().when(plugin).loadMetadata(cacheManager);
+        doNothing().when(plugin).enrichMetadata(pluginService);
+        return plugin;
+    }
+
+    private void invokeMetadataCollection(Plugin plugin) throws Exception {
+        java.lang.reflect.Method collectMetadata =
+                PluginModernizer.class.getDeclaredMethod("collectMetadata", Plugin.class, boolean.class);
+        collectMetadata.setAccessible(true);
+        collectMetadata.invoke(pluginModernizer, plugin, true);
     }
 
     @Test

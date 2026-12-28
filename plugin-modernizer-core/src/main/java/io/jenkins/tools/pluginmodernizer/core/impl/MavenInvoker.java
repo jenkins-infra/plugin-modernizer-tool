@@ -103,8 +103,23 @@ public class MavenInvoker {
      * @param plugin The plugin to run the rewrite on
      */
     public void collectMetadata(Plugin plugin) {
+        collectMetadata(plugin, false);
+    }
+
+    /**
+     * Collect metadata using OpenRewrite.
+     * @param plugin The plugin to collect metadata for
+     * @param skipCompilation Whether to reuse previously compiled classes
+     */
+    public void collectMetadata(Plugin plugin, boolean skipCompilation) {
         LOG.info("Collecting metadata for plugin {}... Please be patient", plugin);
-        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false));
+        List<String> goals =
+                new ArrayList<>(List.of(getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false)));
+        if (skipCompilation) {
+            goals.add("-Dmaven.main.skip=true");
+            goals.add("-Dmaven.test.skip=true");
+        }
+        invokeGoals(plugin, goals.toArray(String[]::new));
         LOG.info("Done");
     }
 

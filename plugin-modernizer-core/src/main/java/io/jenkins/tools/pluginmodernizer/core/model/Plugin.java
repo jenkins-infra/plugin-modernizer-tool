@@ -807,6 +807,15 @@ public class Plugin {
      * @param maven The maven invoker instance
      */
     public void collectMetadata(MavenInvoker maven) {
+        collectMetadata(maven, false);
+    }
+
+    /**
+     * Collect plugin metadata, optionally reusing classes from a successful quick build.
+     * @param maven The maven invoker instance
+     * @param skipCompilation Whether to skip compiling main and test sources
+     */
+    public void collectMetadata(MavenInvoker maven, boolean skipCompilation) {
 
         if (!getMavenPomDirectory().resolve("target").toFile().mkdir()) {
             LOG.trace("Failed to create target directory for plugin {}", name);
@@ -824,7 +833,7 @@ public class Plugin {
         }
 
         // Collect using OpenRewrite
-        maven.collectMetadata(this);
+        maven.collectMetadata(this, skipCompilation);
     }
 
     /**

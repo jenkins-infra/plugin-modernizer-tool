@@ -687,19 +687,31 @@ public class PluginModernizer {
             }
         } catch (ModernizerException e) {
             if (retryAfterFirstCompile) {
-                plugin.removeErrors();
                 LOG.warn(
-                        "Failed to collect metadata for plugin {}. Will retry after a first compile using lowest JDK",
+                        "Failed to collect metadata for plugin {}. Will retry after a first compile using an older JDK",
                         plugin.getName());
-                plugin.verifyQuickBuild(mavenInvoker, JDK.JAVA_8);
-                if (plugin.hasErrors()) {
-                    LOG.debug(
-                            "Plugin {} failed to compile with JDK 8. Skipping metadata collection after retry",
-                            plugin.getName());
-                    plugin.raiseLastError();
+                // Keep the existing Java 8 fallback for legacy plugins before trying newer JDKs.
+                for (JDK jdk : List.of(JDK.JAVA_8, JDK.JAVA_21, JDK.JAVA_17, JDK.JAVA_11)) {
+                    plugin.removeErrors();
+                    if (jdk != JDK.JAVA_8) {
+                        plugin.withJDK(jdk);
+                        plugin.clean(mavenInvoker);
+                    }
+                    if (!plugin.hasErrors()) {
+                        plugin.verifyQuickBuild(mavenInvoker, jdk);
+                    }
+                    if (!plugin.hasErrors()) {
+                        plugin.withJDK(JDK.JAVA_25);
+                        if (jdk == JDK.JAVA_8) {
+                            plugin.collectMetadata(mavenInvoker);
+                        } else {
+                            plugin.collectMetadata(mavenInvoker, true);
+                        }
+                        break;
+                    }
+                    LOG.debug("Plugin {} failed to compile with JDK {}", plugin.getName(), jdk.getMajor());
                 }
-                plugin.withJDK(JDK.JAVA_25);
-                plugin.collectMetadata(mavenInvoker);
+                plugin.raiseLastError();
             } else {
                 LOG.info("Failed to collect metadata for plugin {}. Not retrying.", plugin.getName());
                 throw e;
