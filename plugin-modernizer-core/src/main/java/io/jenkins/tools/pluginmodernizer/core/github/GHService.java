@@ -954,8 +954,15 @@ public class GHService {
         if (repoType == RepoType.PLUGIN && config.getDuplicatePrStrategy() == Config.DuplicatePrStrategy.SKIP) {
             GHRepository repository = repoType.getRemoteRepository(plugin, this);
             String head = getGithubOwner() + ":" + repoType.getBranchName(plugin, config.getRecipe());
-            Optional<GHPullRequest> existingPR =
-                    findExistingPullRequest(repository, head, repository.getDefaultBranch());
+            Optional<GHPullRequest> existingPR;
+            try {
+                existingPR = queryExistingPullRequest(repository, head, repository.getDefaultBranch());
+            } catch (IOException e) {
+                // Without the check the force push could replace the commits of an open pull request
+                plugin.addError("Failed to check for an open pull request before pushing", e);
+                plugin.raiseLastError();
+                return;
+            }
             if (existingPR.isPresent()) {
                 LOG.info(
                         "Duplicate PR detected: {}. Not pushing changes to its branch.",
@@ -1150,12 +1157,25 @@ public class GHService {
      */
     private Optional<GHPullRequest> findExistingPullRequest(GHRepository repo, String head, String base) {
         try {
-            return repo.queryPullRequests().state(GHIssueState.OPEN).head(head).base(base).list().toList().stream()
-                    .findFirst();
+            return queryExistingPullRequest(repo, head, base);
         } catch (IOException e) {
             LOG.warn("Failed to find existing pull request", e);
             return Optional.empty();
         }
+    }
+
+    /**
+     * Query the open pull request for the given head and base
+     * @param repo The repository
+     * @param head The head branch
+     * @param base The base branch
+     * @return The pull request if it exists
+     * @throws IOException If GitHub cannot be queried
+     */
+    private Optional<GHPullRequest> queryExistingPullRequest(GHRepository repo, String head, String base)
+            throws IOException {
+        return repo.queryPullRequests().state(GHIssueState.OPEN).head(head).base(base).list().toList().stream()
+                .findFirst();
     }
 
     /**
