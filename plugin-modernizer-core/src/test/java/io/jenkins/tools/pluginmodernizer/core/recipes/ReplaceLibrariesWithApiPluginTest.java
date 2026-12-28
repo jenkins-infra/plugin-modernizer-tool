@@ -298,6 +298,60 @@ public class ReplaceLibrariesWithApiPluginTest implements RewriteTest {
     }
 
     @Test
+    void preservesTestScopeWhenReplacingLibrary() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new ReplaceLibrariesWithApiPlugin(
+                                "org.jenkins-ci.plugins",
+                                "jsoup",
+                                "1.24.1-112.va_e71e68b_60f9",
+                                Set.of(new ReplaceLibrariesWithApiPlugin.Library("org.jsoup", "jsoup")))),
+                pomXml("""
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>example</artifactId>
+                          <version>1.0</version>
+                          <dependencies>
+                            <dependency>
+                              <groupId>org.jsoup</groupId>
+                              <artifactId>jsoup</artifactId>
+                              <version>1.23.2</version>
+                              <scope>test</scope>
+                            </dependency>
+                          </dependencies>
+                          <repositories>
+                            <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </repository>
+                          </repositories>
+                        </project>
+                        """, """
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>example</artifactId>
+                          <version>1.0</version>
+                          <dependencies>
+                            <dependency>
+                              <groupId>org.jenkins-ci.plugins</groupId>
+                              <artifactId>jsoup</artifactId>
+                              <version>1.24.1-112.va_e71e68b_60f9</version>
+                              <scope>test</scope>
+                            </dependency>
+                          </dependencies>
+                          <repositories>
+                            <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </repository>
+                          </repositories>
+                        </project>
+                        """));
+    }
+
+    @Test
     void replaceJacksonByApiPluginWithBom() {
         rewriteRun(
                 spec -> spec.executionContext(Utils.getMavenExecutionContext())
