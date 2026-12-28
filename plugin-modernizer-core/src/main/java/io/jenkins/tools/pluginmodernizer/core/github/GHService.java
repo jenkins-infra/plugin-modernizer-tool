@@ -950,6 +950,19 @@ public class GHService {
             LOG.info("Plugin {} is archived. Not pushing changes for {}", plugin, repoType.getType());
             return;
         }
+        // SKIP leaves an open pull request alone, so its branch must not be pushed over either
+        if (repoType == RepoType.PLUGIN && config.getDuplicatePrStrategy() == Config.DuplicatePrStrategy.SKIP) {
+            GHRepository repository = repoType.getRemoteRepository(plugin, this);
+            String head = getGithubOwner() + ":" + repoType.getBranchName(plugin, config.getRecipe());
+            Optional<GHPullRequest> existingPR =
+                    findExistingPullRequest(repository, head, repository.getDefaultBranch());
+            if (existingPR.isPresent()) {
+                LOG.info(
+                        "Duplicate PR detected: {}. Not pushing changes to its branch.",
+                        existingPR.get().getHtmlUrl());
+                return;
+            }
+        }
         Path localRepository = repoType.getLocalRepository(plugin);
         try (Git git = Git.open(localRepository.toFile())) {
             String branchName = repoType.getBranchName(plugin, config.getRecipe());
