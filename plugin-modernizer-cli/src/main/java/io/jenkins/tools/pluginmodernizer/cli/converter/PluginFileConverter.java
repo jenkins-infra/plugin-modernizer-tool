@@ -3,6 +3,7 @@ package io.jenkins.tools.pluginmodernizer.cli.converter;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -31,6 +32,10 @@ public final class PluginFileConverter implements CommandLine.ITypeConverter<Lis
                     .collect(Collectors.toList());
         } catch (NoSuchFileException e) {
             throw new ModernizerException("File not found: " + value);
+        } catch (UncheckedIOException e) {
+            IOException cause = e.getCause();
+            throw new ModernizerException(
+                    "Error reading plugins from file " + value + ": " + cause.getMessage(), cause);
         } catch (IOException e) {
             throw new ModernizerException("Error reading plugins from file: " + e.getMessage());
         }
