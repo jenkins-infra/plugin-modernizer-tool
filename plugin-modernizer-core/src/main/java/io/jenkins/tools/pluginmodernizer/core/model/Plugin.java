@@ -759,7 +759,6 @@ public class Plugin {
                 this,
                 "verify",
                 "-Dhpi.validate.skip=true",
-                "-Dmaven.antrun.skip=true",
                 "-Dmaven.javadoc.skip=true",
                 "-Dcheckstyle.skip=true",
                 "-Denforcer.skip=true",
