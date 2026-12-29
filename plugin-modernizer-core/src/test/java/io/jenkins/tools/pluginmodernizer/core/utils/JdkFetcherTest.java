@@ -285,8 +285,8 @@ public class JdkFetcherTest {
     }
 
     @Test
-    void extractTarGzSkipsSymbolicAndHardLinkEntries() throws Exception {
-        Path tarGz = tempDir.resolve("links.tar.gz");
+    void extractTarGzSkipsNonRegularEntries() throws Exception {
+        Path tarGz = tempDir.resolve("non-regular.tar.gz");
         try (OutputStream fos = Files.newOutputStream(tarGz);
                 GZIPOutputStream gzip = new GZIPOutputStream(fos);
                 TarArchiveOutputStream tar = new TarArchiveOutputStream(gzip)) {
@@ -301,9 +301,13 @@ public class JdkFetcherTest {
             hardlink.setLinkName("jdk-17/legal/java.base/LICENSE");
             tar.putArchiveEntry(hardlink);
             tar.closeArchiveEntry();
+
+            TarArchiveEntry fifo = new TarArchiveEntry("jdk-17/tmp/pipe", TarConstants.LF_FIFO);
+            tar.putArchiveEntry(fifo);
+            tar.closeArchiveEntry();
         }
 
-        Path extractionDir = tempDir.resolve("extracted-links");
+        Path extractionDir = tempDir.resolve("extracted-non-regular");
         Files.createDirectories(extractionDir);
 
         invokeExtractTarGz(tarGz, extractionDir);
@@ -313,6 +317,7 @@ public class JdkFetcherTest {
         assertEquals("license text", Files.readString(realFile, StandardCharsets.UTF_8));
         assertFalse(Files.exists(extractionDir.resolve("legal/java.xml/LICENSE")));
         assertFalse(Files.exists(extractionDir.resolve("legal/java.sql/LICENSE")));
+        assertFalse(Files.exists(extractionDir.resolve("tmp/pipe")));
     }
 
     private void invokeSetJavaBinariesPermissions(Path jdkPath) throws Exception {

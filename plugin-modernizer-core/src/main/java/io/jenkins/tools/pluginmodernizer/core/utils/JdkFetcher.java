@@ -28,6 +28,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.compress.archivers.tar.TarConstants;
 import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -381,14 +382,24 @@ public class JdkFetcher {
                 if (entry.isDirectory()) {
                     continue;
                 }
-                if (entry.isSymbolicLink() || entry.isLink()) {
-                    LOG.debug("Skipping link entry in JDK archive: {}", entry.getName());
+                if (!isRegularFile(entry)) {
+                    LOG.debug("Skipping non-regular entry in JDK archive: {}", entry.getName());
                     continue;
                 }
                 extractFile(entry.getName(), tarStream, extractionDir, entry.getMode());
             }
         }
         Files.delete(tarGzFile);
+    }
+
+    /**
+     * Checks whether a tar entry is a regular file.
+     * Unlike {@link TarArchiveEntry#isFile()}, which in Commons Compress also returns {@code true}
+     * for non-directory entries such as symlinks, hard links, and FIFOs, this checks the tar link flag directly.
+     */
+    private static boolean isRegularFile(TarArchiveEntry entry) {
+        byte linkFlag = entry.getLinkFlag();
+        return linkFlag == TarConstants.LF_NORMAL || linkFlag == TarConstants.LF_OLDNORM;
     }
 
     /**
