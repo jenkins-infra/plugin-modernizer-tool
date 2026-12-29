@@ -214,9 +214,7 @@ public class MigrateStaplerAndJavaxToJakartaTest implements RewriteTest {
     }
 
     @ParameterizedTest
-    @CsvSource(
-            delimiter = '|',
-            textBlock = """
+    @CsvSource(delimiter = '|', textBlock = """
                     '' | import hudson.util.*; | ChartUtil.generateGraph();
                     '' | '' | hudson.util.ChartUtil.generateGraph();
                     package hudson.util; | '' | ChartUtil.generateGraph();
@@ -270,8 +268,7 @@ public class MigrateStaplerAndJavaxToJakartaTest implements RewriteTest {
                         public class ChartUtil {}
                         """),
                 // language=java
-                java(
-                        """
+                java("""
                         %s
                         import javax.servlet.ServletException;
                         import org.kohsuke.stapler.StaplerRequest;
@@ -280,8 +277,7 @@ public class MigrateStaplerAndJavaxToJakartaTest implements RewriteTest {
                         class Example {
                             void graph(StaplerRequest request, StaplerResponse response) throws ServletException {}
                         }
-                        """.formatted(chartImport),
-                        """
+                        """.formatted(chartImport), """
                         %s
                         import jakarta.servlet.ServletException;
                         import org.kohsuke.stapler.StaplerRequest2;
