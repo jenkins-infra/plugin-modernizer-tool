@@ -1,12 +1,16 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
 import static io.jenkins.tools.pluginmodernizer.core.recipes.DeclarativeRecipesTest.collectRewriteTestDependencies;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.java.Assertions.java;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.openrewrite.java.JavaParser;
+import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 
 /**
@@ -111,7 +115,7 @@ public class MigrateAcegiSecurityToSpringSecurityTest implements RewriteTest {
                             List<GrantedAuthority> grantedAuthorties = new ArrayList<GrantedAuthority>();
                             @Override
                             public Collection<GrantedAuthority> getAuthorities() {
-                                return grantedAuthorties;
+                                return java.util.Arrays.asList(new SimpleGrantedAuthority("ROLE_USER"));
                             }
 
                             @Override
@@ -426,6 +430,580 @@ public class MigrateAcegiSecurityToSpringSecurityTest implements RewriteTest {
                             }
                         }
                         """));
+    }
+
+    @Test
+    void preserveConditionalGetAuthoritiesAndDoNotUseUnrelatedField() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.acegisecurity.GrantedAuthority;
+                        import org.acegisecurity.GrantedAuthorityImpl;
+                        import org.acegisecurity.userdetails.UserDetails;
+
+                        public class ConditionalAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> unrelatedCache = new ArrayList<>();
+                            private final boolean isAdmin;
+
+                            public ConditionalAuthorities(boolean isAdmin) {
+                                this.isAdmin = isAdmin;
+                            }
+
+                            @Override
+                            public GrantedAuthority[] getAuthorities() {
+                                if (isAdmin) {
+                                    return new GrantedAuthority[] { new GrantedAuthorityImpl("ROLE_ADMIN") };
+                                }
+                                return new GrantedAuthority[0];
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.springframework.security.core.GrantedAuthority;
+                        import org.springframework.security.core.authority.SimpleGrantedAuthority;
+                        import org.springframework.security.core.userdetails.UserDetails;
+                        import java.util.Collection;
+
+                        public class ConditionalAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> unrelatedCache = new ArrayList<>();
+                            private final boolean isAdmin;
+
+                            public ConditionalAuthorities(boolean isAdmin) {
+                                this.isAdmin = isAdmin;
+                            }
+
+                            @Override
+                            public Collection<GrantedAuthority> getAuthorities() {
+                                if (isAdmin) {
+                                    return java.util.Arrays.asList(new SimpleGrantedAuthority("ROLE_ADMIN"));
+                                }
+                                return List.of();
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """));
+    }
+
+    @Test
+    void migrateFieldBackedGetAuthoritiesToArray() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.acegisecurity.GrantedAuthority;
+                        import org.acegisecurity.userdetails.UserDetails;
+
+                        public class FieldBackedAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> authorities = new ArrayList<>();
+
+                            @Override
+                            public GrantedAuthority[] getAuthorities() {
+                                return authorities.toArray(new GrantedAuthority[0]);
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.springframework.security.core.GrantedAuthority;
+                        import org.springframework.security.core.userdetails.UserDetails;
+                        import java.util.Collection;
+
+                        public class FieldBackedAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> authorities = new ArrayList<>();
+
+                            @Override
+                            public Collection<GrantedAuthority> getAuthorities() {
+                                return authorities;
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """));
+    }
+
+    @Test
+    void migrateDynamicallyBuiltGetAuthoritiesWithoutDiscardingLogic() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.acegisecurity.GrantedAuthority;
+                        import org.acegisecurity.GrantedAuthorityImpl;
+                        import org.acegisecurity.userdetails.UserDetails;
+
+                        public class DynamicAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> unrelated = new ArrayList<>();
+                            private final List<String> roles;
+
+                            public DynamicAuthorities(List<String> roles) {
+                                this.roles = roles;
+                            }
+
+                            @Override
+                            public GrantedAuthority[] getAuthorities() {
+                                List<GrantedAuthority> result = new ArrayList<>();
+                                for (String role : roles) {
+                                    result.add(new GrantedAuthorityImpl(role));
+                                }
+                                return result.toArray(new GrantedAuthority[0]);
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.springframework.security.core.GrantedAuthority;
+                        import org.springframework.security.core.authority.SimpleGrantedAuthority;
+                        import org.springframework.security.core.userdetails.UserDetails;
+                        import java.util.Collection;
+
+                        public class DynamicAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> unrelated = new ArrayList<>();
+                            private final List<String> roles;
+
+                            public DynamicAuthorities(List<String> roles) {
+                                this.roles = roles;
+                            }
+
+                            @Override
+                            public Collection<GrantedAuthority> getAuthorities() {
+                                List<GrantedAuthority> result = new ArrayList<>();
+                                for (String role : roles) {
+                                    result.add(new SimpleGrantedAuthority(role));
+                                }
+                                return result;
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """));
+    }
+
+    @Test
+    void convertEmptyGrantedAuthorityArrayInitializerWithoutListImport() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import org.acegisecurity.GrantedAuthority;
+                        import org.acegisecurity.userdetails.UserDetails;
+
+                        public class EmptyInitAuthorities implements UserDetails {
+                            @Override
+                            public GrantedAuthority[] getAuthorities() {
+                                return new GrantedAuthority[] {};
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import org.springframework.security.core.GrantedAuthority;
+                        import org.springframework.security.core.userdetails.UserDetails;
+                        import java.util.Collection;
+
+                        public class EmptyInitAuthorities implements UserDetails {
+                            @Override
+                            public Collection<GrantedAuthority> getAuthorities() {
+                                return java.util.List.of();
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """));
+    }
+
+    @Test
+    void preserveSideEffectingToArrayArgument() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.acegisecurity.GrantedAuthority;
+                        import org.acegisecurity.userdetails.UserDetails;
+
+                        public class SideEffectToArrayAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> authorities = new ArrayList<>();
+
+                            private GrantedAuthority[] prepareBuffer() {
+                                return new GrantedAuthority[0];
+                            }
+
+                            @Override
+                            public GrantedAuthority[] getAuthorities() {
+                                return authorities.toArray(prepareBuffer());
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.springframework.security.core.GrantedAuthority;
+                        import org.springframework.security.core.userdetails.UserDetails;
+                        import java.util.Collection;
+
+                        public class SideEffectToArrayAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> authorities = new ArrayList<>();
+
+                            private GrantedAuthority[] prepareBuffer() {
+                                return new GrantedAuthority[0];
+                            }
+
+                            @Override
+                            public Collection<GrantedAuthority> getAuthorities() {
+                                return authorities.toArray(prepareBuffer());
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """));
+    }
+
+    @Test
+    void doNotTreatShadowedLocalVariableAsAuthorityField() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.acegisecurity.GrantedAuthority;
+                        import org.acegisecurity.userdetails.UserDetails;
+
+                        public class ShadowedAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> authorities = new ArrayList<>();
+
+                            @Override
+                            public GrantedAuthority[] getAuthorities() {
+                                List<String> authorities = new ArrayList<>();
+                                return authorities.toArray(new GrantedAuthority[0]);
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.springframework.security.core.GrantedAuthority;
+                        import org.springframework.security.core.userdetails.UserDetails;
+                        import java.util.Collection;
+
+                        public class ShadowedAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> authorities = new ArrayList<>();
+
+                            @Override
+                            public Collection<GrantedAuthority> getAuthorities() {
+                                List<String> authorities = new ArrayList<>();
+                                return authorities.toArray(new GrantedAuthority[0]);
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """));
+    }
+
+    @Test
+    void doNotTransformParameterizedGetAuthoritiesOverload() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import org.acegisecurity.GrantedAuthority;
+
+                        public class OverloadedAuthorities {
+                            public GrantedAuthority[] getAuthorities(String scope) {
+                                return new GrantedAuthority[0];
+                            }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import org.springframework.security.core.GrantedAuthority;
+
+                        public class OverloadedAuthorities {
+                            public GrantedAuthority[] getAuthorities(String scope) {
+                                return new GrantedAuthority[0];
+                            }
+                        }
+                        """));
+    }
+
+    @Test
+    void doNotSimplifyToArrayWithSubtypeArrayArgument() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.acegisecurity.GrantedAuthority;
+                        import org.acegisecurity.GrantedAuthorityImpl;
+                        import org.acegisecurity.userdetails.UserDetails;
+
+                        public class SubtypeArrayAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> authorities = new ArrayList<>();
+
+                            @Override
+                            public GrantedAuthority[] getAuthorities() {
+                                return authorities.toArray(new GrantedAuthorityImpl[0]);
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import java.util.ArrayList;
+                        import java.util.List;
+                        import org.springframework.security.core.GrantedAuthority;
+                        import org.springframework.security.core.authority.SimpleGrantedAuthority;
+                        import org.springframework.security.core.userdetails.UserDetails;
+                        import java.util.Collection;
+
+                        public class SubtypeArrayAuthorities implements UserDetails {
+                            private final List<GrantedAuthority> authorities = new ArrayList<>();
+
+                            @Override
+                            public Collection<GrantedAuthority> getAuthorities() {
+                                return authorities.toArray(new SimpleGrantedAuthority[0]);
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """));
+    }
+
+    @Test
+    void generatedQualifiedInvocationsUseCanonicalFieldAccessAst() {
+        MethodMatcher listOfMatcher = new MethodMatcher("java.util.List of()");
+        MethodMatcher arraysAsListMatcher = new MethodMatcher("java.util.Arrays asList(..)");
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import org.acegisecurity.GrantedAuthority;
+                        import org.acegisecurity.GrantedAuthorityImpl;
+                        import org.acegisecurity.userdetails.UserDetails;
+
+                        public class CanonicalAstAuthorities implements UserDetails {
+                            private final boolean isAdmin;
+
+                            public CanonicalAstAuthorities(boolean isAdmin) {
+                                this.isAdmin = isAdmin;
+                            }
+
+                            @Override
+                            public GrantedAuthority[] getAuthorities() {
+                                if (isAdmin) {
+                                    return new GrantedAuthority[] { new GrantedAuthorityImpl("ROLE_ADMIN") };
+                                }
+                                return new GrantedAuthority[] {};
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import org.springframework.security.core.GrantedAuthority;
+                        import org.springframework.security.core.authority.SimpleGrantedAuthority;
+                        import org.springframework.security.core.userdetails.UserDetails;
+                        import java.util.Collection;
+
+                        public class CanonicalAstAuthorities implements UserDetails {
+                            private final boolean isAdmin;
+
+                            public CanonicalAstAuthorities(boolean isAdmin) {
+                                this.isAdmin = isAdmin;
+                            }
+
+                            @Override
+                            public Collection<GrantedAuthority> getAuthorities() {
+                                if (isAdmin) {
+                                    return java.util.Arrays.asList(new SimpleGrantedAuthority("ROLE_ADMIN"));
+                                }
+                                return java.util.List.of();
+                            }
+
+                            @Override public String getPassword() { return ""; }
+                            @Override public String getUsername() { return ""; }
+                            @Override public boolean isAccountNonExpired() { return true; }
+                            @Override public boolean isAccountNonLocked() { return true; }
+                            @Override public boolean isCredentialsNonExpired() { return true; }
+                            @Override public boolean isEnabled() { return true; }
+                        }
+                        """,
+                        spec -> spec.afterRecipe(cu -> {
+                            J.MethodDeclaration getAuthorities = cu.getClasses().getFirst().getBody().getStatements()
+                                    .stream()
+                                    .filter(J.MethodDeclaration.class::isInstance)
+                                    .map(J.MethodDeclaration.class::cast)
+                                    .filter(md -> "getAuthorities".equals(md.getSimpleName()))
+                                    .findFirst()
+                                    .orElseThrow();
+                            J.If ifStmt = (J.If) getAuthorities.getBody().getStatements().get(0);
+                            J.Return adminReturn = (J.Return) ((J.Block) ifStmt.getThenPart())
+                                    .getStatements()
+                                    .getFirst();
+                            J.MethodInvocation asListCall =
+                                    assertInstanceOf(J.MethodInvocation.class, adminReturn.getExpression());
+                            assertInstanceOf(J.FieldAccess.class, asListCall.getSelect());
+                            assertTrue(arraysAsListMatcher.matches(asListCall));
+
+                            J.Return emptyReturn = (J.Return) getAuthorities.getBody().getStatements().get(1);
+                            J.MethodInvocation listOfCall =
+                                    assertInstanceOf(J.MethodInvocation.class, emptyReturn.getExpression());
+                            assertInstanceOf(J.FieldAccess.class, listOfCall.getSelect());
+                            assertTrue(listOfMatcher.matches(listOfCall));
+                        })));
     }
 
     @Test

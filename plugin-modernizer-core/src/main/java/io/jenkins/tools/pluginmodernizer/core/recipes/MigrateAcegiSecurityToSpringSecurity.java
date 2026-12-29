@@ -3,9 +3,11 @@ package io.jenkins.tools.pluginmodernizer.core.recipes;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
@@ -23,6 +25,7 @@ import org.openrewrite.java.tree.JLeftPadded;
 import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.marker.Markers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -131,6 +134,7 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                     }
                 }
 
+                getCursor().putMessage("hasListImport", hasJavaUtilListImport(cu));
                 return super.visitCompilationUnit(cu, ctx);
             }
 
@@ -171,7 +175,9 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                 // Collection<GrantedAuthority>
                 // Identify methods named `getAuthorities()`
                 J.ClassDeclaration enclosingClass = getCursor().firstEnclosing(J.ClassDeclaration.class);
-                if ("getAuthorities".equals(method.getSimpleName())) {
+                if ("getAuthorities".equals(method.getSimpleName())
+                        && hasNoParameters(method)
+                        && method.getReturnTypeExpression() != null) {
                     JavaType returnType = method.getReturnTypeExpression().getType();
 
                     // Check if the return type is an array of `GrantedAuthority`
@@ -210,98 +216,53 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                                 typeParametersContainer,
                                 JavaType.buildType("java.util.Collection")));
 
-                        //                         Modify method body to return the list directly
+                        // Safely migrate method body without discarding existing authorization logic
                         if (method.getBody() != null
                                 && !method.getBody().getStatements().isEmpty()) {
-                            String grantedAuthoritiesFieldName = null;
-                            assert enclosingClass != null;
-                            for (J.VariableDeclarations field : enclosingClass.getBody().getStatements().stream()
-                                    .filter(J.VariableDeclarations.class::isInstance)
-                                    .map(J.VariableDeclarations.class::cast)
-                                    .toList()) {
-                                if (field.getTypeExpression() != null
-                                        && field.getTypeExpression().getType() instanceof JavaType.Parameterized
-                                        && ((JavaType.Parameterized) field.getTypeExpression()
-                                                        .getType())
-                                                .getType()
-                                                .toString()
-                                                .equals("java.util.List")
-                                        && ((JavaType.Parameterized) field.getTypeExpression()
-                                                        .getType())
-                                                .getTypeParameters()
-                                                .get(0)
-                                                .toString()
-                                                .equals("org.springframework.security.core.GrantedAuthority")) {
-                                    grantedAuthoritiesFieldName =
-                                            field.getVariables().get(0).getSimpleName();
-                                    break;
+                            boolean hasListImport = Boolean.TRUE.equals(
+                                    getCursor().getNearestMessage("hasListImport"));
+                            Set<String> grantedAuthorityFields = new HashSet<>();
+                            if (enclosingClass != null) {
+                                for (J.VariableDeclarations field : enclosingClass.getBody().getStatements().stream()
+                                        .filter(J.VariableDeclarations.class::isInstance)
+                                        .map(J.VariableDeclarations.class::cast)
+                                        .toList()) {
+                                    if (isGrantedAuthorityListType(
+                                            field.getTypeExpression() != null
+                                                    ? field.getTypeExpression().getType()
+                                                    : null)) {
+                                        for (J.VariableDeclarations.NamedVariable var : field.getVariables()) {
+                                            grantedAuthorityFields.add(var.getSimpleName());
+                                        }
+                                    }
                                 }
                             }
+                            J.Block updatedBody = (J.Block) new JavaIsoVisitor<ExecutionContext>() {
+                                @Override
+                                public J.Lambda visitLambda(J.Lambda lambda, ExecutionContext executionContext) {
+                                    return lambda;
+                                }
 
-                            if (grantedAuthoritiesFieldName != null) {
-                                method = method.withBody(method.getBody()
-                                        .withStatements(Collections.singletonList(new J.Return(
-                                                UUID.randomUUID(),
-                                                Space.format("\n" + " ".repeat(8)),
-                                                Markers.EMPTY,
-                                                new J.Identifier(
-                                                        UUID.randomUUID(),
-                                                        Space.SINGLE_SPACE,
-                                                        Markers.EMPTY,
-                                                        Collections.emptyList(),
-                                                        grantedAuthoritiesFieldName,
-                                                        JavaType.buildType("java.util.List"),
-                                                        null)))));
-                            } else {
-                                method = method.withBody(method.getBody()
-                                        .withStatements(method.getBody().getStatements().stream()
-                                                .map(statement -> {
-                                                    // Check if the statement is a return statement with `new
-                                                    // GrantedAuthority[0]`
-                                                    if (statement instanceof J.Return) {
-                                                        J.Return returnStatement = (J.Return) statement;
-                                                        if (returnStatement.getExpression() instanceof J.Ternary) {
-                                                            J.Ternary ternaryExpression =
-                                                                    (J.Ternary) returnStatement.getExpression();
-                                                            if (ternaryExpression.getFalsePart()
-                                                                    instanceof J.NewArray) {
-                                                                J.NewArray newArrayExpression =
-                                                                        (J.NewArray) ternaryExpression.getFalsePart();
-                                                                if (newArrayExpression
-                                                                                .getType()
-                                                                                .toString()
-                                                                                .contains("GrantedAuthority[]")
-                                                                        && newArrayExpression
-                                                                                .getDimensions()
-                                                                                .get(0)
-                                                                                .toString()
-                                                                                .contains("[0]")) {
-                                                                    LOG.info(
-                                                                            "Found `new GrantedAuthority[0]` inside a ternary expression in getAuthorities method");
-                                                                    // Replace `new GrantedAuthority[0]` with
-                                                                    // `List.of()` in the ternary expression
-                                                                    ternaryExpression = ternaryExpression.withFalsePart(
-                                                                            new J.Identifier(
-                                                                                    UUID.randomUUID(),
-                                                                                    Space.SINGLE_SPACE,
-                                                                                    Markers.EMPTY,
-                                                                                    Collections.emptyList(),
-                                                                                    "List.of()",
-                                                                                    JavaType.buildType(
-                                                                                            "java.util.List"),
-                                                                                    null));
-                                                                }
-                                                            }
-                                                            return returnStatement.withExpression(
-                                                                    ternaryExpression); // Update the return statement
-                                                            // with the modified ternary
-                                                        }
-                                                    }
-                                                    return statement; // Return the unchanged statement if it's not a
-                                                    // `new GrantedAuthority[0]`
-                                                })
-                                                .collect(Collectors.toList())));
-                            }
+                                @Override
+                                public J.ClassDeclaration visitClassDeclaration(
+                                        J.ClassDeclaration classDecl, ExecutionContext executionContext) {
+                                    return classDecl;
+                                }
+
+                                @Override
+                                public J.Return visitReturn(J.Return returnStatement, ExecutionContext executionContext) {
+                                    Expression expr = returnStatement.getExpression();
+                                    if (expr != null) {
+                                        Expression converted = convertAuthorityReturnExpression(
+                                                expr, getCursor(), grantedAuthorityFields, hasListImport);
+                                        if (converted != expr) {
+                                            return returnStatement.withExpression(converted);
+                                        }
+                                    }
+                                    return returnStatement;
+                                }
+                            }.visitNonNull(method.getBody(), ctx, getCursor());
+                            method = method.withBody(updatedBody);
                         }
                     }
                 }
@@ -381,6 +342,140 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                             .addClasspathEntry(
                                     Path.of("target/openrewrite-jars").resolve("jenkins-core-2.497.jar")))
                     .build();
+
+            private static boolean hasNoParameters(J.MethodDeclaration method) {
+                List<Statement> params = method.getParameters();
+                return params.isEmpty() || (params.size() == 1 && params.get(0) instanceof J.Empty);
+            }
+
+            private static boolean hasJavaUtilListImport(J.CompilationUnit cu) {
+                return cu.getImports().stream().anyMatch(imp -> {
+                    if (imp.isStatic()) {
+                        return false;
+                    }
+                    String name = imp.getQualid().printTrimmed().trim();
+                    return "java.util.List".equals(name) || "java.util.*".equals(name);
+                });
+            }
+
+            private boolean isGrantedAuthorityListType(JavaType type) {
+                if (!(type instanceof JavaType.Parameterized parameterized)) {
+                    return false;
+                }
+                if (parameterized.getType() == null || parameterized.getTypeParameters().isEmpty()) {
+                    return false;
+                }
+                String rawType = parameterized.getType().toString();
+                String elementType = parameterized.getTypeParameters().get(0).toString();
+                return ("java.util.List".equals(rawType) || "java.util.Collection".equals(rawType))
+                        && ("org.springframework.security.core.GrantedAuthority".equals(elementType)
+                                || "org.acegisecurity.GrantedAuthority".equals(elementType));
+            }
+
+            private static boolean isEmptyArrayInitializer(List<Expression> initializer) {
+                return initializer != null
+                        && initializer.stream().allMatch(J.Empty.class::isInstance);
+            }
+
+            private static boolean isGrantedAuthorityType(JavaType type) {
+                if (type == null) {
+                    return false;
+                }
+                String name = type.toString();
+                return "org.springframework.security.core.GrantedAuthority".equals(name)
+                        || "org.acegisecurity.GrantedAuthority".equals(name);
+            }
+
+            private static boolean isEmptyGrantedAuthorityArrayArg(Expression arg) {
+                if (!(arg instanceof J.NewArray newArray)) {
+                    return false;
+                }
+                if (!(newArray.getType() instanceof JavaType.Array arrayType)
+                        || !isGrantedAuthorityType(arrayType.getElemType())) {
+                    return false;
+                }
+                boolean emptyInitializer = isEmptyArrayInitializer(newArray.getInitializer());
+                boolean zeroDimension = !newArray.getDimensions().isEmpty()
+                        && newArray.getDimensions().get(0).toString().contains("[0]");
+                return emptyInitializer || zeroDimension;
+            }
+
+            private Expression convertAuthorityReturnExpression(
+                    Expression expr,
+                    Cursor parentCursor,
+                    Set<String> grantedAuthorityFields,
+                    boolean hasListImport) {
+                if (expr instanceof J.Ternary ternary) {
+                    Cursor ternaryCursor = new Cursor(parentCursor, ternary);
+                    Expression truePart = convertAuthorityReturnExpression(
+                            ternary.getTruePart(), ternaryCursor, grantedAuthorityFields, hasListImport);
+                    Expression falsePart = convertAuthorityReturnExpression(
+                            ternary.getFalsePart(), ternaryCursor, grantedAuthorityFields, hasListImport);
+                    if (truePart != ternary.getTruePart() || falsePart != ternary.getFalsePart()) {
+                        return ternary.withTruePart(truePart).withFalsePart(falsePart);
+                    }
+                    return ternary;
+                }
+                if (expr instanceof J.MethodInvocation mi
+                        && "toArray".equals(mi.getSimpleName())
+                        && mi.getSelect() != null
+                        && mi.getArguments().size() == 1
+                        && isEmptyGrantedAuthorityArrayArg(mi.getArguments().get(0))
+                        && isAuthorityCollectionSelect(mi.getSelect(), grantedAuthorityFields)) {
+                    return mi.getSelect().withPrefix(mi.getPrefix());
+                }
+                if (expr instanceof J.NewArray newArray
+                        && newArray.getType() != null
+                        && newArray.getType().toString().contains("GrantedAuthority[]")) {
+                    Cursor arrayCursor = new Cursor(parentCursor, newArray);
+                    if (newArray.getInitializer() != null && !isEmptyArrayInitializer(newArray.getInitializer())) {
+                        List<Expression> init = newArray.getInitializer();
+                        String placeholders = String.join(", ", Collections.nCopies(init.size(), "#{any()}"));
+                        JavaTemplate asListTemplate = JavaTemplate.builder(
+                                        "java.util.Arrays.asList(" + placeholders + ")")
+                                .contextSensitive()
+                                .build();
+                        Expression result = asListTemplate.apply(
+                                arrayCursor,
+                                newArray.getCoordinates().replace(),
+                                init.toArray(Object[]::new));
+                        return result.withPrefix(newArray.getPrefix());
+                    }
+                    boolean emptyInitializer = isEmptyArrayInitializer(newArray.getInitializer());
+                    boolean zeroDimension = !newArray.getDimensions().isEmpty()
+                            && newArray.getDimensions().get(0).toString().contains("[0]");
+                    if (emptyInitializer || zeroDimension) {
+                        LOG.info("Found empty GrantedAuthority array in getAuthorities method");
+                        JavaTemplate emptyListTemplate = hasListImport
+                                ? JavaTemplate.builder("List.of()")
+                                        .imports("java.util.List")
+                                        .contextSensitive()
+                                        .build()
+                                : JavaTemplate.builder("java.util.List.of()")
+                                        .contextSensitive()
+                                        .build();
+                        Expression result = emptyListTemplate.apply(
+                                arrayCursor, newArray.getCoordinates().replace());
+                        return result.withPrefix(newArray.getPrefix());
+                    }
+                }
+                return expr;
+            }
+
+            private boolean isAuthorityCollectionSelect(Expression select, Set<String> grantedAuthorityFields) {
+                if (select.getType() != null) {
+                    return isGrantedAuthorityListType(select.getType());
+                }
+                if (select instanceof J.Identifier ident) {
+                    return grantedAuthorityFields.contains(ident.getSimpleName());
+                }
+                if (select instanceof J.FieldAccess fa
+                        && fa.getTarget() instanceof J.Identifier target
+                        && "this".equals(target.getSimpleName())) {
+                    return grantedAuthorityFields.contains(fa.getSimpleName());
+                }
+                return false;
+            }
 
             private J.CompilationUnit addImportIfNotExists(J.CompilationUnit cu, String className, String packageName) {
                 boolean importExists = cu.getImports().stream().anyMatch(anImport -> (packageName + "." + className)
