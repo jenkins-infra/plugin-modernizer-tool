@@ -244,8 +244,13 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
             return new JavaVisitor<ExecutionContext>() {
                 @Override
                 public J visitFieldAccess(J.FieldAccess access, ExecutionContext ctx) {
-                    if (access.getTarget() instanceof J.Identifier target
-                            && ("this".equals(target.getSimpleName()) || "super".equals(target.getSimpleName()))
+                    Expression target = access.getTarget();
+                    String receiver = target instanceof J.Identifier identifier
+                            ? identifier.getSimpleName()
+                            : target instanceof J.FieldAccess qualified
+                                    ? qualified.getName().getSimpleName()
+                                    : null;
+                    if (("this".equals(receiver) || "super".equals(receiver))
                             && rule.field().equals(access.getName().getFieldType())) {
                         return access.getName()
                                 .withSimpleName(jenkinsRuleFieldName)

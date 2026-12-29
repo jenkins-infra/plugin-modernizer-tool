@@ -15,6 +15,56 @@ import org.openrewrite.test.RewriteTest;
 @Execution(ExecutionMode.CONCURRENT)
 public class AnnotateWithJenkinsTest implements RewriteTest {
     @Test
+    void replacesQualifiedOuterRuleReference() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            @Test
+                            public void check() {
+                                class Check {
+                                    void run() {
+                                        org.junit.Assert.assertNotNull(MyTest.this.jr);
+                                    }
+                                }
+                                new Check().run();
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            @Test
+                            public void check(JenkinsRule jr) {
+                                class Check {
+                                    void run() {
+                                        org.junit.Assert.assertNotNull(jr);
+                                    }
+                                }
+                                new Check().run();
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void avoidsCollisionWithExistingParameter() {
         rewriteRun(
                 spec -> {
