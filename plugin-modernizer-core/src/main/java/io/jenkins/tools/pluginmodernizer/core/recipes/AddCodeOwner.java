@@ -4,15 +4,14 @@ import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 
+import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Scanner;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
@@ -36,8 +35,6 @@ import org.openrewrite.text.PlainTextVisitor;
  * listed in rewrite-jenkins {@code teams.properties}.
  */
 public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
-
-    private static final String FILE_PATH = ".github/CODEOWNERS";
 
     @Option(
             displayName = "Plugin artifact ID",
@@ -73,10 +70,11 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
             public Tree visit(@Nullable Tree tree, ExecutionContext ctx, Cursor parent) {
                 SourceFile sourceFile = (SourceFile) requireNonNull(tree);
                 Path sourcePath = sourceFile.getSourcePath();
-                if (sourcePath != null) {
-                    Path fileNamePath = sourcePath.getFileName();
-                    if (fileNamePath != null && "CODEOWNERS".equals(fileNamePath.toString())) {
-                        acc.foundFile = true;
+                if (sourcePath != null && ArchetypeCommonFile.CODEOWNERS.same(sourcePath)) {
+                    List<Path> orderedPaths = List.copyOf(ArchetypeCommonFile.CODEOWNERS.getPaths());
+                    if (acc.codeownersPath == null
+                            || orderedPaths.indexOf(sourcePath) < orderedPaths.indexOf(acc.codeownersPath)) {
+                        acc.codeownersPath = sourcePath;
                     }
                 }
                 return sourceFile;
@@ -86,27 +84,27 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
 
     @Override
     public Collection<SourceFile> generate(Scanned acc, ExecutionContext ctx) {
-        if (acc.foundFile || !acc.hasValidTeamName()) {
+        if (acc.codeownersPath != null || !acc.hasValidTeamName()) {
             return emptyList();
         }
         PlainTextParser parser = new PlainTextParser();
         String line = "* " + acc.teamName() + "\n";
         return parser.parse(line)
-                .map(brandNewFile -> (PlainText) brandNewFile.withSourcePath(Paths.get(FILE_PATH)))
+                .map(brandNewFile -> (PlainText) brandNewFile.withSourcePath(ArchetypeCommonFile.CODEOWNERS.getPath()))
                 .collect(toList());
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Scanned acc) {
-        return Preconditions.check(acc.hasValidTeamName(), new PlainTextVisitor<>() {
+        return Preconditions.check(acc.codeownersPath != null && acc.hasValidTeamName(), new PlainTextVisitor<>() {
             @Override
             public PlainText visitText(PlainText plainText, ExecutionContext ctx) {
-                if (!Paths.get(FILE_PATH).equals(plainText.getSourcePath())) {
+                if (acc.codeownersPath == null || !acc.codeownersPath.equals(plainText.getSourcePath())) {
                     return plainText;
                 }
                 String text = plainText.getText();
                 if (acc.presentIn(text)) {
-                    return plainText;
+                    return moveToStandardPath(plainText);
                 }
                 boolean endsWithNewLine = text.endsWith("\n");
                 List<String> lines = new LinkedList<>();
@@ -133,10 +131,15 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
                     if (endsWithNewLine) {
                         updated += "\n";
                     }
-                    return plainText.withText(updated);
+                    return moveToStandardPath(plainText.withText(updated));
                 }
             }
         });
+    }
+
+    private static PlainText moveToStandardPath(PlainText plainText) {
+        Path targetPath = ArchetypeCommonFile.CODEOWNERS.getPath();
+        return targetPath.equals(plainText.getSourcePath()) ? plainText : plainText.withSourcePath(targetPath);
     }
 
     static String teamNameForArtifactId(String artifactId) {
@@ -152,24 +155,27 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
 
     public static class Scanned {
         private final String artifactId;
-        boolean foundFile;
+
+        @Nullable
+        Path codeownersPath;
 
         public Scanned(String artifactId) {
             this.artifactId = artifactId;
         }
 
+        /**
+         * Check if the team already owns all files, alone or together with other owners
+         * @param text The content of the CODEOWNERS file
+         * @return True if a {@code *} rule lists the team
+         */
         boolean presentIn(String text) {
-            Pattern p = Pattern.compile("^\\*\\s+" + Pattern.quote(teamName()) + "\\s*$");
-            try (Scanner s = new Scanner(text)) {
-                while (s.hasNextLine()) {
-                    String line = s.nextLine();
-                    Matcher matcher = p.matcher(line);
-                    if (matcher.matches()) {
-                        return true;
-                    }
-                }
-                return false;
-            }
+            String teamName = teamName();
+            return text.lines()
+                    // Ignore comments, including the ones after the owners
+                    .map(line -> line.split("#", 2)[0].trim().split("\\s+"))
+                    .filter(rule -> "*".equals(rule[0]))
+                    .flatMap(rule -> Arrays.stream(rule).skip(1))
+                    .anyMatch(teamName::equalsIgnoreCase);
         }
 
         String teamName() {

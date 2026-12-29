@@ -115,6 +115,24 @@ public class AddThrowsExceptionWhereAssertThrowsTest implements RewriteTest {
     }
 
     @Test
+    void preservesThrowsThrowableWhenUsingAssertThrows() {
+        rewriteRun(spec -> spec.recipe(new AddThrowsExceptionWhereAssertThrows()), java("""
+                        import static org.junit.jupiter.api.Assertions.assertThrows;
+                        import org.junit.jupiter.api.Test;
+
+                        class ExampleTest {
+                            @Test
+                            void testSomething() throws Throwable {
+                                assertThrows(Exception.class, () -> {});
+                                throw new CustomThrowable();
+                            }
+
+                            static class CustomThrowable extends Throwable {}
+                        }
+                        """));
+    }
+
+    @Test
     void shouldAddThrowsExceptionAlongWithExistingThrowsByReplacingIt() {
         rewriteRun(
                 spec -> spec.recipe(new AddThrowsExceptionWhereAssertThrows()),
@@ -144,6 +162,29 @@ public class AddThrowsExceptionWhereAssertThrowsTest implements RewriteTest {
                                   //someMethod();
                                 });
                             }
+                        }
+                        """));
+    }
+
+    @Test
+    void shouldPreserveThrowsThrowable() {
+        rewriteRun(
+                spec -> spec.recipe(new AddThrowsExceptionWhereAssertThrows()),
+                // language=java
+                java("""
+                        import static org.junit.jupiter.api.Assertions.assertThrows;
+                        import org.junit.jupiter.api.Test;
+
+                        public class MyTest {
+                            @Test
+                            public void testSomething() throws Throwable {
+                                assertThrows(Exception.class, () -> {
+                                  //someMethod();
+                                });
+                                throw new CustomThrowable();
+                            }
+
+                            static class CustomThrowable extends Throwable {}
                         }
                         """));
     }

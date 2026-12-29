@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -31,12 +32,17 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import org.eclipse.jgit.api.CloneCommand;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.ResetCommand;
+import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.transport.CredentialsProvider;
+import org.eclipse.jgit.transport.RefSpec;
+import org.eclipse.jgit.transport.URIish;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -79,6 +85,9 @@ public class GHServiceTest {
 
     @TempDir
     private Path sshDir;
+
+    @TempDir
+    private Path remoteDir;
 
     /**
      * Tested instance
@@ -806,6 +815,37 @@ public class GHServiceTest {
     }
 
     @Test
+    public void shouldNotDeleteForkWhenPullRequestCheckFails() throws Exception {
+
+        // Mock
+        doReturn("fake-owner").when(config).getGithubOwner();
+        GHRepository repository = Mockito.mock(GHRepository.class);
+        GHRepository fork = Mockito.mock(GHRepository.class);
+        GHMyself myself = Mockito.mock(GHMyself.class);
+        GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
+
+        // Only reached if the fork is about to be deleted
+        lenient().doReturn(true).when(fork).isFork();
+        lenient().doReturn("fake-owner").when(fork).getOwnerName();
+        lenient().doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
+        doReturn("fake-repo").when(plugin).getRepositoryName();
+        doReturn(myself).when(github).getMyself();
+        doReturn(fork).when(myself).getRepository(eq("fake-repo"));
+        doReturn(repository).when(plugin).getRemoteRepository(eq(service));
+        doReturn(fork).when(plugin).getRemoteForkRepository(eq(service));
+        doReturn(prQuery).when(repository).queryPullRequests();
+        doReturn(prQuery).when(prQuery).state(eq(GHIssueState.OPEN));
+        doReturn(prQueryList).when(prQuery).list();
+        doThrow(new IOException("timeout")).when(prQueryList).toList();
+
+        // Test
+        service.deleteFork(plugin);
+        verify(fork, never()).delete();
+        verify(plugin).raiseLastError();
+    }
+
+    @Test
     public void shouldNotDeleteRepoIfNotAFork() throws Exception {
 
         // Mock
@@ -1254,6 +1294,54 @@ public class GHServiceTest {
 
         // Test
         service.openPullRequest(plugin, RepoType.PLUGIN);
+    }
+
+    @Test
+    public void shouldFailWhenPushIsRejected() throws Exception {
+        // The remote refuses the update, like GitHub does for a workflow file without the workflow scope
+        try (Git remote =
+                Git.init().setBare(true).setDirectory(remoteDir.toFile()).call()) {
+            StoredConfig remoteConfig = remote.getRepository().getConfig();
+            remoteConfig.setBoolean("receive", null, "denynonfastforwards", true);
+            remoteConfig.save();
+        }
+        String branch = "plugin-modernizer/recipe1";
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            git.remoteAdd()
+                    .setName("origin")
+                    .setUri(new URIish(remoteDir.toUri().toString()))
+                    .call();
+            Files.writeString(pluginDir.resolve("a.txt"), "a");
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage("initial").setSign(false).call();
+            // Branch of an earlier run is on the remote
+            git.checkout().setCreateBranch(true).setName(branch).call();
+            Files.writeString(pluginDir.resolve("a.txt"), "old");
+            git.commit().setAll(true).setMessage("old run").setSign(false).call();
+            git.push()
+                    .setRemote("origin")
+                    .setRefSpecs(new RefSpec(branch + ":" + branch))
+                    .call();
+            // The new run starts again from main
+            git.reset().setMode(ResetCommand.ResetType.HARD).setRef("main").call();
+            Files.writeString(pluginDir.resolve("a.txt"), "new");
+            git.commit().setAll(true).setMessage("new run").setSign(false).call();
+        }
+
+        Recipe recipe = Mockito.mock(Recipe.class);
+        doReturn(recipe).when(config).getRecipe();
+        doReturn("recipe1").when(recipe).getName();
+        doReturn(true).when(plugin).hasCommits();
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+        doThrow(new PluginProcessingException("rejected", plugin)).when(plugin).raiseLastError();
+
+        assertThrows(PluginProcessingException.class, () -> service.pushChanges(plugin, RepoType.PLUGIN));
+
+        verify(plugin).addError(anyString());
+        verify(plugin, never()).withChangesPushed();
     }
 
     @Test

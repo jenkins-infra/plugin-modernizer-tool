@@ -223,6 +223,7 @@ public class PluginMetadata extends CacheEntry<PluginMetadata> {
             platforms = new ArrayList<>();
         }
         if (jdkVersions != null) {
+            platforms.removeIf(PlatformConfig::implicit);
             platforms.addAll(jdkVersions.stream()
                     .filter(Objects::nonNull)
                     .map(jdk -> new PlatformConfig(Platform.UNKNOWN, jdk, null, true))

@@ -96,12 +96,13 @@ public class ReplaceLibrariesWithApiPlugin extends Recipe {
                             if (found == null) {
                                 continue;
                             }
+                            String scope = tag.getChildValue("scope").orElse(null);
                             doAfterVisit(new AddDependencyVisitor(
                                     pluginGroupId,
                                     pluginArtifactId,
                                     pluginVersion,
                                     null,
-                                    null,
+                                    scope,
                                     true,
                                     null,
                                     null,

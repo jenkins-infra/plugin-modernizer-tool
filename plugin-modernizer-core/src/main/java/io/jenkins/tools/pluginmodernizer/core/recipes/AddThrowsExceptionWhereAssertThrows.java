@@ -67,11 +67,26 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
                                 "Found assertThrows for method {} in class {}",
                                 method.getSimpleName(),
                                 method.getMethodType().getDeclaringType().getFullyQualifiedName());
+                        if (declaresThrowable(method)) {
+                            return method;
+                        }
                         // Check if 'throws Exception' is already present
                         if (method.getThrows() == null
                                 || method.getThrows().stream()
                                         .noneMatch(t -> t.getType() != null
                                                 && t.getType().toString().equals("java.lang.Exception"))) {
+                            // Replacing Throwable with Exception can make a method uncompilable when it throws a
+                            // checked type that extends Throwable directly.
+                            if (method.getThrows() != null
+                                    && method.getThrows().stream()
+                                            .anyMatch(t -> t.getType() != null
+                                                    && (t.getType().toString().equals("java.lang.Throwable")
+                                                            || t.toString().equals("Throwable")))) {
+                                LOG.warn(
+                                        "Preserving existing 'throws Throwable' on method {} because replacing it with 'throws Exception' could make the method uncompilable.",
+                                        method.getSimpleName());
+                                return method;
+                            }
                             // Add 'throws Exception'
                             List<NameTree> newThrows = new ArrayList<>();
                             newThrows.add(new JRightPadded<>(
@@ -96,6 +111,19 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
                     }
                 }
                 return method;
+            }
+
+            private boolean declaresThrowable(J.MethodDeclaration method) {
+                if (method.getThrows() == null) {
+                    return false;
+                }
+                return method.getThrows().stream().anyMatch(type -> {
+                    if (type instanceof J.Identifier identifier && "Throwable".equals(identifier.getSimpleName())) {
+                        return true;
+                    }
+                    return type.getType() != null
+                            && "java.lang.Throwable".equals(type.getType().toString());
+                });
             }
 
             private boolean containsAssertThrows(J.MethodDeclaration method) {

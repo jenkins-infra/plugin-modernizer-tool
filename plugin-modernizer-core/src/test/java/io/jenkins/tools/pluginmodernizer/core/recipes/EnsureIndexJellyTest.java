@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.java.Assertions.srcMainResources;
 import static org.openrewrite.maven.Assertions.pomXml;
@@ -25,6 +26,72 @@ public class EnsureIndexJellyTest implements RewriteTest {
                 text("jelly", sourceSpecs -> {
                     sourceSpecs.path(ArchetypeCommonFile.INDEX_JELLY.getPath());
                 }));
+    }
+
+    @Test
+    void createFromDescriptionWithAmpersand() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnsureIndexJelly()),
+                pomXml("""
+                          <project>
+                              <parent>
+                                  <groupId>org.jenkins-ci.plugins</groupId>
+                                  <artifactId>plugin</artifactId>
+                                  <version>4.88</version>
+                              </parent>
+                              <artifactId>zap-pipeline</artifactId>
+                              <description>Build &amp; Deploy</description>
+                              <version>1.0.0-SNAPSHOT</version>
+                              <repositories>
+                                  <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                  </repository>
+                              </repositories>
+                          </project>
+                          """),
+                text(null, """
+                          <?jelly escape-by-default='true'?>
+                          <div>
+                             Build&amp;Deploy
+                          </div>
+                          """, s -> s.path(ArchetypeCommonFile.INDEX_JELLY.getPath())));
+    }
+
+    @Test
+    void createFromDescriptionWithSpacedAmpersand() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnsureIndexJelly()),
+                pomXml("""
+                          <project>
+                              <parent>
+                                  <groupId>org.jenkins-ci.plugins</groupId>
+                                  <artifactId>plugin</artifactId>
+                                  <version>4.88</version>
+                              </parent>
+                              <artifactId>zap-pipeline</artifactId>
+                              <description>Control OWASP ZAP through Pipeline &amp; more</description>
+                              <version>1.0.0-SNAPSHOT</version>
+                              <repositories>
+                                  <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                  </repository>
+                              </repositories>
+                          </project>
+                          """),
+                text(null, """
+                          <?jelly escape-by-default='true'?>
+                          <div>
+                             Control OWASP ZAP through Pipeline&amp;more
+                          </div>
+                          """, s -> s.path(ArchetypeCommonFile.INDEX_JELLY.getPath())));
+    }
+
+    @Test
+    void escapeJellyTextEscapesXmlSpecialCharacters() {
+        assertEquals("A &amp; B", EnsureIndexJelly.escapeJellyText("A & B"));
+        assertEquals("&lt;tag&gt;", EnsureIndexJelly.escapeJellyText("<tag>"));
     }
 
     @Test

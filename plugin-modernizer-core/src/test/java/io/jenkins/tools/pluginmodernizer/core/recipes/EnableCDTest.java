@@ -545,6 +545,60 @@ class EnableCDTest implements RewriteTest {
     }
 
     @Test
+    void shouldAddGithubActionsToDependabotEntriesAtColumnZero() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                    - package-ecosystem: maven
+                      directory: /
+                      schedule:
+                        interval: monthly
+                    """, """
+                    version: 2
+                    updates:
+                    - package-ecosystem: maven
+                      directory: /
+                      schedule:
+                        interval: monthly
+                    - package-ecosystem: github-actions
+                      directory: /
+                      schedule:
+                        interval: monthly
+
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
+    }
+
+    @Test
+    void shouldAddGithubActionsToIndentedDependabotEntries() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        schedule:
+                          interval: monthly
+                    """, """
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        schedule:
+                          interval: monthly
+                      - package-ecosystem: github-actions
+                        directory: /
+                        schedule:
+                          interval: monthly
+
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
+    }
+
+    @Test
     void shouldConvertRevisionChangelistToChangelist() {
         rewriteRun(
                 spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),

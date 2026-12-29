@@ -21,9 +21,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
@@ -32,6 +35,8 @@ import org.slf4j.LoggerFactory;
 public class JsonUtils {
 
     private static final Logger LOG = LoggerFactory.getLogger(JsonUtils.class);
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
     private static final Gson gson;
 
@@ -204,9 +209,13 @@ public class JsonUtils {
         try {
             HttpClient client = HttpClient.newBuilder()
                     .followRedirects(HttpClient.Redirect.NORMAL)
+                    .connectTimeout(CONNECT_TIMEOUT)
                     .build();
-            HttpRequest request =
-                    HttpRequest.newBuilder().GET().uri(url.toURI()).build();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .GET()
+                    .uri(url.toURI())
+                    .timeout(REQUEST_TIMEOUT)
+                    .build();
             LOG.debug("Fetching data from: {}", url);
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
@@ -215,7 +224,10 @@ public class JsonUtils {
             }
             LOG.debug("Fetched data from: {}", url);
             return JsonUtils.fromJson(response.body(), clazz);
-        } catch (IOException | JsonSyntaxException | URISyntaxException | InterruptedException e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ModernizerException("Interrupted while fetching data from " + url, e);
+        } catch (IOException | JsonSyntaxException | URISyntaxException e) {
             throw new ModernizerException("Unable to fetch data from " + url, e);
         }
     }
@@ -228,7 +240,7 @@ public class JsonUtils {
      */
     private static ArrayNode mergeArrays(ArrayNode array1, ArrayNode array2) {
         ObjectMapper mapper = new ObjectMapper();
-        Set<JsonNode> set = new HashSet<>();
+        Set<JsonNode> set = new LinkedHashSet<>();
         array1.forEach(set::add);
         array2.forEach(set::add);
         ArrayNode mergedArray = mapper.createArrayNode();
@@ -273,11 +285,11 @@ public class JsonUtils {
         if (array1.size() != array2.size()) {
             return false;
         }
-        Set<JsonNode> set1 = new HashSet<>();
-        Set<JsonNode> set2 = new HashSet<>();
-        array1.forEach(set1::add);
-        array2.forEach(set2::add);
-        return set1.equals(set2);
+        Map<JsonNode, Integer> counts1 = new HashMap<>();
+        Map<JsonNode, Integer> counts2 = new HashMap<>();
+        array1.forEach(node -> counts1.merge(node, 1, Integer::sum));
+        array2.forEach(node -> counts2.merge(node, 1, Integer::sum));
+        return counts1.equals(counts2);
     }
 
     private static String prettyPrint(String uglyJson) {

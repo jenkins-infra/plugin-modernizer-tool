@@ -2,8 +2,12 @@ package io.jenkins.tools.pluginmodernizer.core.visitors;
 
 import io.jenkins.tools.pluginmodernizer.core.config.RecipesConsts;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenIsoVisitor;
@@ -28,6 +32,11 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
      * LOGGER.
      */
     private static final Logger LOG = LoggerFactory.getLogger(UpdateBomVersionVisitor.class);
+
+    /**
+     * A property placeholder like ${jenkins.baseline}
+     */
+    private static final Pattern PROPERTY_REFERENCE = Pattern.compile("\\$\\{([^}]+)}");
 
     /**
      * The metadata failures from recipe
@@ -81,14 +90,13 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
             version = versionProperty != null ? versionProperty.getValue().orElseThrow() : null;
         }
         LOG.debug("Updating bom version from {} to latest.release", version);
-        if (artifactId.equals("bom-${jenkins.baseline}.x")) {
-            artifactId = "bom-" + properties.getChildValue("jenkins.baseline").orElseThrow() + ".x";
-        }
-
         if (artifactId.contains("${")) {
-            artifactId = properties
-                    .getChildValue(artifactId.substring(2, artifactId.length() - 1))
-                    .orElseThrow();
+            String resolvedArtifactId = resolveProperties(artifactId, properties);
+            if (resolvedArtifactId.contains("${")) {
+                LOG.warn("Cannot resolve BOM artifactId {}", artifactId);
+                return document;
+            }
+            artifactId = resolvedArtifactId;
         }
 
         String newBomVersion = getLatestBomVersion(artifactId, version, ctx);
@@ -104,6 +112,46 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
                     new ChangeTagValueVisitor<>(versionProperty, newBomVersion).visitNonNull(document, ctx);
         }
         return (Xml.Document) new ChangeTagValueVisitor<>(versionTag, newBomVersion).visitNonNull(document, ctx);
+    }
+
+    /**
+     * Replace property placeholders anywhere in a value (bom-${bom}, bom-${jenkins.baseline}.x).
+     * Properties are read from the document, not the resolved pom, because an earlier recipe
+     * of the same run may have changed them (e.g. jenkins.baseline).
+     * @param value The value with placeholders
+     * @param properties The properties tag of the document
+     * @return The value with every known property replaced
+     */
+    static String resolveProperties(String value, Xml.Tag properties) {
+        return resolveProperties(value, properties, new HashSet<>());
+    }
+
+    /**
+     * Replace property placeholders, skipping a property already being resolved so that
+     * properties referring to each other in a cycle stay unresolved instead of looping.
+     * @param value The value with placeholders
+     * @param properties The properties tag of the document
+     * @param resolving The names of the properties being resolved
+     * @return The value with every known property replaced
+     */
+    private static String resolveProperties(String value, Xml.Tag properties, Set<String> resolving) {
+        Matcher matcher = PROPERTY_REFERENCE.matcher(value);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String name = matcher.group(1);
+            String replacement = matcher.group();
+            if (!resolving.contains(name)) {
+                String propertyValue = properties.getChildValue(name).orElse(null);
+                if (propertyValue != null) {
+                    resolving.add(name);
+                    replacement = resolveProperties(propertyValue, properties, resolving);
+                    resolving.remove(name);
+                }
+            }
+            matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(result);
+        return result.toString();
     }
 
     /**

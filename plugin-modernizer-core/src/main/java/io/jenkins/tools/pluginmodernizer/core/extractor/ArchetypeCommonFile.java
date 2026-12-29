@@ -2,6 +2,8 @@ package io.jenkins.tools.pluginmodernizer.core.extractor;
 
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
@@ -58,7 +60,7 @@ public enum ArchetypeCommonFile {
     /**
      * Codeowners file
      */
-    CODEOWNERS(".github/CODEOWNERS"),
+    CODEOWNERS(".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"),
 
     /**
      * Index jelly file
@@ -87,9 +89,20 @@ public enum ArchetypeCommonFile {
 
     /**
      * Renovate configuration file.
-     * Not in archetype but to skip plugins using a different bot for updates
+     * Not in archetype but to skip plugins using a different bot for updates.
+     * See <a href="https://docs.renovatebot.com/configuration-options/">the file names Renovate looks for</a>
      */
-    RENOVATE(".github/renovate.json", "renovate.json"),
+    RENOVATE(
+            ".github/renovate.json",
+            ".github/renovate.jsonc",
+            ".github/renovate.json5",
+            "renovate.json",
+            "renovate.jsonc",
+            "renovate.json5",
+            ".renovaterc",
+            ".renovaterc.json",
+            ".renovaterc.jsonc",
+            ".renovaterc.json5"),
 
     /**
      * Maven extensions file
@@ -155,7 +168,8 @@ public enum ArchetypeCommonFile {
      * @return the paths
      */
     public Set<Path> getPaths() {
-        return Set.copyOf(Arrays.stream(paths).map(Path::of).toList());
+        return Collections.unmodifiableSet(
+                new LinkedHashSet<>(Arrays.stream(paths).map(Path::of).toList()));
     }
 
     /**

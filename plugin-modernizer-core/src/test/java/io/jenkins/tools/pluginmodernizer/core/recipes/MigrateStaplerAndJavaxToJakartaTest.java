@@ -61,6 +61,72 @@ public class MigrateStaplerAndJavaxToJakartaTest implements RewriteTest {
                         """)));
     }
 
+    @Test
+    void migrateStaticallyImportedStaplerAccessors() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import static org.kohsuke.stapler.Stapler.getCurrentRequest;
+                        import static org.kohsuke.stapler.Stapler.getCurrentResponse;
+
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        class Example {
+                            StaplerRequest request = getCurrentRequest();
+                            StaplerResponse response = getCurrentResponse();
+                        }
+                        """, """
+                        import static org.kohsuke.stapler.Stapler.getCurrentRequest2;
+                        import static org.kohsuke.stapler.Stapler.getCurrentResponse2;
+
+                        import org.kohsuke.stapler.StaplerRequest2;
+                        import org.kohsuke.stapler.StaplerResponse2;
+
+                        class Example {
+                            StaplerRequest2 request = getCurrentRequest2();
+                            StaplerResponse2 response = getCurrentResponse2();
+                        }
+                        """));
+    }
+
+    @Test
+    void migrateStaplerMethodReferences() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import java.util.function.Supplier;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        class Example {
+                            Supplier<StaplerRequest> request = Stapler::getCurrentRequest;
+                            Supplier<StaplerResponse> response = Stapler::getCurrentResponse;
+                        }
+                        """, """
+                        import java.util.function.Supplier;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest2;
+                        import org.kohsuke.stapler.StaplerResponse2;
+
+                        class Example {
+                            Supplier<StaplerRequest2> request = Stapler::getCurrentRequest2;
+                            Supplier<StaplerResponse2> response = Stapler::getCurrentResponse2;
+                        }
+                        """));
+    }
+
     /**
      * Regression test for <a href="https://github.com/jenkins-infra/plugin-modernizer-tool/issues/826">#826</a>.
      */
