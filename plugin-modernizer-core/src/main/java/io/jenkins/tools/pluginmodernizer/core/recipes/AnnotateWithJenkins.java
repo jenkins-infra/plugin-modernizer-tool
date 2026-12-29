@@ -242,7 +242,8 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
 
                 classDecl = addParamJenkinsRule(classDecl, rule, ctx);
             } else if (classDecl.getType().getSupertype() != null) {
-                RuleUsage inherited = acc.rules.get(classDecl.getType().getSupertype().getFullyQualifiedName());
+                RuleUsage inherited =
+                        acc.rules.get(classDecl.getType().getSupertype().getFullyQualifiedName());
                 if (inherited != null) {
                     var child = RuleUsage.scan(classDecl, inherited.field(), inherited.methods());
                     classDecl = addParamJenkinsRule(classDecl, child, ctx);
