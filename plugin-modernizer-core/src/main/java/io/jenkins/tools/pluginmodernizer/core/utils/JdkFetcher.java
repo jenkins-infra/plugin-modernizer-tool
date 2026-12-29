@@ -378,9 +378,14 @@ public class JdkFetcher {
 
             TarArchiveEntry entry;
             while ((entry = tarStream.getNextEntry()) != null) {
-                if (!entry.isDirectory()) {
-                    extractFile(entry.getName(), tarStream, extractionDir, entry.getMode());
+                if (entry.isDirectory()) {
+                    continue;
                 }
+                if (entry.isSymbolicLink() || entry.isLink()) {
+                    LOG.debug("Skipping link entry in JDK archive: {}", entry.getName());
+                    continue;
+                }
+                extractFile(entry.getName(), tarStream, extractionDir, entry.getMode());
             }
         }
         Files.delete(tarGzFile);
