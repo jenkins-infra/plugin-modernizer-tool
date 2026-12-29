@@ -228,4 +228,16 @@ public class MavenInvokerTest {
                     assertThat(event.getFormattedMessage()).doesNotContain("Something went wrong");
                 });
     }
+
+    @Test
+    void failedBuildIsReportedWhenTimeoutIsEnabled() throws MavenInvocationException {
+        when(config.getRecipe()).thenReturn(recipe("io.jenkins.tools.pluginmodernizer.UpgradeBomVersion", "chore"));
+        when(config.getMavenTimeoutMinutes()).thenReturn(30);
+        when(invocationResult.getExitCode()).thenReturn(1);
+
+        mavenInvoker.invokeRewrite(plugin);
+
+        verify(invoker).execute(any());
+        verify(plugin).addError("Build failed");
+    }
 }

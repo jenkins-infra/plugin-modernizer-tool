@@ -60,6 +60,23 @@ public class GlobalOptions implements IOption {
             description = "Path to the Maven local repository.")
     private Path mavenLocalRepo = Settings.DEFAULT_MAVEN_LOCAL_REPO;
 
+    private int mavenTimeoutMinutes = Settings.DEFAULT_MAVEN_TIMEOUT_MINUTES;
+
+    /**
+     * Set and validate how long a single Maven build may run
+     * @param mavenTimeoutMinutes Timeout in minutes (must be non-negative, 0 never stops a build)
+     */
+    @CommandLine.Option(
+            names = {"--maven-timeout"},
+            description =
+                    "Maximum time in minutes a single Maven build may run before it is stopped and the plugin is marked as failed. Use 0 to never stop a build. Defaults to 60.")
+    public void setMavenTimeoutMinutes(int mavenTimeoutMinutes) {
+        if (mavenTimeoutMinutes < 0) {
+            throw new CommandLine.ParameterException(new CommandLine(this), "--maven-timeout must be non-negative");
+        }
+        this.mavenTimeoutMinutes = mavenTimeoutMinutes;
+    }
+
     /**
      * Create a new config build for the global options
      */
@@ -73,6 +90,7 @@ public class GlobalOptions implements IOption {
                                 : cachePath)
                 .withMavenHome(mavenHome)
                 .withMavenLocalRepo(mavenLocalRepo)
+                .withMavenTimeoutMinutes(mavenTimeoutMinutes)
                 .withAllowDeprecatedPlugins(allowDeprecatedPlugins);
     }
 

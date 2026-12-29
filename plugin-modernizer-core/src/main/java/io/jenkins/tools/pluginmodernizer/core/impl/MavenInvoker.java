@@ -19,10 +19,16 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.maven.artifact.versioning.ComparableVersion;
@@ -43,6 +49,12 @@ public class MavenInvoker {
      * The logger to use
      */
     private static final Logger LOG = LoggerFactory.getLogger(MavenInvoker.class);
+
+    /**
+     * Stops builds that run past the Maven timeout
+     */
+    private static final ScheduledExecutorService BUILD_TIMEOUTS = Executors.newSingleThreadScheduledExecutor(
+            runnable -> Thread.ofPlatform().daemon().name("maven-timeout").unstarted(runnable));
 
     /**
      * The configuration to use
@@ -276,11 +288,56 @@ public class MavenInvoker {
             request.setOutputHandler((message) -> {
                 LOG.info(plugin.getMarker(), message);
             });
-            InvocationResult result = invoker.execute(request);
+            // A build that never ends (for example a test waiting forever) would block the whole run
+            int timeoutMinutes = config.getMavenTimeoutMinutes();
+            AtomicBoolean timedOut = new AtomicBoolean();
+            InvocationResult result = timeoutMinutes > 0
+                    ? executeWithTimeout(request, Duration.ofMinutes(timeoutMinutes), timedOut)
+                    : invoker.execute(request);
+            if (timedOut.get()) {
+                plugin.addError("Maven build timed out after %d minutes".formatted(timeoutMinutes));
+                return;
+            }
             handleInvocationResult(plugin, result);
         } catch (MavenInvocationException | InterruptedException | IOException e) {
             plugin.addError("Maven invocation failed", e);
         }
+    }
+
+    /**
+     * Run a Maven build and stop it when it runs longer than the timeout.
+     * Maven is started through a shell, and maven-invoker's own timeout only stops that shell, leaving Maven and
+     * its forked test JVMs running. So the whole process tree started by the build is stopped instead.
+     * Builds run one at a time, so the child processes started while the build runs belong to it.
+     * @param request The invocation request
+     * @param timeout How long the build may run
+     * @param timedOut Set to true when the build was stopped
+     * @return The invocation result
+     */
+    InvocationResult executeWithTimeout(InvocationRequest request, Duration timeout, AtomicBoolean timedOut)
+            throws MavenInvocationException {
+        Set<Long> existingChildren =
+                ProcessHandle.current().children().map(ProcessHandle::pid).collect(Collectors.toSet());
+        ScheduledFuture<?> stopper = BUILD_TIMEOUTS.schedule(
+                () -> {
+                    timedOut.set(true);
+                    ProcessHandle.current()
+                            .children()
+                            .filter(child -> !existingChildren.contains(child.pid()))
+                            .forEach(MavenInvoker::destroyProcessTree);
+                },
+                timeout.toMillis(),
+                TimeUnit.MILLISECONDS);
+        try {
+            return invoker.execute(request);
+        } finally {
+            stopper.cancel(false);
+        }
+    }
+
+    private static void destroyProcessTree(ProcessHandle process) {
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        process.destroyForcibly();
     }
 
     /**

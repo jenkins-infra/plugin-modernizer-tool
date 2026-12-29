@@ -63,6 +63,11 @@ public class Settings {
 
     public static final Path DEFAULT_MAVEN_LOCAL_REPO;
 
+    /**
+     * How long a single Maven build may run, in minutes, before it is stopped and the plugin is marked as failed
+     */
+    public static final int DEFAULT_MAVEN_TIMEOUT_MINUTES = 60;
+
     public static final String MAVEN_REWRITE_PLUGIN_VERSION;
 
     public static final String GITHUB_TOKEN;

@@ -253,6 +253,8 @@ Picocli's generated script includes the compatibility setup needed to load Bash-
 
 - `--maven-home`: (optional) Path to the Maven home directory. Required if both `MAVEN_HOME` and `M2_HOME` environment variables are not set. The minimum required version is 3.9.14.
 
+- `--maven-timeout`: (optional) Maximum time in minutes a single Maven build may run. A build that takes longer is stopped and the plugin is marked as failed, so the run can go on with the next plugin. Use `0` to never stop a build. Defaults to `60`.
+
 
 - `--version` or `-V`: (optional) Displays the version of the Plugin Modernizer tool.
 

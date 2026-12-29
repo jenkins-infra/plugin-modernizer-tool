@@ -34,6 +34,7 @@ public class Config {
     private final Path mavenHome;
     private volatile Path detectedMavenHome;
     private final Path mavenLocalRepo;
+    private final int mavenTimeoutMinutes;
     private final boolean skipMetadata;
     private final boolean overrideOptOutPlugins;
     private volatile boolean dryRun;
@@ -63,6 +64,7 @@ public class Config {
             Path cachePath,
             Path mavenHome,
             Path mavenLocalRepo,
+            int mavenTimeoutMinutes,
             boolean skipMetadata,
             boolean overrideOptOutPlugins,
             boolean dryRun,
@@ -89,6 +91,7 @@ public class Config {
         this.cachePath = cachePath;
         this.mavenHome = mavenHome;
         this.mavenLocalRepo = mavenLocalRepo;
+        this.mavenTimeoutMinutes = mavenTimeoutMinutes;
         this.skipMetadata = skipMetadata;
         this.overrideOptOutPlugins = overrideOptOutPlugins;
         this.dryRun = dryRun;
@@ -247,6 +250,14 @@ public class Config {
         return mavenLocalRepo.toAbsolutePath();
     }
 
+    /**
+     * Return how long a single Maven build may run, in minutes, before it is stopped.
+     * @return Timeout in minutes, or 0 when builds are never stopped
+     */
+    public int getMavenTimeoutMinutes() {
+        return mavenTimeoutMinutes;
+    }
+
     public boolean isSkipMetadata() {
         return skipMetadata;
     }
@@ -309,6 +320,7 @@ public class Config {
         private Path cachePath = Settings.DEFAULT_CACHE_PATH;
         private Path mavenHome = Settings.DEFAULT_MAVEN_HOME;
         private Path mavenLocalRepo = Settings.DEFAULT_MAVEN_LOCAL_REPO;
+        private int mavenTimeoutMinutes = Settings.DEFAULT_MAVEN_TIMEOUT_MINUTES;
         private boolean skipMetadata = false;
         private boolean overrideOptOutPlugins = false;
         private boolean dryRun = false;
@@ -432,6 +444,11 @@ public class Config {
             return this;
         }
 
+        public Builder withMavenTimeoutMinutes(int mavenTimeoutMinutes) {
+            this.mavenTimeoutMinutes = mavenTimeoutMinutes;
+            return this;
+        }
+
         public Builder withSkipMetadata(boolean skipMetadata) {
             this.skipMetadata = skipMetadata;
             return this;
@@ -488,6 +505,7 @@ public class Config {
                     cachePath,
                     mavenHome,
                     mavenLocalRepo,
+                    mavenTimeoutMinutes,
                     skipMetadata,
                     overrideOptOutPlugins,
                     dryRun,
