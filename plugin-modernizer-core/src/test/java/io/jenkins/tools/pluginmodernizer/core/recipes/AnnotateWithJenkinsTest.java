@@ -15,6 +15,68 @@ import org.openrewrite.test.RewriteTest;
 @Execution(ExecutionMode.CONCURRENT)
 public class AnnotateWithJenkinsTest implements RewriteTest {
     @Test
+    void propagatesRuleToOverridingHelperAndItsCaller() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            protected void helper() {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+
+                        class Child extends MyTest {
+                            @Override
+                            protected void helper() {
+                                org.junit.Assert.assertTrue(true);
+                            }
+
+                            @Test
+                            public void check() {
+                                helper();
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            protected void helper(JenkinsRule jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+
+                        class Child extends MyTest {
+                            @Override
+                            protected void helper(JenkinsRule jr) {
+                                org.junit.Assert.assertTrue(true);
+                            }
+
+                            @Test
+                            public void check(JenkinsRule jr) {
+                                helper(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void replacesQualifiedOuterRuleReference() {
         rewriteRun(
                 spec -> {

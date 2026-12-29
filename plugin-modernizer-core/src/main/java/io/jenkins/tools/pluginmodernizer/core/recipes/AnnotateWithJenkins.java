@@ -97,6 +97,11 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
                 if (statement instanceof J.MethodDeclaration method
                         && method.getBody() != null
                         && method.getMethodType() != null) {
+                    if (TypeUtils.findOverriddenMethod(method.getMethodType())
+                            .filter(inherited::contains)
+                            .isPresent()) {
+                        methods.add(method.getMethodType());
+                    }
                     scan.visit(method.getBody(), method.getMethodType());
                 }
             }
