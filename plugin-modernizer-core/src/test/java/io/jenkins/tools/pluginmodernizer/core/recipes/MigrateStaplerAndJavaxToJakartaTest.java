@@ -254,7 +254,7 @@ public class MigrateStaplerAndJavaxToJakartaTest implements RewriteTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "import hudson.util.*;"})
+    @ValueSource(strings = {"", "import hudson.util.*;", "import static hudson.util.ChartUtil.*;"})
     void migrateWhenChartUtilIsOnlyDeclaredOrWildcardImportIsUnused(String chartImport) {
         rewriteRun(
                 spec -> {

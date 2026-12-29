@@ -55,10 +55,13 @@ public class MigrateStaplerAndJavaxToJakarta extends ScanningRecipe<Set<String>>
             public J.Import visitImport(J.Import importStmt, ExecutionContext ctx) {
                 String importedClass = importStmt.getTypeName();
 
-                if (importedClass.equals(CHART_UTIL) && acc.add(CHART_UTIL)) {
+                if (!"*".equals(importStmt.getQualid().getSimpleName())
+                        && importedClass.equals(CHART_UTIL)
+                        && acc.add(CHART_UTIL)) {
                     LOG.info("Found usage of ChartUtil, skipping migration of stapler2 and jakarta");
                 }
-                return super.visitImport(importStmt, ctx);
+                // Import identifiers are not usages; inspect references in the code instead.
+                return importStmt;
             }
 
             @Override
