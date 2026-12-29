@@ -7,6 +7,8 @@ import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.test.RewriteTest;
 
 /**
@@ -66,6 +68,17 @@ public class SetupDependabotTest implements RewriteTest {
                     version: 2
                     """, sourceSpecs -> {
                     sourceSpecs.path(ArchetypeCommonFile.DEPENDABOT.getPath());
+                }));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"renovate.json5", ".github/renovate.json5", ".renovaterc", ".renovaterc.json"})
+    void shouldNotAddDependabotIfOtherRenovateConfigExists(String path) {
+        rewriteRun(
+                spec -> spec.recipe(new SetupDependabot()),
+                text(""), // Need one minimum file to trigger the recipe
+                text("{}", sourceSpecs -> {
+                    sourceSpecs.path(path);
                 }));
     }
 }
