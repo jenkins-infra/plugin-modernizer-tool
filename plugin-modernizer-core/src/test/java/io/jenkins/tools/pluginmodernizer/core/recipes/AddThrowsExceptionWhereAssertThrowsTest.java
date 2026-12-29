@@ -414,6 +414,130 @@ public class AddThrowsExceptionWhereAssertThrowsTest implements RewriteTest {
                 """));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", " throws IOException"})
+    void shouldPreserveStaticSuperclassContract(String throwsClause) {
+        rewriteRun(spec -> spec.recipe(new AddThrowsExceptionWhereAssertThrows()), java("""
+                import static org.junit.jupiter.api.Assertions.assertThrows;
+                import org.junit.jupiter.api.Test;
+                import java.io.IOException;
+
+                class BaseTest {
+                    public static void check()%1$s {}
+                }
+
+                class ExampleTest extends BaseTest {
+                    @Test
+                    public static void check()%1$s {
+                        assertThrows(Exception.class, () -> {});
+                    }
+                }
+                """.formatted(throwsClause)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Exception", "Throwable"})
+    void shouldMigrateWhenStaticSuperclassAllowsException(String inheritedException) {
+        String before = """
+                import static org.junit.jupiter.api.Assertions.assertThrows;
+                import org.junit.jupiter.api.Test;
+
+                class BaseTest {
+                    public static void check() throws %s {}
+                }
+
+                class ExampleTest extends BaseTest {
+                    @Test
+                    public static void check() {
+                        assertThrows(Exception.class, () -> {});
+                    }
+                }
+                """.formatted(inheritedException);
+        rewriteRun(
+                spec -> spec.recipe(new AddThrowsExceptionWhereAssertThrows()),
+                java(
+                        before,
+                        before.replace(
+                                "public static void check() {", "public static void check() throws Exception {")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"static ", ""})
+    void shouldNotInheritStaticInterfaceMethod(String modifier) {
+        String before = """
+                import static org.junit.jupiter.api.Assertions.assertThrows;
+                import org.junit.jupiter.api.Test;
+
+                interface Contract {
+                    static void check() {}
+                }
+
+                class ExampleTest implements Contract {
+                    @Test
+                    public %svoid check() {
+                        assertThrows(Exception.class, () -> {});
+                    }
+                }
+                """.formatted(modifier);
+        rewriteRun(
+                spec -> spec.recipe(new AddThrowsExceptionWhereAssertThrows()),
+                java(
+                        before,
+                        before.replace(
+                                "public " + modifier + "void check() {",
+                                "public " + modifier + "void check() throws Exception {")));
+    }
+
+    @Test
+    void shouldNotInheritPrivateStaticSuperclassMethod() {
+        String before = """
+                import static org.junit.jupiter.api.Assertions.assertThrows;
+                import org.junit.jupiter.api.Test;
+
+                class BaseTest {
+                    private static void check() {}
+                }
+
+                class ExampleTest extends BaseTest {
+                    @Test
+                    public static void check() {
+                        assertThrows(Exception.class, () -> {});
+                    }
+                }
+                """;
+        rewriteRun(
+                spec -> spec.recipe(new AddThrowsExceptionWhereAssertThrows()),
+                java(
+                        before,
+                        before.replace(
+                                "public static void check() {", "public static void check() throws Exception {")));
+    }
+
+    @Test
+    void shouldPreserveIndirectProtectedStaticSuperclassContractAcrossPackages() {
+        rewriteRun(spec -> spec.recipe(new AddThrowsExceptionWhereAssertThrows()), java("""
+                        package base;
+
+                        public class BaseTest {
+                            protected static void check() {}
+                        }
+                        """), java("""
+                        package example;
+
+                        import static org.junit.jupiter.api.Assertions.assertThrows;
+                        import org.junit.jupiter.api.Test;
+
+                        class Intermediate extends base.BaseTest {}
+
+                        class ExampleTest extends Intermediate {
+                            @Test
+                            public static void check() {
+                                assertThrows(Exception.class, () -> {});
+                            }
+                        }
+                        """));
+    }
+
     @Test
     void shouldPreserveThrowsThrowable() {
         rewriteRun(

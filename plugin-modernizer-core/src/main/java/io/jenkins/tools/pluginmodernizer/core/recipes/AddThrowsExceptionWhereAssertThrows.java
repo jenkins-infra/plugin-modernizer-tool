@@ -130,9 +130,10 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
             }
 
             private boolean canDeclareException(JavaType.Method method) {
-                if (method.hasFlags(Flag.Private) || method.hasFlags(Flag.Static)) {
+                if (method.hasFlags(Flag.Private)) {
                     return true;
                 }
+                boolean staticMethod = method.hasFlags(Flag.Static);
                 JavaType.FullyQualified declaringType = method.getDeclaringType();
                 Deque<JavaType.FullyQualified> ancestors = new ArrayDeque<>(declaringType.getInterfaces());
                 if (declaringType.getSupertype() != null) {
@@ -147,9 +148,12 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
                     JavaType.Method inherited = TypeUtils.findDeclaredMethod(
                                     ancestor, method.getName(), method.getParameterTypes())
                             .orElse(null);
+                    // Static class methods carry hiding contracts; static interface methods are not inherited.
                     if (inherited != null
                             && !inherited.hasFlags(Flag.Private)
-                            && !inherited.hasFlags(Flag.Static)
+                            && inherited.hasFlags(Flag.Static) == staticMethod
+                            && (!staticMethod
+                                    || inherited.getDeclaringType().getKind() != JavaType.FullyQualified.Kind.Interface)
                             && (inherited.hasFlags(Flag.Public)
                                     || inherited.hasFlags(Flag.Protected)
                                     || inherited
