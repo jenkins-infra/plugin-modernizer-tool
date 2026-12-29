@@ -27,7 +27,7 @@ import org.openrewrite.marker.Markers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWithJenkins.RuleUsage>> {
+public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.RuleScan> {
 
     private static final String JENKINS_RULE = "org.jvnet.hudson.test.JenkinsRule";
 
@@ -47,15 +47,15 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
     }
 
     @Override
-    public Map<String, RuleUsage> getInitialValue(ExecutionContext ctx) {
-        return new HashMap<>();
+    public RuleScan getInitialValue(ExecutionContext ctx) {
+        return new RuleScan();
     }
 
     /**
      * Detects classes that are using @Rule annotation with JenkinsRule.
      */
     @Override
-    public TreeVisitor<?, ExecutionContext> getScanner(Map<String, RuleUsage> acc) {
+    public TreeVisitor<?, ExecutionContext> getScanner(RuleScan acc) {
         return new RuleAnnotationScanner(acc);
     }
 
@@ -63,8 +63,20 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
      * Annotate the classes with @WithJenkins if they were detected.
      */
     @Override
-    public TreeVisitor<?, ExecutionContext> getVisitor(Map<String, RuleUsage> acc) {
+    public TreeVisitor<?, ExecutionContext> getVisitor(RuleScan acc) {
+        acc.rules.entrySet().removeIf(entry -> {
+            boolean external = entry.getValue().methods().stream().anyMatch(acc.externalCalls::contains);
+            if (external) {
+                LOG.info("Skipping @WithJenkins migration for {}: helper has external callers", entry.getKey());
+            }
+            return external;
+        });
         return new WithJenkinsAnnotationVisitor(acc);
+    }
+
+    public static class RuleScan {
+        private final Map<String, RuleUsage> rules = new HashMap<>();
+        private final Set<JavaType.Method> externalCalls = new HashSet<>();
     }
 
     /** The rule field and the methods that need it, including callers of helper methods. */
@@ -120,10 +132,23 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
     }
 
     public static class RuleAnnotationScanner extends JavaIsoVisitor<ExecutionContext> {
-        private final Map<String, RuleUsage> acc;
+        private final RuleScan acc;
 
-        public RuleAnnotationScanner(Map<String, RuleUsage> acc) {
+        public RuleAnnotationScanner(RuleScan acc) {
             this.acc = acc;
+        }
+
+        @Override
+        public J.MethodInvocation visitMethodInvocation(J.MethodInvocation invocation, ExecutionContext ctx) {
+            JavaType.Method target = invocation.getMethodType();
+            J.ClassDeclaration caller = getCursor().firstEnclosing(J.ClassDeclaration.class);
+            if (target != null
+                    && caller != null
+                    && caller.getType() != null
+                    && !TypeUtils.isAssignableTo(target.getDeclaringType(), caller.getType())) {
+                acc.externalCalls.add(target);
+            }
+            return super.visitMethodInvocation(invocation, ctx);
         }
 
         @Override
@@ -139,7 +164,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
                         J.ClassDeclaration classDecl = getCursor().firstEnclosing(J.ClassDeclaration.class);
                         if (classDecl != null && classDecl.getType() != null) {
                             String owner = classDecl.getType().getFullyQualifiedName();
-                            acc.put(owner, RuleUsage.scan(classDecl, field, Set.of()));
+                            acc.rules.put(owner, RuleUsage.scan(classDecl, field, Set.of()));
                             LOG.info(
                                     "Found @Rule JenkinsRule in class: {} with field name : {}",
                                     owner,
@@ -153,9 +178,9 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
     }
 
     public static class WithJenkinsAnnotationVisitor extends JavaIsoVisitor<ExecutionContext> {
-        private final Map<String, RuleUsage> acc;
+        private final RuleScan acc;
 
-        public WithJenkinsAnnotationVisitor(Map<String, RuleUsage> acc) {
+        public WithJenkinsAnnotationVisitor(RuleScan acc) {
             this.acc = acc;
         }
 
@@ -168,7 +193,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
             // 1- add @WithJenkins annotation
             // 2- remove @Rule JenkinsRule field
             // 3- pass the rule to methods that use it, directly or through helpers
-            RuleUsage rule = acc.get(fullyQualifiedClassName);
+            RuleUsage rule = acc.rules.get(fullyQualifiedClassName);
             if (rule != null) {
                 if (classDecl.getLeadingAnnotations().stream()
                         .noneMatch(new AnnotationMatcher("@WithJenkins")::matches)) {
@@ -217,7 +242,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
 
                 classDecl = addParamJenkinsRule(classDecl, rule, ctx);
             } else if (classDecl.getType().getSupertype() != null) {
-                RuleUsage inherited = acc.get(classDecl.getType().getSupertype().getFullyQualifiedName());
+                RuleUsage inherited = acc.rules.get(classDecl.getType().getSupertype().getFullyQualifiedName());
                 if (inherited != null) {
                     var child = RuleUsage.scan(classDecl, inherited.field(), inherited.methods());
                     classDecl = addParamJenkinsRule(classDecl, child, ctx);

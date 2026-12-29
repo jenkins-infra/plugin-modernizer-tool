@@ -15,6 +15,60 @@ import org.openrewrite.test.RewriteTest;
 @Execution(ExecutionMode.CONCURRENT)
 public class AnnotateWithJenkinsTest implements RewriteTest {
     @Test
+    void preservesRuleWhenHelperHasExternalCaller() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class HelperTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            public void helper() {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """),
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class CallerTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            @Test
+                            public void check() {
+                                new HelperTest().helper();
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class CallerTest {
+
+                            @Test
+                            public void check() {
+                                new HelperTest().helper();
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void propagatesRuleToOverridingHelperAndItsCaller() {
         rewriteRun(
                 spec -> {
