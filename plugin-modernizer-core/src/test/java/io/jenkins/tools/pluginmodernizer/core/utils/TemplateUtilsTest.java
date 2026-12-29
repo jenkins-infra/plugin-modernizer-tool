@@ -74,6 +74,24 @@ public class TemplateUtilsTest {
     }
 
     @Test
+    public void testBranchNameForPluginOfSharedRepository() {
+
+        // Mocks
+        Plugin plugin = mock(Plugin.class);
+        Recipe recipe = mock(Recipe.class);
+
+        doReturn(true).when(plugin).isSharedRepository();
+        doReturn("pipeline-model-api").when(plugin).getName();
+        doReturn("io.jenkins.tools.pluginmodernizer.FakeRecipe").when(recipe).getName();
+
+        // Test
+        String result = TemplateUtils.renderBranchName(plugin, recipe);
+
+        // Assert
+        assertEquals("plugin-modernizer/fakerecipe-pipeline-model-api", result);
+    }
+
+    @Test
     public void testFriendlyPrTitleUpgradeBomVersion() {
 
         // Mocks
