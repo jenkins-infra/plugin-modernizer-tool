@@ -982,14 +982,15 @@ public class MigrateAcegiSecurityToSpringSecurityTest implements RewriteTest {
                         }
                         """,
                         spec -> spec.afterRecipe(cu -> {
-                            J.MethodDeclaration getAuthorities = cu.getClasses().getFirst().getBody().getStatements()
-                                    .stream()
-                                    .filter(J.MethodDeclaration.class::isInstance)
-                                    .map(J.MethodDeclaration.class::cast)
-                                    .filter(md -> "getAuthorities".equals(md.getSimpleName()))
-                                    .findFirst()
-                                    .orElseThrow();
-                            J.If ifStmt = (J.If) getAuthorities.getBody().getStatements().get(0);
+                            J.MethodDeclaration getAuthorities =
+                                    cu.getClasses().getFirst().getBody().getStatements().stream()
+                                            .filter(J.MethodDeclaration.class::isInstance)
+                                            .map(J.MethodDeclaration.class::cast)
+                                            .filter(md -> "getAuthorities".equals(md.getSimpleName()))
+                                            .findFirst()
+                                            .orElseThrow();
+                            J.If ifStmt = (J.If)
+                                    getAuthorities.getBody().getStatements().get(0);
                             J.Return adminReturn = (J.Return) ((J.Block) ifStmt.getThenPart())
                                     .getStatements()
                                     .getFirst();
@@ -998,7 +999,8 @@ public class MigrateAcegiSecurityToSpringSecurityTest implements RewriteTest {
                             assertInstanceOf(J.FieldAccess.class, asListCall.getSelect());
                             assertTrue(arraysAsListMatcher.matches(asListCall));
 
-                            J.Return emptyReturn = (J.Return) getAuthorities.getBody().getStatements().get(1);
+                            J.Return emptyReturn = (J.Return)
+                                    getAuthorities.getBody().getStatements().get(1);
                             J.MethodInvocation listOfCall =
                                     assertInstanceOf(J.MethodInvocation.class, emptyReturn.getExpression());
                             assertInstanceOf(J.FieldAccess.class, listOfCall.getSelect());

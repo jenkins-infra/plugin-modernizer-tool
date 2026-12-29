@@ -219,8 +219,8 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                         // Safely migrate method body without discarding existing authorization logic
                         if (method.getBody() != null
                                 && !method.getBody().getStatements().isEmpty()) {
-                            boolean hasListImport = Boolean.TRUE.equals(
-                                    getCursor().getNearestMessage("hasListImport"));
+                            boolean hasListImport =
+                                    Boolean.TRUE.equals(getCursor().getNearestMessage("hasListImport"));
                             Set<String> grantedAuthorityFields = new HashSet<>();
                             if (enclosingClass != null) {
                                 for (J.VariableDeclarations field : enclosingClass.getBody().getStatements().stream()
@@ -237,31 +237,34 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                                     }
                                 }
                             }
-                            J.Block updatedBody = (J.Block) new JavaIsoVisitor<ExecutionContext>() {
-                                @Override
-                                public J.Lambda visitLambda(J.Lambda lambda, ExecutionContext executionContext) {
-                                    return lambda;
-                                }
-
-                                @Override
-                                public J.ClassDeclaration visitClassDeclaration(
-                                        J.ClassDeclaration classDecl, ExecutionContext executionContext) {
-                                    return classDecl;
-                                }
-
-                                @Override
-                                public J.Return visitReturn(J.Return returnStatement, ExecutionContext executionContext) {
-                                    Expression expr = returnStatement.getExpression();
-                                    if (expr != null) {
-                                        Expression converted = convertAuthorityReturnExpression(
-                                                expr, getCursor(), grantedAuthorityFields, hasListImport);
-                                        if (converted != expr) {
-                                            return returnStatement.withExpression(converted);
+                            J.Block updatedBody = (J.Block)
+                                    new JavaIsoVisitor<ExecutionContext>() {
+                                        @Override
+                                        public J.Lambda visitLambda(
+                                                J.Lambda lambda, ExecutionContext executionContext) {
+                                            return lambda;
                                         }
-                                    }
-                                    return returnStatement;
-                                }
-                            }.visitNonNull(method.getBody(), ctx, getCursor());
+
+                                        @Override
+                                        public J.ClassDeclaration visitClassDeclaration(
+                                                J.ClassDeclaration classDecl, ExecutionContext executionContext) {
+                                            return classDecl;
+                                        }
+
+                                        @Override
+                                        public J.Return visitReturn(
+                                                J.Return returnStatement, ExecutionContext executionContext) {
+                                            Expression expr = returnStatement.getExpression();
+                                            if (expr != null) {
+                                                Expression converted = convertAuthorityReturnExpression(
+                                                        expr, getCursor(), grantedAuthorityFields, hasListImport);
+                                                if (converted != expr) {
+                                                    return returnStatement.withExpression(converted);
+                                                }
+                                            }
+                                            return returnStatement;
+                                        }
+                                    }.visitNonNull(method.getBody(), ctx, getCursor());
                             method = method.withBody(updatedBody);
                         }
                     }
@@ -362,7 +365,8 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                 if (!(type instanceof JavaType.Parameterized parameterized)) {
                     return false;
                 }
-                if (parameterized.getType() == null || parameterized.getTypeParameters().isEmpty()) {
+                if (parameterized.getType() == null
+                        || parameterized.getTypeParameters().isEmpty()) {
                     return false;
                 }
                 String rawType = parameterized.getType().toString();
@@ -373,8 +377,7 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
             }
 
             private static boolean isEmptyArrayInitializer(List<Expression> initializer) {
-                return initializer != null
-                        && initializer.stream().allMatch(J.Empty.class::isInstance);
+                return initializer != null && initializer.stream().allMatch(J.Empty.class::isInstance);
             }
 
             private static boolean isGrantedAuthorityType(JavaType type) {
@@ -401,10 +404,7 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
             }
 
             private Expression convertAuthorityReturnExpression(
-                    Expression expr,
-                    Cursor parentCursor,
-                    Set<String> grantedAuthorityFields,
-                    boolean hasListImport) {
+                    Expression expr, Cursor parentCursor, Set<String> grantedAuthorityFields, boolean hasListImport) {
                 if (expr instanceof J.Ternary ternary) {
                     Cursor ternaryCursor = new Cursor(parentCursor, ternary);
                     Expression truePart = convertAuthorityReturnExpression(
@@ -436,9 +436,7 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                                 .contextSensitive()
                                 .build();
                         Expression result = asListTemplate.apply(
-                                arrayCursor,
-                                newArray.getCoordinates().replace(),
-                                init.toArray(Object[]::new));
+                                arrayCursor, newArray.getCoordinates().replace(), init.toArray(Object[]::new));
                         return result.withPrefix(newArray.getPrefix());
                     }
                     boolean emptyInitializer = isEmptyArrayInitializer(newArray.getInitializer());
