@@ -1,19 +1,25 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.NameTree;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.Markers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,6 +63,10 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
             @Override
             public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
                 method = super.visitMethodDeclaration(method, ctx);
+                JavaType.Method methodType = method.getMethodType();
+                if (methodType == null) {
+                    return method;
+                }
                 // Check if method is a test method (has @Test annotation)
                 if (method.getLeadingAnnotations().stream()
                         .anyMatch(annotation -> annotation.getType() != null
@@ -66,7 +76,7 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
                         LOG.info(
                                 "Found assertThrows for method {} in class {}",
                                 method.getSimpleName(),
-                                method.getMethodType().getDeclaringType().getFullyQualifiedName());
+                                methodType.getDeclaringType().getFullyQualifiedName());
                         if (declaresThrowable(method)) {
                             return method;
                         }
@@ -84,6 +94,12 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
                                                             || t.toString().equals("Throwable")))) {
                                 LOG.warn(
                                         "Preserving existing 'throws Throwable' on method {} because replacing it with 'throws Exception' could make the method uncompilable.",
+                                        method.getSimpleName());
+                                return method;
+                            }
+                            if (!canDeclareException(methodType)) {
+                                LOG.info(
+                                        "Preserving throws declaration on method {} to respect inherited contracts",
                                         method.getSimpleName());
                                 return method;
                             }
@@ -105,12 +121,56 @@ public class AddThrowsExceptionWhereAssertThrows extends Recipe {
                             LOG.info(
                                     "Added 'throws Exception' to method {} in class {}",
                                     method.getSimpleName(),
-                                    method.getMethodType().getDeclaringType().getFullyQualifiedName());
+                                    methodType.getDeclaringType().getFullyQualifiedName());
                             return withThrows;
                         }
                     }
                 }
                 return method;
+            }
+
+            private boolean canDeclareException(JavaType.Method method) {
+                if (method.hasFlags(Flag.Private) || method.hasFlags(Flag.Static)) {
+                    return true;
+                }
+                JavaType.FullyQualified declaringType = method.getDeclaringType();
+                Deque<JavaType.FullyQualified> ancestors = new ArrayDeque<>(declaringType.getInterfaces());
+                if (declaringType.getSupertype() != null) {
+                    ancestors.add(declaringType.getSupertype());
+                }
+                Set<String> visited = new HashSet<>();
+                while (!ancestors.isEmpty()) {
+                    JavaType.FullyQualified ancestor = ancestors.removeFirst();
+                    if (!visited.add(ancestor.getFullyQualifiedName())) {
+                        continue;
+                    }
+                    JavaType.Method inherited = TypeUtils.findDeclaredMethod(
+                                    ancestor, method.getName(), method.getParameterTypes())
+                            .orElse(null);
+                    if (inherited != null
+                            && !inherited.hasFlags(Flag.Private)
+                            && !inherited.hasFlags(Flag.Static)
+                            && (inherited.hasFlags(Flag.Public)
+                                    || inherited.hasFlags(Flag.Protected)
+                                    || inherited
+                                            .getDeclaringType()
+                                            .getPackageName()
+                                            .equals(declaringType.getPackageName()))) {
+                        // A generic throws type can be specialized to a narrower exception.
+                        boolean permitsException = inherited.getThrownExceptions().stream()
+                                .anyMatch(exception -> exception instanceof JavaType.FullyQualified
+                                        && (TypeUtils.isOfClassType(exception, "java.lang.Exception")
+                                                || TypeUtils.isOfClassType(exception, "java.lang.Throwable")));
+                        if (!permitsException) {
+                            return false;
+                        }
+                    }
+                    if (ancestor.getSupertype() != null) {
+                        ancestors.add(ancestor.getSupertype());
+                    }
+                    ancestors.addAll(ancestor.getInterfaces());
+                }
+                return true;
             }
 
             private boolean declaresThrowable(J.MethodDeclaration method) {
