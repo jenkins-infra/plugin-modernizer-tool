@@ -8,6 +8,9 @@ import static org.openrewrite.java.Assertions.srcTestJava;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.test.RewriteTest;
 import org.slf4j.Logger;
@@ -208,6 +211,86 @@ public class MigrateStaplerAndJavaxToJakartaTest implements RewriteTest {
                                     }
                                 }
                                 """)));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            textBlock = """
+                    '' | import hudson.util.*; | ChartUtil.generateGraph();
+                    '' | '' | hudson.util.ChartUtil.generateGraph();
+                    package hudson.util; | '' | ChartUtil.generateGraph();
+                    '' | import static hudson.util.ChartUtil.*; | generateGraph();
+                    '' | '' | Runnable graph = hudson.util.ChartUtil::generateGraph;
+                    package hudson.util; | '' | Runnable graph = ChartUtil::generateGraph;
+                    '' | import hudson.util.*; | ChartUtil chart = null;
+                    """)
+    void notMigrateWhenChartUtilIsUsedWithoutExplicitImport(
+            String packageDeclaration, String chartImport, String usage) {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    parser.dependsOn("""
+                            package hudson.util;
+                            public class ChartUtil {
+                                public static void generateGraph() {}
+                            }
+                            """);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                // language=java
+                java("""
+                        %s
+                        %s
+                        import javax.servlet.ServletException;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        class Example {
+                            void graph(StaplerRequest request, StaplerResponse response) throws ServletException {
+                                %s
+                            }
+                        }
+                        """.formatted(packageDeclaration, chartImport, usage)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "import hudson.util.*;"})
+    void migrateWhenChartUtilIsOnlyDeclaredOrWildcardImportIsUnused(String chartImport) {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                // language=java
+                java("""
+                        package hudson.util;
+                        public class ChartUtil {}
+                        """),
+                // language=java
+                java(
+                        """
+                        %s
+                        import javax.servlet.ServletException;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        class Example {
+                            void graph(StaplerRequest request, StaplerResponse response) throws ServletException {}
+                        }
+                        """.formatted(chartImport),
+                        """
+                        %s
+                        import jakarta.servlet.ServletException;
+                        import org.kohsuke.stapler.StaplerRequest2;
+                        import org.kohsuke.stapler.StaplerResponse2;
+
+                        class Example {
+                            void graph(StaplerRequest2 request, StaplerResponse2 response) throws ServletException {}
+                        }
+                        """.formatted(chartImport)));
     }
 
     @Test
