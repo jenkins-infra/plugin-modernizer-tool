@@ -210,6 +210,21 @@ public class FetchMetadataTest implements RewriteTest {
     }
 
     @Test
+    void testIncompleteLicenseAndDeveloperDoNotInterruptExtraction(TestInfo testInfo) {
+        String pom = POM_XML
+                .replace("<name>GPL v2.0 License</name>", "<name />")
+                .replace("<id>john.doe</id>", "<id />");
+
+        rewriteRun(recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())), pomXml(pom));
+
+        PluginMetadata metadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertEquals("GitLab Plugin", metadata.getPluginName());
+        assertFalse(metadata.hasFlag(MetadataFlag.LICENSE_SET));
+        assertFalse(metadata.hasFlag(MetadataFlag.DEVELOPER_SET));
+        assertTrue(metadata.hasFlag(MetadataFlag.SCM_HTTPS));
+    }
+
+    @Test
     void testWithDifferentParent(TestInfo testInfo) throws Exception {
         rewriteRun(
                 recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),
