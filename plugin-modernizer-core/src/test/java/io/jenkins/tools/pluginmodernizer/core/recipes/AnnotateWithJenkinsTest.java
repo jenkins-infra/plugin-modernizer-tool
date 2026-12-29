@@ -15,6 +15,114 @@ import org.openrewrite.test.RewriteTest;
 @Execution(ExecutionMode.CONCURRENT)
 public class AnnotateWithJenkinsTest implements RewriteTest {
     @Test
+    void avoidsCollisionWithExistingParameter() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            public void check(String jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                                org.junit.Assert.assertNotNull(this.jr);
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            public void check(String jr, JenkinsRule jr1) {
+                                org.junit.Assert.assertNotNull(jr);
+                                org.junit.Assert.assertNotNull(jr1);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
+    void avoidsLocalCollisionsWhenForwardingRuleToHelper() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                // language=java
+                java("""
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        public class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            @Test
+                            public void check() {
+                                String jr = "message";
+                                String jr1 = "another";
+                                helper(jr + jr1);
+                                org.junit.Assert.assertNotNull(this.jr);
+                            }
+
+                            private void helper(String jr) {
+                                org.junit.Assert.assertNotNull(jr);
+                                org.junit.Assert.assertNotNull(this.jr);
+                            }
+
+                            @Test
+                            public void checkUnqualifiedReference() {
+                                String jr1 = "message";
+                                helper(jr1);
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """, """
+                        import org.junit.Rule;
+                        import org.junit.Test;
+                        import org.jvnet.hudson.test.JenkinsRule;
+                        import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+                        @WithJenkins
+                        public class MyTest {
+
+                            @Test
+                            public void check(JenkinsRule jr2) {
+                                String jr = "message";
+                                String jr1 = "another";
+                                helper(jr + jr1, jr2);
+                                org.junit.Assert.assertNotNull(jr2);
+                            }
+
+                            private void helper(String jr, JenkinsRule jr1) {
+                                org.junit.Assert.assertNotNull(jr);
+                                org.junit.Assert.assertNotNull(jr1);
+                            }
+
+                            @Test
+                            public void checkUnqualifiedReference(JenkinsRule jr) {
+                                String jr1 = "message";
+                                helper(jr1, jr);
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void importsJenkinsRuleWhenTheFieldTypeIsFullyQualified() {
         rewriteRun(
                 spec -> {

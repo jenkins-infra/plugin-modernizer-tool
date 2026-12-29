@@ -221,28 +221,52 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
             return super.visitClassDeclaration(classDecl, ctx);
         }
 
-        private J.ClassDeclaration addParamJenkinsRule(
-                J.ClassDeclaration classDecl, RuleUsage rule, ExecutionContext ctx) {
-            String jenkinsRuleFieldName = rule.field().getName();
-            var methods = rule.methods();
-            if (methods.isEmpty()) {
-                return classDecl;
+        private String ruleParameterName(J.MethodDeclaration method, RuleUsage rule) {
+            Set<String> names = new HashSet<>();
+            new JavaIsoVisitor<Set<String>>() {
+                @Override
+                public J.Identifier visitIdentifier(J.Identifier identifier, Set<String> names) {
+                    if (!rule.field().equals(identifier.getFieldType())) {
+                        names.add(identifier.getSimpleName());
+                    }
+                    return identifier;
+                }
+            }.visit(method, names);
+            String base = rule.field().getName();
+            String candidate = base;
+            for (int suffix = 1; names.contains(candidate); suffix++) {
+                candidate = base + suffix;
             }
-            var rewrite = new JavaVisitor<ExecutionContext>() {
+            return candidate;
+        }
+
+        private JavaVisitor<ExecutionContext> rewriteRuleReferences(RuleUsage rule, String jenkinsRuleFieldName) {
+            return new JavaVisitor<ExecutionContext>() {
                 @Override
                 public J visitFieldAccess(J.FieldAccess access, ExecutionContext ctx) {
                     if (access.getTarget() instanceof J.Identifier target
                             && ("this".equals(target.getSimpleName()) || "super".equals(target.getSimpleName()))
                             && rule.field().equals(access.getName().getFieldType())) {
-                        return access.getName().withPrefix(access.getPrefix()).withFieldType(null);
+                        return access.getName()
+                                .withSimpleName(jenkinsRuleFieldName)
+                                .withPrefix(access.getPrefix())
+                                .withFieldType(null);
                     }
                     return super.visitFieldAccess(access, ctx);
                 }
 
                 @Override
+                public J visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+                    if (rule.field().equals(identifier.getFieldType())) {
+                        return identifier.withSimpleName(jenkinsRuleFieldName).withFieldType(null);
+                    }
+                    return super.visitIdentifier(identifier, ctx);
+                }
+
+                @Override
                 public J visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
                     J.MethodInvocation invocation = (J.MethodInvocation) super.visitMethodInvocation(call, ctx);
-                    if (!methods.contains(invocation.getMethodType())) {
+                    if (!rule.methods().contains(invocation.getMethodType())) {
                         return invocation;
                     }
                     List<Expression> args = new ArrayList<>(invocation.getArguments());
@@ -258,6 +282,14 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
                     return invocation.withArguments(args);
                 }
             };
+        }
+
+        private J.ClassDeclaration addParamJenkinsRule(
+                J.ClassDeclaration classDecl, RuleUsage rule, ExecutionContext ctx) {
+            var methods = rule.methods();
+            if (methods.isEmpty()) {
+                return classDecl;
+            }
             classDecl = classDecl.withBody(classDecl
                     .getBody()
                     .withStatements(classDecl.getBody().getStatements().stream()
@@ -265,6 +297,8 @@ public class AnnotateWithJenkins extends ScanningRecipe<Map<String, AnnotateWith
                                 if (statement instanceof J.MethodDeclaration) {
                                     J.MethodDeclaration methodDecl = (J.MethodDeclaration) statement;
                                     if (methodDecl.getBody() != null && methods.contains(methodDecl.getMethodType())) {
+                                        String jenkinsRuleFieldName = ruleParameterName(methodDecl, rule);
+                                        var rewrite = rewriteRuleReferences(rule, jenkinsRuleFieldName);
                                         maybeAddImport(JENKINS_RULE);
                                         LOG.info(
                                                 "JenkinsRule {} parameter added to: {}",
