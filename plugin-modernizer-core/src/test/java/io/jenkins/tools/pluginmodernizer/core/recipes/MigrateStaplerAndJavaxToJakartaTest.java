@@ -241,4 +241,200 @@ public class MigrateStaplerAndJavaxToJakartaTest implements RewriteTest {
                         }
                         """)));
     }
+
+    @Test
+    void notMigrateWhenChartUtilIsUsedViaWildcardImport() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                srcTestJava(
+                        // language=java
+                        java("""
+                        package hudson.util;
+                        public class ChartUtil {
+                            public static void generateGraph() {}
+                        }
+                        """)),
+                srcMainResources(
+                        // language=java
+                        java("""
+                        import hudson.util.*;
+                        import javax.servlet.ServletException;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        public class Foo {
+                            public void foo() {
+                                ChartUtil.generateGraph();
+                                StaplerRequest req = Stapler.getCurrentRequest();
+                                StaplerResponse response = Stapler.getCurrentResponse();
+                            }
+                        }
+                        """)));
+    }
+
+    @Test
+    void notMigrateWhenChartUtilIsUsedViaFullyQualifiedName() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                srcTestJava(
+                        // language=java
+                        java("""
+                        package hudson.util;
+                        public class ChartUtil {
+                            public static void generateGraph() {}
+                        }
+                        """)),
+                srcMainResources(
+                        // language=java
+                        java("""
+                        import javax.servlet.ServletException;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        public class Foo {
+                            public void foo() {
+                                hudson.util.ChartUtil.generateGraph();
+                                StaplerRequest req = Stapler.getCurrentRequest();
+                                StaplerResponse response = Stapler.getCurrentResponse();
+                            }
+                        }
+                        """)));
+    }
+
+    @Test
+    void notMigrateWhenChartUtilIsUsedViaStaticWildcardImport() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                srcTestJava(
+                        // language=java
+                        java("""
+                        package hudson.util;
+                        public class ChartUtil {
+                            public static void generateGraph() {}
+                        }
+                        """)),
+                srcMainResources(
+                        // language=java
+                        java("""
+                        import static hudson.util.ChartUtil.*;
+                        import javax.servlet.ServletException;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        public class Foo {
+                            public void foo() {
+                                generateGraph();
+                                StaplerRequest req = Stapler.getCurrentRequest();
+                                StaplerResponse response = Stapler.getCurrentResponse();
+                            }
+                        }
+                        """)));
+    }
+
+    @Test
+    void notMigrateWhenChartUtilIsUsedInSamePackage() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                srcTestJava(
+                        // language=java
+                        java("""
+                        package hudson.util;
+                        public class ChartUtil {
+                            public static void generateGraph() {}
+                        }
+                        """)),
+                srcMainResources(
+                        // language=java
+                        java("""
+                        package hudson.util;
+
+                        import javax.servlet.ServletException;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        public class Foo {
+                            public void foo() {
+                                ChartUtil.generateGraph();
+                                StaplerRequest req = Stapler.getCurrentRequest();
+                                StaplerResponse response = Stapler.getCurrentResponse();
+                            }
+                        }
+                        """)));
+    }
+
+    @Test
+    void migrateWhenWildcardImportDoesNotUseChartUtil() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                srcTestJava(
+                        // language=java
+                        java("""
+                        package hudson.util;
+                        public class ChartUtil {
+                            public static void generateGraph() {}
+                        }
+                        """),
+                        // language=java
+                        java("""
+                        package hudson.util;
+                        public class OtherUtil {
+                            public static void noop() {}
+                        }
+                        """)),
+                srcMainResources(
+                        // language=java
+                        java("""
+                        import hudson.util.*;
+                        import javax.servlet.ServletException;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        public class Foo {
+                            public void foo() {
+                                OtherUtil.noop();
+                                StaplerRequest req = Stapler.getCurrentRequest();
+                                StaplerResponse response = Stapler.getCurrentResponse();
+                            }
+                        }
+                        """, """
+                        import hudson.util.*;
+                        import jakarta.servlet.ServletException;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest2;
+                        import org.kohsuke.stapler.StaplerResponse2;
+
+                        public class Foo {
+                            public void foo() {
+                                OtherUtil.noop();
+                                StaplerRequest2 req = Stapler.getCurrentRequest2();
+                                StaplerResponse2 response = Stapler.getCurrentResponse2();
+                            }
+                        }
+                        """)));
+    }
 }
