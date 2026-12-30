@@ -171,7 +171,6 @@ public class PluginTest {
                         plugin,
                         "verify",
                         "-Dhpi.validate.skip=true",
-                        "-Dmaven.antrun.skip=true",
                         "-Dmaven.javadoc.skip=true",
                         "-Dcheckstyle.skip=true",
                         "-Denforcer.skip=true",
