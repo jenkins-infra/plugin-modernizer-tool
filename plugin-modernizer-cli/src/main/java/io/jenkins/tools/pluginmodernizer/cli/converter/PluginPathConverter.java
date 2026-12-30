@@ -75,7 +75,7 @@ public class PluginPathConverter implements CommandLine.ITypeConverter<Plugin> {
      * @throws IOException if an I/O error occurs
      */
     private Path findJenkinsPluginModule(Path rootPath) throws IOException {
-        try (Stream<Path> paths = Files.walk(rootPath, 2)) { // Search up to 2 levels deep
+        try (Stream<Path> paths = Files.walk(rootPath)) {
             return paths.filter(Files::isDirectory)
                     .filter(dir -> !dir.equals(rootPath)) // Skip root directory
                     .filter(dir -> Files.exists(dir.resolve("pom.xml")))
