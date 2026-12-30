@@ -182,10 +182,20 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
 
                     // Check if the return type is an array of `GrantedAuthority`
                     if (returnType instanceof JavaType.Array
-                            && ((JavaType.Array) returnType)
-                                    .getElemType()
-                                    .toString()
-                                    .contains("GrantedAuthority")) {
+                            && isGrantedAuthorityType(((JavaType.Array) returnType).getElemType())) {
+
+                        boolean hasBody = method.getBody() != null
+                                && !method.getBody().getStatements().isEmpty();
+                        Set<String> grantedAuthorityFields =
+                                hasBody ? collectGrantedAuthorityFields(enclosingClass) : Collections.emptySet();
+                        if (hasBody
+                                && !canMigrateGetAuthoritiesBody(
+                                        method.getBody(), grantedAuthorityFields, getCursor(), ctx)) {
+                            LOG.debug(
+                                    "Skipping getAuthorities() migration in {} because not all return expressions can be safely converted",
+                                    enclosingClass != null ? enclosingClass.getSimpleName() : "<unknown>");
+                            return super.visitMethodDeclaration(method, ctx);
+                        }
 
                         List<JRightPadded<Expression>> typeParameters = Collections.singletonList(new JRightPadded<>(
                                 new J.Identifier(
@@ -217,26 +227,9 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                                 JavaType.buildType("java.util.Collection")));
 
                         // Safely migrate method body without discarding existing authorization logic
-                        if (method.getBody() != null
-                                && !method.getBody().getStatements().isEmpty()) {
+                        if (hasBody) {
                             boolean hasListImport =
                                     Boolean.TRUE.equals(getCursor().getNearestMessage("hasListImport"));
-                            Set<String> grantedAuthorityFields = new HashSet<>();
-                            if (enclosingClass != null) {
-                                for (J.VariableDeclarations field : enclosingClass.getBody().getStatements().stream()
-                                        .filter(J.VariableDeclarations.class::isInstance)
-                                        .map(J.VariableDeclarations.class::cast)
-                                        .toList()) {
-                                    if (isGrantedAuthorityListType(
-                                            field.getTypeExpression() != null
-                                                    ? field.getTypeExpression().getType()
-                                                    : null)) {
-                                        for (J.VariableDeclarations.NamedVariable var : field.getVariables()) {
-                                            grantedAuthorityFields.add(var.getSimpleName());
-                                        }
-                                    }
-                                }
-                            }
                             J.Block updatedBody = (J.Block)
                                     new JavaIsoVisitor<ExecutionContext>() {
                                         @Override
@@ -249,6 +242,12 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                                         public J.ClassDeclaration visitClassDeclaration(
                                                 J.ClassDeclaration classDecl, ExecutionContext executionContext) {
                                             return classDecl;
+                                        }
+
+                                        @Override
+                                        public J.MethodDeclaration visitMethodDeclaration(
+                                                J.MethodDeclaration nestedMethod, ExecutionContext executionContext) {
+                                            return nestedMethod;
                                         }
 
                                         @Override
@@ -403,6 +402,100 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                 return emptyInitializer || zeroDimension;
             }
 
+            private Set<String> collectGrantedAuthorityFields(J.ClassDeclaration enclosingClass) {
+                Set<String> grantedAuthorityFields = new HashSet<>();
+                if (enclosingClass != null) {
+                    for (J.VariableDeclarations field : enclosingClass.getBody().getStatements().stream()
+                            .filter(J.VariableDeclarations.class::isInstance)
+                            .map(J.VariableDeclarations.class::cast)
+                            .toList()) {
+                        if (isGrantedAuthorityListType(
+                                field.getTypeExpression() != null
+                                        ? field.getTypeExpression().getType()
+                                        : null)) {
+                            for (J.VariableDeclarations.NamedVariable var : field.getVariables()) {
+                                grantedAuthorityFields.add(var.getSimpleName());
+                            }
+                        }
+                    }
+                }
+                return grantedAuthorityFields;
+            }
+
+            private boolean canMigrateGetAuthoritiesBody(
+                    J.Block body, Set<String> grantedAuthorityFields, Cursor parentCursor, ExecutionContext ctx) {
+                boolean[] allConvertible = {true};
+                new JavaIsoVisitor<ExecutionContext>() {
+                    @Override
+                    public J.Lambda visitLambda(J.Lambda lambda, ExecutionContext executionContext) {
+                        return lambda;
+                    }
+
+                    @Override
+                    public J.ClassDeclaration visitClassDeclaration(
+                            J.ClassDeclaration classDecl, ExecutionContext executionContext) {
+                        return classDecl;
+                    }
+
+                    @Override
+                    public J.MethodDeclaration visitMethodDeclaration(
+                            J.MethodDeclaration nestedMethod, ExecutionContext executionContext) {
+                        return nestedMethod;
+                    }
+
+                    @Override
+                    public J.Return visitReturn(J.Return returnStatement, ExecutionContext executionContext) {
+                        if (!allConvertible[0]) {
+                            return returnStatement;
+                        }
+                        Expression expr = returnStatement.getExpression();
+                        if (expr == null || !canConvertAuthorityReturnExpression(expr, grantedAuthorityFields)) {
+                            allConvertible[0] = false;
+                        }
+                        return returnStatement;
+                    }
+                }.visit(body, ctx, parentCursor);
+                return allConvertible[0];
+            }
+
+            private boolean canConvertAuthorityReturnExpression(Expression expr, Set<String> grantedAuthorityFields) {
+                if (expr instanceof J.Literal literal && literal.getType() == JavaType.Primitive.Null) {
+                    return true;
+                }
+                if (expr instanceof J.Ternary ternary) {
+                    return canConvertAuthorityReturnExpression(ternary.getTruePart(), grantedAuthorityFields)
+                            && canConvertAuthorityReturnExpression(ternary.getFalsePart(), grantedAuthorityFields);
+                }
+                if (isConvertibleToArrayCall(expr, grantedAuthorityFields)) {
+                    return true;
+                }
+                return isConvertibleNewGrantedAuthorityArray(expr);
+            }
+
+            private boolean isConvertibleToArrayCall(Expression expr, Set<String> grantedAuthorityFields) {
+                return expr instanceof J.MethodInvocation mi
+                        && "toArray".equals(mi.getSimpleName())
+                        && mi.getSelect() != null
+                        && mi.getArguments().size() == 1
+                        && isEmptyGrantedAuthorityArrayArg(mi.getArguments().get(0))
+                        && isAuthorityCollectionSelect(mi.getSelect(), grantedAuthorityFields);
+            }
+
+            private static boolean isConvertibleNewGrantedAuthorityArray(Expression expr) {
+                if (!(expr instanceof J.NewArray newArray)
+                        || !(newArray.getType() instanceof JavaType.Array arrayType)
+                        || !isGrantedAuthorityType(arrayType.getElemType())) {
+                    return false;
+                }
+                if (newArray.getInitializer() != null && !isEmptyArrayInitializer(newArray.getInitializer())) {
+                    return true;
+                }
+                boolean emptyInitializer = isEmptyArrayInitializer(newArray.getInitializer());
+                boolean zeroDimension = !newArray.getDimensions().isEmpty()
+                        && newArray.getDimensions().get(0).toString().contains("[0]");
+                return emptyInitializer || zeroDimension;
+            }
+
             private Expression convertAuthorityReturnExpression(
                     Expression expr, Cursor parentCursor, Set<String> grantedAuthorityFields, boolean hasListImport) {
                 if (expr instanceof J.Ternary ternary) {
@@ -416,17 +509,12 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
                     }
                     return ternary;
                 }
-                if (expr instanceof J.MethodInvocation mi
-                        && "toArray".equals(mi.getSimpleName())
-                        && mi.getSelect() != null
-                        && mi.getArguments().size() == 1
-                        && isEmptyGrantedAuthorityArrayArg(mi.getArguments().get(0))
-                        && isAuthorityCollectionSelect(mi.getSelect(), grantedAuthorityFields)) {
+                if (isConvertibleToArrayCall(expr, grantedAuthorityFields)) {
+                    J.MethodInvocation mi = (J.MethodInvocation) expr;
                     return mi.getSelect().withPrefix(mi.getPrefix());
                 }
-                if (expr instanceof J.NewArray newArray
-                        && newArray.getType() != null
-                        && newArray.getType().toString().contains("GrantedAuthority[]")) {
+                if (isConvertibleNewGrantedAuthorityArray(expr)) {
+                    J.NewArray newArray = (J.NewArray) expr;
                     Cursor arrayCursor = new Cursor(parentCursor, newArray);
                     if (newArray.getInitializer() != null && !isEmptyArrayInitializer(newArray.getInitializer())) {
                         List<Expression> init = newArray.getInitializer();
