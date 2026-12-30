@@ -202,6 +202,7 @@ recipeList:
       groupId: io.jenkins.plugins
       artifactId: commons-lang3-api
       version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
       onlyIfUsing: org.apache.commons.lang.*
   - org.openrewrite.java.ChangePackage:
       oldPackageName: org.apache.commons.lang
@@ -218,27 +219,32 @@ recipeList:
         groupId: io.jenkins.plugins
         artifactId: commons-text-api
         version: latest.release
+        versionPattern: "-\\d+\\.v[a-f0-9_]+"
         onlyIfUsing: org.apache.commons.lang.StringEscapeUtils
   - org.openrewrite.maven.AddDependency:
       groupId: io.jenkins.plugins
       artifactId: commons-text-api
       version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
       onlyIfUsing: org.apache.commons.lang.WordUtils
   # migrate WordUtils to Commons Text
   - org.openrewrite.maven.AddDependency:
       groupId: io.jenkins.plugins
       artifactId: commons-text-api
       version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
       onlyIfUsing: org.apache.commons.text.WordUtils
   - org.openrewrite.maven.AddDependency:
       groupId: io.jenkins.plugins
       artifactId: commons-text-api
       version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
       onlyIfUsing: org.apache.commons.lang3.WordUtils
   - org.openrewrite.maven.AddDependency:
       groupId: io.jenkins.plugins
       artifactId: commons-text-api
       version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
       onlyIfUsing: org.apache.commons.lang3.StringEscapeUtils
   - org.openrewrite.java.ChangeType:
       oldFullyQualifiedTypeName: org.apache.commons.lang3.StringEscapeUtils
