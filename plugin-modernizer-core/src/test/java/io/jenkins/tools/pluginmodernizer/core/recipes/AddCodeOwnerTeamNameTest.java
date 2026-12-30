@@ -27,4 +27,21 @@ class AddCodeOwnerTeamNameTest {
         assertEquals("", AddCodeOwner.teamNameForArtifactId(""));
         assertEquals("", AddCodeOwner.teamNameForArtifactId("   "));
     }
+
+    @ParameterizedTest
+    @CsvSource({
+        "* @jenkinsci/empty-plugin-developers, true",
+        "* @jenkinsci/empty-plugin-developers @alice, true",
+        "* @alice @jenkinsci/empty-plugin-developers, true",
+        "* @jenkinsci/empty-plugin-developers # maintainers, true",
+        "* @jenkinsci/Empty-plugin-developers, true",
+        "* @alice, false",
+        "# * @jenkinsci/empty-plugin-developers, false",
+        "* @alice # @jenkinsci/empty-plugin-developers, false",
+        "/docs/ @jenkinsci/empty-plugin-developers, false",
+        "* @jenkinsci/not-empty-plugin-developers, false"
+    })
+    void presentIn(String codeowners, boolean expected) {
+        assertEquals(expected, new AddCodeOwner.Scanned("empty").presentIn(codeowners));
+    }
 }

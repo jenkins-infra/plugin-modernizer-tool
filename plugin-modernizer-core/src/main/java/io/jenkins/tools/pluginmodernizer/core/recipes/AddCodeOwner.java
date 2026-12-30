@@ -6,13 +6,12 @@ import static java.util.stream.Collectors.toList;
 
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Scanner;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
@@ -164,18 +163,19 @@ public class AddCodeOwner extends ScanningRecipe<AddCodeOwner.Scanned> {
             this.artifactId = artifactId;
         }
 
+        /**
+         * Check if the team already owns all files, alone or together with other owners
+         * @param text The content of the CODEOWNERS file
+         * @return True if a {@code *} rule lists the team
+         */
         boolean presentIn(String text) {
-            Pattern p = Pattern.compile("^\\*\\s+" + Pattern.quote(teamName()) + "\\s*$");
-            try (Scanner s = new Scanner(text)) {
-                while (s.hasNextLine()) {
-                    String line = s.nextLine();
-                    Matcher matcher = p.matcher(line);
-                    if (matcher.matches()) {
-                        return true;
-                    }
-                }
-                return false;
-            }
+            String teamName = teamName();
+            return text.lines()
+                    // Ignore comments, including the ones after the owners
+                    .map(line -> line.split("#", 2)[0].trim().split("\\s+"))
+                    .filter(rule -> "*".equals(rule[0]))
+                    .flatMap(rule -> Arrays.stream(rule).skip(1))
+                    .anyMatch(teamName::equalsIgnoreCase);
         }
 
         String teamName() {
