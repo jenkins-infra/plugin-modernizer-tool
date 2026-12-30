@@ -6,13 +6,17 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPath;
+import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Document;
+import org.w3c.dom.NodeList;
 
 /**
  * Utility class for parsing a pom.xml
@@ -78,6 +82,29 @@ public class StaticPomParser {
      */
     public String getPackaging() {
         return evaluateXPath("/project/packaging", "packaging");
+    }
+
+    /**
+     * Return the module paths declared by this POM.
+     *
+     * @return declared module paths
+     */
+    public List<String> getModules() {
+        try {
+            NodeList nodes = (NodeList) XPathFactory.newInstance()
+                    .newXPath()
+                    .evaluate("/project/modules/module", document, XPathConstants.NODESET);
+            List<String> modules = new ArrayList<>();
+            for (int i = 0; i < nodes.getLength(); i++) {
+                String module = nodes.item(i).getTextContent().trim();
+                if (!module.isEmpty()) {
+                    modules.add(module);
+                }
+            }
+            return modules;
+        } catch (Exception e) {
+            throw new ModernizerException("Error reading Maven modules", e);
+        }
     }
 
     /**

@@ -135,6 +135,7 @@ class PluginPathConverterTest {
                 <artifactId>workflow-cps-parent</artifactId>
                 <version>1.0.0-SNAPSHOT</version>
                 <packaging>pom</packaging>
+                <modules><module>plugin</module></modules>
             </project>
             """);
 
@@ -167,6 +168,7 @@ class PluginPathConverterTest {
                 <modelVersion>4.0.0</modelVersion>
                 <artifactId>parent</artifactId>
                 <packaging>pom</packaging>
+                <modules><module>plugins/group/nested-plugin</module></modules>
             </project>
             """);
 
@@ -188,6 +190,23 @@ class PluginPathConverterTest {
     }
 
     @Test
+    void ignoresUndeclaredPluginFixturesAndFollowsNestedModules(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"),
+                "<project><packaging>pom</packaging><modules><module>group</module></modules></project>");
+        Path group = Files.createDirectories(tempDir.resolve("group"));
+        Files.writeString(group.resolve("pom.xml"),
+                "<project><packaging>pom</packaging><modules><module>plugin</module></modules></project>");
+        Path plugin = Files.createDirectories(group.resolve("plugin"));
+        Files.writeString(plugin.resolve("pom.xml"),
+                "<project><artifactId>actual-plugin</artifactId><packaging>hpi</packaging></project>");
+        Path fixture = Files.createDirectories(tempDir.resolve("src/test/resources/fixture"));
+        Files.writeString(fixture.resolve("pom.xml"),
+                "<project><artifactId>fixture</artifactId><packaging>hpi</packaging></project>");
+
+        assertEquals(plugin, new PluginPathConverter().convert(tempDir.toString()).getLocalRepository());
+    }
+
+    @Test
     void testMultiModuleWithMultipleModules(@TempDir Path tempDir) throws Exception {
         // Test with multiple modules but only one is HPI
         Path rootPom = tempDir.resolve("pom.xml");
@@ -199,6 +218,7 @@ class PluginPathConverterTest {
                 <artifactId>parent</artifactId>
                 <version>1.0.0-SNAPSHOT</version>
                 <packaging>pom</packaging>
+                <modules><module>lib</module><module>plugin</module></modules>
             </project>
             """);
 
@@ -319,6 +339,7 @@ class PluginPathConverterTest {
                 <modelVersion>4.0.0</modelVersion>
                 <artifactId>parent</artifactId>
                 <packaging>pom</packaging>
+                <modules><module>plugin-module</module></modules>
             </project>
             """);
 

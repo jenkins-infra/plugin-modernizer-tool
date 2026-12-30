@@ -5,7 +5,9 @@ import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.stream.Stream;
+import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
@@ -68,30 +70,37 @@ public class PluginPathConverter implements CommandLine.ITypeConverter<Plugin> {
 
     /**
      * Find the Jenkins plugin module in a multi-module project.
-     * Searches all subdirectories for a pom.xml with packaging 'hpi'.
+     * Searches the modules declared by the root POM and nested aggregators.
      *
      * @param rootPath The root path of the multi-module project
      * @return The path to the plugin module, or null if not found
      * @throws IOException if an I/O error occurs
      */
     private Path findJenkinsPluginModule(Path rootPath) throws IOException {
-        try (Stream<Path> paths = Files.walk(rootPath)) {
-            return paths.filter(Files::isDirectory)
-                    .filter(dir -> !dir.equals(rootPath)) // Skip root directory
-                    .filter(dir -> Files.exists(dir.resolve("pom.xml")))
-                    .filter(dir -> {
-                        try {
-                            StaticPomParser parser =
-                                    new StaticPomParser(dir.resolve("pom.xml").toString());
-                            String packaging = parser.getPackaging();
-                            return "hpi".equals(packaging);
-                        } catch (Exception e) {
-                            LOG.debug("Failed to parse pom.xml in {}: {}", dir, e.getMessage());
-                            return false;
-                        }
-                    })
-                    .findFirst()
-                    .orElse(null);
+        var pending = new ArrayDeque<Path>();
+        Set<Path> visited = new HashSet<>();
+        pending.add(rootPath);
+        while (!pending.isEmpty()) {
+            Path dir = pending.remove().normalize();
+            if (!visited.add(dir.toAbsolutePath().normalize())) {
+                continue;
+            }
+            Path pom = dir.resolve("pom.xml");
+            if (!Files.isRegularFile(pom)) {
+                continue;
+            }
+            try {
+                StaticPomParser parser = new StaticPomParser(pom.toString());
+                if (!dir.equals(rootPath.normalize()) && "hpi".equals(parser.getPackaging())) {
+                    return dir;
+                }
+                for (String module : parser.getModules()) {
+                    pending.add(dir.resolve(module));
+                }
+            } catch (Exception e) {
+                LOG.debug("Failed to parse pom.xml in {}: {}", dir, e.getMessage());
+            }
         }
+        return null;
     }
 }
