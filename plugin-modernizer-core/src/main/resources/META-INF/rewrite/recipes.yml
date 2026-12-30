@@ -122,6 +122,7 @@ recipeList:
       key: ban-junit4-imports.skip
       value: false
   - io.jenkins.tools.pluginmodernizer.core.recipes.AnnotateWithJenkins
+  - io.jenkins.tools.pluginmodernizer.core.recipes.MigrateBuildWatcherToExtension
   - org.openrewrite.java.testing.junit5.UpdateTestAnnotation
   - org.openrewrite.java.testing.junit5.UpdateBeforeAfterAnnotations
   - org.openrewrite.java.ChangeType:  #org.openrewrite.java.testing.junit5.IgnoreToDisabled
