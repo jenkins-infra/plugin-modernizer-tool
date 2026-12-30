@@ -15,6 +15,89 @@ import org.openrewrite.test.RewriteTest;
 @Execution(ExecutionMode.CONCURRENT)
 public class AnnotateWithJenkinsTest implements RewriteTest {
     @Test
+    void preservesRuleWhenOverrideHasExternalCaller() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        class Parent {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            public void helper() {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        class Child extends Parent {
+                            @Override
+                            public void helper() {}
+                        }
+                        class Caller {
+                            void check() {
+                                new Child().helper();
+                            }
+                        }
+                        """));
+    }
+
+    @Test
+    void preservesRuleWhenHelperIsReferenced() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            void helper() {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+
+                            void check() {
+                                Runnable action = this::helper;
+                                action.run();
+                            }
+                        }
+                        """));
+    }
+
+    @Test
+    void preservesRuleWhenAccessedThroughAnotherInstance() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        class MyTest {
+                            @Rule
+                            public JenkinsRule jr = new JenkinsRule();
+
+                            void check(MyTest other) {
+                                org.junit.Assert.assertNotNull(other.jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void preservesRuleWhenHelperHasExternalCaller() {
         rewriteRun(
                 spec -> {

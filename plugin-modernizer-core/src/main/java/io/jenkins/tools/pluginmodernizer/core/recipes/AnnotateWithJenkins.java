@@ -31,6 +31,15 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
 
     private static final String JENKINS_RULE = "org.jvnet.hudson.test.JenkinsRule";
 
+    private static boolean isCurrentInstance(Expression target) {
+        String receiver = target instanceof J.Identifier identifier
+                ? identifier.getSimpleName()
+                : target instanceof J.FieldAccess qualified
+                        ? qualified.getName().getSimpleName()
+                        : null;
+        return "this".equals(receiver) || "super".equals(receiver);
+    }
+
     /**
      * Logger
      */
@@ -65,11 +74,13 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(RuleScan acc) {
         acc.rules.entrySet().removeIf(entry -> {
-            boolean external = entry.getValue().methods().stream().anyMatch(acc.externalCalls::contains);
-            if (external) {
-                LOG.info("Skipping @WithJenkins migration for {}: helper has external callers", entry.getKey());
+            boolean unsafe = acc.otherInstanceFields.contains(entry.getValue().field())
+                    || entry.getValue().methods().stream().anyMatch(acc.externalCalls::contains);
+            if (unsafe) {
+                LOG.info(
+                        "Skipping @WithJenkins migration for {}: unsupported rule or helper reference", entry.getKey());
             }
-            return external;
+            return unsafe;
         });
         return new WithJenkinsAnnotationVisitor(acc);
     }
@@ -77,6 +88,13 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
     public static class RuleScan {
         private final Map<String, RuleUsage> rules = new HashMap<>();
         private final Set<JavaType.Method> externalCalls = new HashSet<>();
+        private final Set<JavaType.Variable> otherInstanceFields = new HashSet<>();
+
+        private void recordUnsupportedCall(JavaType.Method method) {
+            while (method != null && externalCalls.add(method)) {
+                method = TypeUtils.findOverriddenMethod(method).orElse(null);
+            }
+        }
     }
 
     /** The rule field and the methods that need it, including callers of helper methods. */
@@ -146,9 +164,26 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
                     && caller != null
                     && caller.getType() != null
                     && !TypeUtils.isAssignableTo(target.getDeclaringType(), caller.getType())) {
-                acc.externalCalls.add(target);
+                acc.recordUnsupportedCall(target);
             }
             return super.visitMethodInvocation(invocation, ctx);
+        }
+
+        @Override
+        public J.MemberReference visitMemberReference(J.MemberReference reference, ExecutionContext ctx) {
+            acc.recordUnsupportedCall(reference.getMethodType());
+            return super.visitMemberReference(reference, ctx);
+        }
+
+        @Override
+        public J.FieldAccess visitFieldAccess(J.FieldAccess access, ExecutionContext ctx) {
+            JavaType.Variable field = access.getName().getFieldType();
+            if (field != null
+                    && TypeUtils.isOfClassType(field.getType(), JENKINS_RULE)
+                    && !isCurrentInstance(access.getTarget())) {
+                acc.otherInstanceFields.add(field);
+            }
+            return super.visitFieldAccess(access, ctx);
         }
 
         @Override
@@ -275,13 +310,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
             return new JavaVisitor<ExecutionContext>() {
                 @Override
                 public J visitFieldAccess(J.FieldAccess access, ExecutionContext ctx) {
-                    Expression target = access.getTarget();
-                    String receiver = target instanceof J.Identifier identifier
-                            ? identifier.getSimpleName()
-                            : target instanceof J.FieldAccess qualified
-                                    ? qualified.getName().getSimpleName()
-                                    : null;
-                    if (("this".equals(receiver) || "super".equals(receiver))
+                    if (isCurrentInstance(access.getTarget())
                             && rule.field().equals(access.getName().getFieldType())) {
                         return access.getName()
                                 .withSimpleName(jenkinsRuleFieldName)
