@@ -342,6 +342,7 @@ public class RemoveDependencyManagementVersionOverrideTest implements RewriteTes
                               <dependency>
                                 <groupId>org.jenkins-ci.plugins</groupId>
                                 <artifactId>script-security</artifactId>
+                                <version>1228.vd93135a_2fb_25</version>
                                 <scope>test</scope>
                               </dependency>
                             </dependencies>

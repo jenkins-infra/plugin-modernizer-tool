@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import org.apache.maven.artifact.versioning.ComparableVersion;
@@ -15,8 +16,10 @@ import org.openrewrite.maven.tree.ManagedDependency;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedPom;
+import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.RemoveContentVisitor;
+import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +29,7 @@ import org.slf4j.LoggerFactory;
  * Only entries also managed by an imported BOM or the parent are removed, others (like testcontainers) are kept.
  * Versions newer than the managed one are kept too.
  * An entry without a version would still take precedence over the BOM, so the whole entry is removed. Entries with
- * other settings, like a scope or exclusions, are kept. If they have a version, it is set to the managed one.
+ * other settings, like a scope or exclusions, are kept with the managed version.
  * <p>
  * {@link org.openrewrite.maven.RemoveRedundantDependencyVersions} only strips versions from
  * {@code dependencies}, leaving stale {@code dependencyManagement} overrides that prevent compilation.
@@ -110,7 +113,7 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
                 LOG.info("Removing dependencyManagement override for {}:{}", groupId, artifactId);
                 doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
             } else {
-                if (versionTag == null || managedVersion.equals(version)) {
+                if (managedVersion.equals(version)) {
                     return;
                 }
                 LOG.info(
@@ -118,9 +121,27 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
                         managedVersion,
                         groupId,
                         artifactId);
-                doAfterVisit(new ChangeTagValueVisitor<>(versionTag, managedVersion));
+                if (versionTag == null) {
+                    addVersion(tag, managedVersion);
+                } else {
+                    doAfterVisit(new ChangeTagValueVisitor<>(versionTag, managedVersion));
+                }
             }
             maybeUpdateModel();
+        }
+
+        /**
+         * Add the version right after the artifactId
+         */
+        private void addVersion(Xml.Tag dependency, String version) {
+            List<? extends Content> content = dependency.getContent();
+            int artifactIdIndex =
+                    content.indexOf(dependency.getChild("artifactId").orElseThrow());
+            doAfterVisit(new AddToTagVisitor<>(
+                    dependency,
+                    Xml.Tag.build("<version>" + version + "</version>"),
+                    Comparator.comparingInt(
+                            element -> content.contains(element) ? content.indexOf(element) : artifactIdIndex)));
         }
 
         private ResolvedPom resolveWithoutOverrides(ExecutionContext ctx) {
