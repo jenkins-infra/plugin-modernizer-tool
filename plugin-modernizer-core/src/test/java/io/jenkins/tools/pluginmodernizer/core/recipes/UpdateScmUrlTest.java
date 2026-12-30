@@ -6,6 +6,9 @@ import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.test.RewriteTest;
 
 /**
@@ -146,5 +149,55 @@ public class UpdateScmUrlTest implements RewriteTest {
                     </repositories>
                 </project>
                 """));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "scm:git:ssh://git@github.com/jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
+        "scm:git:ssh://git@github.com:jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
+        "scm:git:ssh://git@github.com:22/jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
+        "scm:git:git@github.com:jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
+        "scm:git:git@github.com:/jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
+        "scm:git:git@github.com/jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
+        "scm:git:git@github.com:${gitHubRepo}.git, scm:git:https://github.com/${gitHubRepo}.git"
+    })
+    void updateScmUrlsWithSshUser(String before, String after) {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new UpdateScmUrl()),
+                pomXml(pomWithScm(before), pomWithScm(after)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "scm:git:git@example.com:jenkinsci/your-plugin.git",
+                "scm:git:git@github.com.example.com:jenkinsci/your-plugin.git"
+            })
+    void keepSshUrlsOfOtherHosts(String connection) {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new UpdateScmUrl()),
+                pomXml(pomWithScm(connection)));
+    }
+
+    /**
+     * The developer connection is used to push, so it has to keep using SSH.
+     */
+    private static String pomWithScm(String connection) {
+        return """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>io.jenkins.plugins</groupId>
+                    <artifactId>your-plugin</artifactId>
+                    <version>1.0</version>
+                    <properties>
+                        <gitHubRepo>jenkinsci/your-plugin</gitHubRepo>
+                    </properties>
+                    <scm>
+                        <connection>%s</connection>
+                        <developerConnection>scm:git:git@github.com:jenkinsci/your-plugin.git</developerConnection>
+                    </scm>
+                </project>
+                """.formatted(connection);
     }
 }
