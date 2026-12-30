@@ -383,6 +383,76 @@ public class MigrateStaplerAndJavaxToJakartaTest implements RewriteTest {
     }
 
     @Test
+    void notMigrateWhenChartUtilIsReferencedAsClassLiteralViaWildcardImport() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                srcTestJava(
+                        // language=java
+                        java("""
+                        package hudson.util;
+                        public class ChartUtil {
+                            public static void generateGraph() {}
+                        }
+                        """)),
+                srcMainResources(
+                        // language=java
+                        java("""
+                        import hudson.util.*;
+                        import javax.servlet.ServletException;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        public class Foo {
+                            public void foo() {
+                                Class<?> chartUtilClass = ChartUtil.class;
+                                StaplerRequest req = Stapler.getCurrentRequest();
+                                StaplerResponse response = Stapler.getCurrentResponse();
+                            }
+                        }
+                        """)));
+    }
+
+    @Test
+    void notMigrateWhenChartUtilIsReferencedAsMethodReferenceViaWildcardImport() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateStaplerAndJavaxToJakarta()).parser(parser);
+                },
+                srcTestJava(
+                        // language=java
+                        java("""
+                        package hudson.util;
+                        public class ChartUtil {
+                            public static void generateGraph() {}
+                        }
+                        """)),
+                srcMainResources(
+                        // language=java
+                        java("""
+                        import hudson.util.*;
+                        import javax.servlet.ServletException;
+                        import org.kohsuke.stapler.Stapler;
+                        import org.kohsuke.stapler.StaplerRequest;
+                        import org.kohsuke.stapler.StaplerResponse;
+
+                        public class Foo {
+                            public void foo() {
+                                Runnable draw = ChartUtil::generateGraph;
+                                StaplerRequest req = Stapler.getCurrentRequest();
+                                StaplerResponse response = Stapler.getCurrentResponse();
+                            }
+                        }
+                        """)));
+    }
+
+    @Test
     void migrateWhenWildcardImportDoesNotUseChartUtil() {
         rewriteRun(
                 spec -> {
