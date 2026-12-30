@@ -285,11 +285,28 @@ public class JsonUtils {
         if (array1.size() != array2.size()) {
             return false;
         }
-        Map<JsonNode, Integer> counts1 = new HashMap<>();
-        Map<JsonNode, Integer> counts2 = new HashMap<>();
-        array1.forEach(node -> counts1.merge(node, 1, Integer::sum));
-        array2.forEach(node -> counts2.merge(node, 1, Integer::sum));
-        return counts1.equals(counts2);
+        return arrayCounts(array1).equals(arrayCounts(array2));
+    }
+
+    // Distinguish an array's multiset from an object's field map.
+    private record ArrayContents(Map<Object, Integer> counts) {}
+
+    private static Map<Object, Integer> arrayCounts(ArrayNode array) {
+        Map<Object, Integer> counts = new HashMap<>();
+        array.forEach(node -> counts.merge(unorderedValue(node), 1, Integer::sum));
+        return counts;
+    }
+
+    private static Object unorderedValue(JsonNode node) {
+        if (node.isArray()) {
+            return new ArrayContents(arrayCounts((ArrayNode) node));
+        }
+        if (node.isObject()) {
+            Map<String, Object> fields = new HashMap<>();
+            node.fieldNames().forEachRemaining(name -> fields.put(name, unorderedValue(node.get(name))));
+            return fields;
+        }
+        return node;
     }
 
     private static String prettyPrint(String uglyJson) {
