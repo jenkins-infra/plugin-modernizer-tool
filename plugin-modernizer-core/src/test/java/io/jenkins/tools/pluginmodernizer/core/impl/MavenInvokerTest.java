@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
+import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.apache.maven.executor.Executor;
 import org.apache.maven.executor.ExecutorException;
 import org.apache.maven.executor.ExecutorRequest;
@@ -83,8 +84,8 @@ public class MavenInvokerTest {
         lenient().when(plugin.getLocalRepository()).thenReturn(sources);
         lenient().when(plugin.getMavenPomDirectory()).thenReturn(sources);
         when(config.getConfiguredMavenHome()).thenReturn(tempDir.resolve("maven"));
-        when(config.getMavenLocalRepo()).thenReturn(tempDir.resolve("repo"));
-        when(config.getVersion()).thenReturn("999999-SNAPSHOT");
+        lenient().when(config.getMavenLocalRepo()).thenReturn(tempDir.resolve("repo"));
+        lenient().when(config.getVersion()).thenReturn("999999-SNAPSHOT");
         when(executorFactory.create(tempDir.resolve("maven"))).thenReturn(executor);
         when(executor.execute(any())).thenReturn(executorResult);
         lenient().when(executorResult.success()).thenReturn(true);
@@ -340,5 +341,25 @@ public class MavenInvokerTest {
         mavenInvoker.collectMetadata(plugin);
 
         verify(plugin).addError("Maven invocation failed", failure);
+    }
+
+    @Test
+    void mavenVersionIgnoresLinesPrintedByTheJvm() {
+        when(executor.execute(any())).thenAnswer(invocation -> {
+            ExecutorRequest request = invocation.getArgument(0);
+            try (var stdOut = request.stdOut().orElseThrow()) {
+                stdOut.write("-XX:+PrintCommandLineFlags -XX:+UseG1GC \r\n3.10.3\r\n".getBytes(StandardCharsets.UTF_8));
+            }
+            return executorResult;
+        });
+
+        assertThat(mavenInvoker.getMavenVersion()).isEqualTo(new ComparableVersion("3.10.3"));
+    }
+
+    @Test
+    void mavenVersionIsUnknownWhenMavenFails() {
+        when(executorResult.success()).thenReturn(false);
+
+        assertThat(mavenInvoker.getMavenVersion()).isNull();
     }
 }

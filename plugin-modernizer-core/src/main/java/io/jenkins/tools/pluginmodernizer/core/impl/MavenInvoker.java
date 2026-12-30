@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.apache.maven.executor.Executor;
@@ -63,13 +64,22 @@ public class MavenInvoker {
      * @return The maven version
      */
     public @Nullable ComparableVersion getMavenVersion() {
+        // Executor.mavenVersion() joins all lines, but the JVM can print its own before the version,
+        // for example with -XX:+PrintCommandLineFlags. Only the last line is the version.
+        AtomicReference<String> version = new AtomicReference<>();
+        ExecutorRequest request = ExecutorRequest.mavenBuilder()
+                .arguments("-B", "-q", "--version")
+                .stdOut(new LineOutputStream(version::set))
+                .stdErr(new LineOutputStream(message -> LOG.debug("Maven stderr: {}", message)))
+                .build();
         try (Executor executor = executorFactory.create(getEffectiveMavenHome())) {
-            String version = executor.mavenVersion();
-            if (Executor.UNKNOWN_VERSION.equals(version)) {
+            ExecutorResult result = executor.execute(request);
+            String versionValue = version.get();
+            if (!result.success() || versionValue == null) {
                 LOG.error("Failed to check for maven version. Make sure Maven and Java are installed correctly.");
                 return null;
             }
-            return new ComparableVersion(version);
+            return new ComparableVersion(versionValue);
         } catch (ExecutorException e) {
             LOG.error("Failed to check for maven version", e);
             return null;
