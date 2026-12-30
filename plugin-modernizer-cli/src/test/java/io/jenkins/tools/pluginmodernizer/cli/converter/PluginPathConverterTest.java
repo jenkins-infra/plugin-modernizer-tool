@@ -191,19 +191,24 @@ class PluginPathConverterTest {
 
     @Test
     void ignoresUndeclaredPluginFixturesAndFollowsNestedModules(@TempDir Path tempDir) throws Exception {
-        Files.writeString(tempDir.resolve("pom.xml"),
+        Files.writeString(
+                tempDir.resolve("pom.xml"),
                 "<project><packaging>pom</packaging><modules><module>group</module></modules></project>");
         Path group = Files.createDirectories(tempDir.resolve("group"));
-        Files.writeString(group.resolve("pom.xml"),
+        Files.writeString(
+                group.resolve("pom.xml"),
                 "<project><packaging>pom</packaging><modules><module>plugin</module></modules></project>");
         Path plugin = Files.createDirectories(group.resolve("plugin"));
-        Files.writeString(plugin.resolve("pom.xml"),
+        Files.writeString(
+                plugin.resolve("pom.xml"),
                 "<project><artifactId>actual-plugin</artifactId><packaging>hpi</packaging></project>");
         Path fixture = Files.createDirectories(tempDir.resolve("src/test/resources/fixture"));
-        Files.writeString(fixture.resolve("pom.xml"),
+        Files.writeString(
+                fixture.resolve("pom.xml"),
                 "<project><artifactId>fixture</artifactId><packaging>hpi</packaging></project>");
 
-        assertEquals(plugin, new PluginPathConverter().convert(tempDir.toString()).getLocalRepository());
+        assertEquals(
+                plugin, new PluginPathConverter().convert(tempDir.toString()).getLocalRepository());
     }
 
     @Test
