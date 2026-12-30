@@ -682,4 +682,183 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                         ])
                         """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
     }
+
+    @Test
+    void shouldUpdateBuildPluginInsideTimestamps() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        timestamps {
+                          buildPlugin(
+                            useContainerAgent: true,
+                            configurations: [
+                              [platform: 'linux', jdk: 17],
+                              [platform: 'windows', jdk: 17]
+                            ]
+                          )
+                        }
+                        """, """
+                        timestamps {
+                          /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                            useContainerAgent: true,
+                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 17],
+                            [platform: 'windows', jdk: 17],
+                        ])
+                        }
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldUpdateBuildPluginInsideNode() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        node {
+                          buildPlugin(
+                            useContainerAgent: true,
+                            configurations: [
+                              [platform: 'linux', jdk: 17],
+                              [platform: 'windows', jdk: 17]
+                            ]
+                          )
+                        }
+                        """, """
+                        node {
+                          /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                            useContainerAgent: true,
+                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 17],
+                            [platform: 'windows', jdk: 17],
+                        ])
+                        }
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldUpdateBuildPluginInsideTimeout() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        timeout(time: 1, unit: 'HOURS') {
+                          buildPlugin(
+                            useContainerAgent: true,
+                            configurations: [
+                              [platform: 'linux', jdk: 17],
+                              [platform: 'windows', jdk: 17]
+                            ]
+                          )
+                        }
+                        """, """
+                        timeout(time: 1, unit: 'HOURS') {
+                          /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                            useContainerAgent: true,
+                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 17],
+                            [platform: 'windows', jdk: 17],
+                        ])
+                        }
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldUpdateBuildPluginInsideMultipleNestedWrappers() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        timestamps {
+                          timeout(time: 2, unit: 'HOURS') {
+                            ansiColor('xterm') {
+                              node {
+                                buildPlugin(
+                                  useContainerAgent: true,
+                                  configurations: [
+                                    [platform: 'linux', jdk: 17],
+                                    [platform: 'windows', jdk: 17]
+                                  ]
+                                )
+                              }
+                            }
+                          }
+                        }
+                        """, """
+                        timestamps {
+                          timeout(time: 2, unit: 'HOURS') {
+                            ansiColor('xterm') {
+                              node {
+                                /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                                  useContainerAgent: true,
+                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 17],
+                            [platform: 'windows', jdk: 17],
+                        ])
+                              }
+                            }
+                          }
+                        }
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldLeaveUnrelatedMethodInvocationsUnchanged() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        timestamps {
+                          timeout(time: 1, unit: 'HOURS') {
+                            node {
+                              echo 'hello'
+                              sh 'mvn verify'
+                            }
+                          }
+                        }
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldNotChangeNestedBuildPluginAlreadyUsingTargetJdk() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        timestamps {
+                          buildPlugin(
+                            useContainerAgent: true,
+                            configurations: [
+                              [platform: 'linux', jdk: 25],
+                              [platform: 'linux', jdk: 17]
+                            ]
+                          )
+                        }
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
 }
