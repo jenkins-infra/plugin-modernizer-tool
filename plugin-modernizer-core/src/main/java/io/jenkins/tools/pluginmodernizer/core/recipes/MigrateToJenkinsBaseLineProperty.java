@@ -96,8 +96,11 @@ public class MigrateToJenkinsBaseLineProperty extends Recipe {
             if (currentBom != null && jenkinsVersion.matches("\\d+\\.\\d+")) {
                 String currentArtifactId =
                         currentBom.getChildValue("artifactId").orElse("");
-                if (currentArtifactId.matches("bom-\\d+\\.\\d+\\.x")
-                        && !currentArtifactId.equals("bom-" + jenkinsVersion + ".x")) {
+                String resolvedArtifactId = UpdateBomVersionVisitor.resolveProperties(
+                        currentArtifactId,
+                        document.getRoot().getChild("properties").orElseThrow());
+                if (resolvedArtifactId.matches("bom-\\d+\\.\\d+\\.x")
+                        && !resolvedArtifactId.equals("bom-" + jenkinsVersion + ".x")) {
                     return;
                 }
             }
