@@ -762,4 +762,88 @@ class EnableCDTest implements RewriteTest {
                 text(null, "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
                 yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
     }
+
+    @Test
+    void shouldRemoveTemplatesFromReleaseDrafterPreservingFileIdentity() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    name-template: '$RESOLVED_VERSION'
+                    tag-template: '$RESOLVED_VERSION'
+                    version-template: '$MAJOR.$MINOR.$PATCH'
+                    categories:
+                      - title: '🚀 New features and improvements'
+                        labels:
+                          - 'enhancement'
+                    """, """
+                    categories:
+                      - title: '🚀 New features and improvements'
+                        labels:
+                          - 'enhancement'
+                    """, spec -> spec.path(ArchetypeCommonFile.RELEASE_DRAFTER.getPath())));
+    }
+
+    @Test
+    void shouldNotModifyReleaseDrafterWhenTemplatesAreOnlyInComments() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    # name-template: '$RESOLVED_VERSION'
+                    # tag-template: '$RESOLVED_VERSION'
+                    categories:
+                      - title: 'Bug fixes'
+                        labels:
+                          - 'bug'
+                    """, spec -> spec.path(ArchetypeCommonFile.RELEASE_DRAFTER.getPath())));
+    }
+
+    @Test
+    void shouldNotDuplicateSingleQuotedGithubActionsInDependabot() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                      - package-ecosystem: 'maven'
+                        directory: '/'
+                        schedule:
+                          interval: 'monthly'
+                      - package-ecosystem: 'github-actions'
+                        directory: '/'
+                        schedule:
+                          interval: 'monthly'
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
+    }
+
+    @Test
+    void shouldAddGithubActionsWhenOnlyCommentedOutInDependabot() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        schedule:
+                          interval: monthly
+                      # - package-ecosystem: github-actions
+                    """, """
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        schedule:
+                          interval: monthly
+                      # - package-ecosystem: github-actions
+                      - package-ecosystem: github-actions
+                        directory: /
+                        schedule:
+                          interval: monthly
+
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
+    }
 }
