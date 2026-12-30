@@ -5029,7 +5029,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
             """, """
             package org.apache.commons.text;
             public class StringEscapeUtils {
-                public static String escapeXml11(String input) {
+                public static String escapeXml10(String input) {
                     return input;
                 }
             }
@@ -5048,7 +5048,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
 
             class MyComponent {
                 public String getXml() {
-                    return StringEscapeUtils.escapeXml11("<a>b</a>");
+                    return StringEscapeUtils.escapeXml10("<a>b</a>");
                 }
             }
             """));

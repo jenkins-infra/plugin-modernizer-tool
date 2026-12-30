@@ -263,7 +263,7 @@ recipeList:
       newMethodName: unescapeEcmaScript
   - org.openrewrite.java.ChangeMethodName:
       methodPattern: "*..StringEscapeUtils escapeXml(java.lang.String)"
-      newMethodName: escapeXml11
+      newMethodName: escapeXml10
   - org.openrewrite.java.ChangeType:
       oldFullyQualifiedTypeName: org.apache.commons.lang3.WordUtils
       newFullyQualifiedTypeName: org.apache.commons.text.WordUtils
