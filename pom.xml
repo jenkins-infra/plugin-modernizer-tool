@@ -81,7 +81,7 @@
     <testcontainers.version>1.21.4</testcontainers.version>
     <testcontainers.git.version>0.16.0</testcontainers.git.version>
     <apache.mina.version>2.21.0</apache.mina.version>
-    <maven.invoker.version>3.3.0</maven.invoker.version>
+    <maven.executor.version>1.0.0</maven.executor.version>
     <tamboui.version>0.7.0</tamboui.version>
   </properties>
 
@@ -198,9 +198,9 @@
         <version>${maven.modernizer.version}</version>
       </dependency>
       <dependency>
-        <groupId>org.apache.maven.shared</groupId>
-        <artifactId>maven-invoker</artifactId>
-        <version>${maven.invoker.version}</version>
+        <groupId>org.apache.maven.executor</groupId>
+        <artifactId>maven-executor</artifactId>
+        <version>${maven.executor.version}</version>
       </dependency>
       <dependency>
         <groupId>org.apache.sshd</groupId>

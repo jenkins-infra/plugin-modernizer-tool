@@ -946,6 +946,78 @@ public class FetchMetadataTest implements RewriteTest {
     }
 
     @Test
+    void testJenkinsfileWithConfigurationPlatformAsVariable(TestInfo testInfo) {
+        rewriteRun(
+                recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),
+                // language=groovy
+                groovy("""
+                    def targetPlatform = 'linux'
+                    buildPlugin(configurations: [[platform: targetPlatform, jdk: 21]])
+                    """, spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())),
+                pomXml(POM_XML));
+        PluginMetadata pluginMetadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertTrue(pluginMetadata.hasFile(ArchetypeCommonFile.JENKINSFILE), "Jenkinsfile is missing");
+
+        // Assert JDK
+        Set<JDK> jdkVersion = pluginMetadata.getJdks();
+        assertEquals(1, jdkVersion.size());
+        assertTrue(jdkVersion.contains(JDK.JAVA_21));
+
+        // Assert platform
+        Set<Platform> platforms = pluginMetadata.getPlatforms();
+        assertEquals(Set.of(Platform.LINUX), platforms);
+    }
+
+    @Test
+    void testJenkinsfileWithConfigurationPlatformAsOtherSupportedVariables(TestInfo testInfo) {
+        rewriteRun(
+                recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),
+                // language=groovy
+                groovy("""
+                    def winPlatform = 'windows'
+                    def armPlatform = 'arm64linux'
+                    buildPlugin(configurations: [
+                        [platform: winPlatform, jdk: 21],
+                        [platform: armPlatform, jdk: 21]
+                    ])
+                    """, spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())),
+                pomXml(POM_XML));
+        PluginMetadata pluginMetadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertTrue(pluginMetadata.hasFile(ArchetypeCommonFile.JENKINSFILE), "Jenkinsfile is missing");
+
+        // Assert JDK
+        Set<JDK> jdkVersion = pluginMetadata.getJdks();
+        assertEquals(1, jdkVersion.size());
+        assertTrue(jdkVersion.contains(JDK.JAVA_21));
+
+        // Assert platforms
+        Set<Platform> platforms = pluginMetadata.getPlatforms();
+        assertEquals(Set.of(Platform.WINDOWS, Platform.ARM64LINUX), platforms);
+    }
+
+    @Test
+    void testJenkinsfileWithConfigurationPlatformAsUnknownVariable(TestInfo testInfo) {
+        rewriteRun(
+                recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())),
+                // language=groovy
+                groovy("""
+                    buildPlugin(configurations: [[platform: notDefined, jdk: 21]])
+                    """, spec -> spec.path(ArchetypeCommonFile.JENKINSFILE.getPath())),
+                pomXml(POM_XML));
+        PluginMetadata pluginMetadata = new PluginMetadata(testInfo.getDisplayName()).refresh();
+        assertTrue(pluginMetadata.hasFile(ArchetypeCommonFile.JENKINSFILE), "Jenkinsfile is missing");
+
+        // Assert JDK
+        Set<JDK> jdkVersion = pluginMetadata.getJdks();
+        assertEquals(1, jdkVersion.size());
+        assertTrue(jdkVersion.contains(JDK.JAVA_21));
+
+        // Assert platform (unknown falls back to LINUX and WINDOWS)
+        Set<Platform> platforms = pluginMetadata.getPlatforms();
+        assertEquals(Set.of(Platform.LINUX, Platform.WINDOWS), platforms);
+    }
+
+    @Test
     void testJenkinsfileWithPlatfomsAndJdkVersionsAsParameter(TestInfo testInfo) {
         Set<JDK> jdks = new LinkedHashSet<>();
         jdks.add(JDK.JAVA_17);

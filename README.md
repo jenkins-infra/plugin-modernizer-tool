@@ -308,10 +308,10 @@ Plugins can be passed to the CLI tool in two ways:
 
 ### Plugin option
 
-Pass the plugin names directly using the `-p` or `--plugins option`. The expected input format for plugins is `artifact ID`.
+Pass the plugin names directly using the `--plugins` option. The expected input format for plugins is `artifact ID`.
 
 ```shell
-plugin-modernizer --plugins git,git-client,jobcacher --recipe AddPluginsBom
+plugin-modernizer run --plugins git,git-client,jobcacher --recipe AddPluginsBom
 ```
 Here, `git`, `git-client`, and `jobcacher` are plugin artifact IDs (also known as plugin names), while `AddPluginsBom` is a recipe name. For more details about available recipes, refer to the [recipes.yml](plugin-modernizer-core/src/main/resources/META-INF/rewrite/recipes.yml) file or run `plugin-modernizer recipes`.
 
@@ -390,7 +390,7 @@ docker run \
   -e GH_OWNER=${GH_OWNER} \
   -v $(pwd)/plugins.txt:/plugins.txt \
   ghcr.io/jenkins-infra/plugin-modernizer-tool:main \
-  --plugin-file /plugins.txt --recipe AddCodeOwner
+  run --plugin-file /plugins.txt --recipe AddCodeOwner
 ```
 
 ### Explanation
@@ -399,8 +399,9 @@ docker run \
 - `-e GH_OWNER=${GH_OWNER}`: Passes the GitHub owner as an environment variable.
 - `-v $(pwd)/plugins.txt:/plugins.txt`: Mounts the plugins.txt file from the current directory to the Docker container.
 - `ghcr.io/jenkins-infra/plugin-modernizer-tool:main`: Specifies the Docker image to use.
+- `run`: Runs the modernization process.
 - `--plugin-file /plugins.txt`: Specifies the path to the plugin file inside the Docker container.
-- `--recipe AddPluginsBom,`: Specifies the recipe to apply.
+- `--recipe AddCodeOwner`: Specifies the recipe to apply.
 
 This command will run the Plugin Modernizer Tool inside the Docker container using the specified environment variables and plugin file.
 
