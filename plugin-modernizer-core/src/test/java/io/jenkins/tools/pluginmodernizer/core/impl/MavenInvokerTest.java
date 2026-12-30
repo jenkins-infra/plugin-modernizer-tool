@@ -3,6 +3,7 @@ package io.jenkins.tools.pluginmodernizer.core.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -11,6 +12,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
+import io.jenkins.tools.pluginmodernizer.core.model.JDK;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import java.io.IOException;
@@ -18,10 +20,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
-import org.apache.maven.shared.invoker.InvocationRequest;
-import org.apache.maven.shared.invoker.InvocationResult;
-import org.apache.maven.shared.invoker.Invoker;
-import org.apache.maven.shared.invoker.MavenInvocationException;
+import org.apache.maven.executor.Executor;
+import org.apache.maven.executor.ExecutorException;
+import org.apache.maven.executor.ExecutorRequest;
+import org.apache.maven.executor.ExecutorResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,10 +52,13 @@ public class MavenInvokerTest {
     private Config config;
 
     @Mock
-    private Invoker invoker;
+    private MavenExecutorFactory executorFactory;
 
     @Mock
-    private InvocationResult invocationResult;
+    private Executor executor;
+
+    @Mock
+    private ExecutorResult executorResult;
 
     @Mock
     private Plugin plugin;
@@ -67,7 +72,7 @@ public class MavenInvokerTest {
     private Path sources;
 
     @BeforeEach
-    void setUp() throws IOException, MavenInvocationException {
+    void setUp() throws IOException {
         sources = Files.createDirectories(tempDir.resolve("sources"));
         Files.writeString(sources.resolve("pom.xml"), "<project/>");
 
@@ -80,7 +85,9 @@ public class MavenInvokerTest {
         when(config.getConfiguredMavenHome()).thenReturn(tempDir.resolve("maven"));
         when(config.getMavenLocalRepo()).thenReturn(tempDir.resolve("repo"));
         when(config.getVersion()).thenReturn("999999-SNAPSHOT");
-        when(invoker.execute(any())).thenReturn(invocationResult);
+        when(executorFactory.create(tempDir.resolve("maven"))).thenReturn(executor);
+        when(executor.execute(any())).thenReturn(executorResult);
+        lenient().when(executorResult.success()).thenReturn(true);
     }
 
     private static Recipe recipe(String name, String... tags) {
@@ -90,17 +97,17 @@ public class MavenInvokerTest {
         return recipe;
     }
 
-    private String capturedRewriteGoal() throws MavenInvocationException {
-        ArgumentCaptor<InvocationRequest> captor = ArgumentCaptor.forClass(InvocationRequest.class);
-        verify(invoker).execute(captor.capture());
-        return captor.getValue().getArgs().stream()
+    private String capturedRewriteGoal() {
+        ArgumentCaptor<ExecutorRequest> captor = ArgumentCaptor.forClass(ExecutorRequest.class);
+        verify(executor).execute(captor.capture());
+        return captor.getValue().arguments().stream()
                 .filter(arg -> arg.startsWith("org.openrewrite.maven:rewrite-maven-plugin:"))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("no rewrite goal was passed to maven"));
     }
 
     @Test
-    void usesRunNoForkForSkipVerificationRecipe() throws MavenInvocationException {
+    void usesRunNoForkForSkipVerificationRecipe() {
         when(config.getRecipe())
                 .thenReturn(recipe("io.jenkins.tools.pluginmodernizer.SetupJenkinsfile", "chore", "skip-verification"));
 
@@ -111,7 +118,7 @@ public class MavenInvokerTest {
     }
 
     @Test
-    void usesRunForRecipeWithoutSkipVerification() throws MavenInvocationException {
+    void usesRunForRecipeWithoutSkipVerification() {
         when(config.getRecipe()).thenReturn(recipe("io.jenkins.tools.pluginmodernizer.UpgradeBomVersion", "chore"));
 
         mavenInvoker.invokeRewrite(plugin);
@@ -120,7 +127,7 @@ public class MavenInvokerTest {
     }
 
     @Test
-    void metadataCollectionKeepsForking() throws MavenInvocationException {
+    void metadataCollectionKeepsForking() {
         mavenInvoker.collectMetadata(plugin);
 
         assertThat(Settings.FETCH_METADATA_RECIPE.isSkipVerification()).isFalse();
@@ -129,7 +136,7 @@ public class MavenInvokerTest {
     }
 
     @Test
-    void passesPluginNameForAddCodeOwnerRecipe() throws MavenInvocationException {
+    void passesPluginNameForAddCodeOwnerRecipe() {
         when(config.getRecipe())
                 .thenReturn(recipe("io.jenkins.tools.pluginmodernizer.AddCodeOwner", "chore", "skip-verification"));
         when(plugin.getLocalRepository()).thenReturn(sources);
@@ -168,23 +175,23 @@ public class MavenInvokerTest {
                 .thenReturn(recipe("io.jenkins.tools.pluginmodernizer.AddCodeOwner", "chore", "skip-verification"));
         when(plugin.getName()).thenReturn("badge");
         if (outcome != MavenOutcome.EXCEPTION) {
-            when(invocationResult.getExitCode()).thenReturn(outcome == MavenOutcome.FAILURE ? 1 : 0);
+            when(executorResult.success()).thenReturn(outcome == MavenOutcome.SUCCESS);
         }
-        when(invoker.execute(any())).thenAnswer(invocation -> {
+        when(executor.execute(any())).thenAnswer(invocation -> {
             if (existingConfig) {
                 assertThat(Files.readAllBytes(originalConfig)).isEqualTo(originalBytes);
             } else {
                 assertThat(originalConfig).doesNotExist();
             }
-            InvocationRequest request = invocation.getArgument(0);
-            Path temporaryConfig = rewriteConfigPath(request.getArgs());
+            ExecutorRequest request = invocation.getArgument(0);
+            Path temporaryConfig = rewriteConfigPath(request.arguments());
             assertThat(temporaryConfig).isRegularFile().isNotEqualTo(originalConfig);
             assertThat(Files.readString(temporaryConfig))
                     .contains("name: io.jenkins.tools.pluginmodernizer.AddCodeOwner.local", "artifactId: badge");
             if (outcome == MavenOutcome.EXCEPTION) {
-                throw new MavenInvocationException("Simulated Maven invocation failure");
+                throw new ExecutorException("Simulated Maven invocation failure");
             }
-            return invocationResult;
+            return executorResult;
         });
 
         mavenInvoker.invokeRewrite(plugin);
@@ -224,9 +231,9 @@ public class MavenInvokerTest {
                 submodule.resolve("target/rewrite/datatables/previous"),
                 recipeName,
                 "io.jenkins.tools.pluginmodernizer.OldRecipe");
-        when(invoker.execute(any())).thenAnswer(invocation -> {
+        when(executor.execute(any())).thenAnswer(invocation -> {
             writeDatatableResults(submodule.resolve("target/rewrite/datatables/current"), recipeName, recipeName);
-            return invocationResult;
+            return executorResult;
         });
 
         mavenInvoker.invokeRewrite(plugin);
@@ -244,9 +251,9 @@ public class MavenInvokerTest {
                 .thenReturn(recipe("io.jenkins.tools.pluginmodernizer.AddCodeOwner", "chore", "skip-verification"));
 
         String localRecipe = "io.jenkins.tools.pluginmodernizer.AddCodeOwner.local";
-        when(invoker.execute(any())).thenAnswer(invocation -> {
+        when(executor.execute(any())).thenAnswer(invocation -> {
             writeDatatableResults(sources.resolve("target/rewrite/datatables/current"), localRecipe, localRecipe);
-            return invocationResult;
+            return executorResult;
         });
 
         mavenInvoker.invokeRewrite(plugin);
@@ -265,18 +272,18 @@ public class MavenInvokerTest {
         }
     }
 
-    private java.util.List<String> capturedRewriteArgs() throws MavenInvocationException {
-        ArgumentCaptor<InvocationRequest> captor = ArgumentCaptor.forClass(InvocationRequest.class);
-        verify(invoker).execute(captor.capture());
-        return captor.getValue().getArgs();
+    private java.util.List<String> capturedRewriteArgs() {
+        ArgumentCaptor<ExecutorRequest> captor = ArgumentCaptor.forClass(ExecutorRequest.class);
+        verify(executor).execute(captor.capture());
+        return captor.getValue().arguments();
     }
 
     @Test
-    void stderrLinesAreLoggedAsWarningsNotErrors() throws MavenInvocationException {
+    void stderrLinesAreLoggedAsWarningsNotErrors() {
         when(config.getRecipe()).thenReturn(recipe("io.jenkins.tools.pluginmodernizer.UpgradeBomVersion", "chore"));
         mavenInvoker.invokeRewrite(plugin);
-        ArgumentCaptor<InvocationRequest> captor = ArgumentCaptor.forClass(InvocationRequest.class);
-        verify(invoker).execute(captor.capture());
+        ArgumentCaptor<ExecutorRequest> captor = ArgumentCaptor.forClass(ExecutorRequest.class);
+        verify(executor).execute(captor.capture());
 
         ch.qos.logback.classic.Logger logger =
                 (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(MavenInvoker.class);
@@ -286,7 +293,7 @@ public class MavenInvokerTest {
         String line = "WARNING: A terminally deprecated method in sun.misc.Unsafe has been called";
         try {
             // A JDK warning that Maven prints on stderr during a successful build
-            captor.getValue().getErrorHandler(null).consumeLine(line);
+            captor.getValue().stdErr().orElseThrow().write((line + "\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new AssertionError(e);
         } finally {
@@ -301,5 +308,37 @@ public class MavenInvokerTest {
                     assertThat(event.getLevel()).isEqualTo(Level.WARN);
                     assertThat(event.getFormattedMessage()).doesNotContain("Something went wrong");
                 });
+    }
+
+    @Test
+    void runsMavenInThePluginDirectoryWithThePluginJdk() throws Exception {
+        Path jdkHome = tempDir.resolve("jdk");
+        JDK jdk = mock(JDK.class);
+        when(jdk.getHome(any())).thenReturn(jdkHome);
+        when(jdk.getMajor()).thenReturn(17);
+        when(plugin.getJDK()).thenReturn(jdk);
+
+        mavenInvoker.collectMetadata(plugin);
+
+        ArgumentCaptor<ExecutorRequest> captor = ArgumentCaptor.forClass(ExecutorRequest.class);
+        verify(executor).execute(captor.capture());
+        ExecutorRequest request = captor.getValue();
+        assertThat(request.cwd()).isEqualTo(sources.toRealPath());
+        assertThat(request.arguments())
+                .containsSequence("-f", sources.resolve("pom.xml").toString());
+        assertThat(request.environmentVariables().orElseThrow())
+                .containsEntry("JAVA_HOME", jdkHome.toString())
+                .hasEntrySatisfying("MAVEN_OPTS", opts -> assertThat(opts).contains("--add-opens"));
+        verify(executor).close();
+    }
+
+    @Test
+    void recordsAnErrorWhenMavenCannotBeStarted() {
+        ExecutorException failure = new ExecutorException("Cannot start");
+        when(executor.execute(any())).thenThrow(failure);
+
+        mavenInvoker.collectMetadata(plugin);
+
+        verify(plugin).addError("Maven invocation failed", failure);
     }
 }
