@@ -122,7 +122,7 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
      * @param properties The properties tag of the document
      * @return The value with every known property replaced
      */
-    static String resolveProperties(String value, Xml.Tag properties) {
+    public static String resolveProperties(String value, Xml.Tag properties) {
         return resolveProperties(value, properties, new HashSet<>());
     }
 

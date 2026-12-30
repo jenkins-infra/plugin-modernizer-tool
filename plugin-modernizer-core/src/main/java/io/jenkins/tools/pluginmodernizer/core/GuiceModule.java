@@ -4,11 +4,11 @@ import com.google.inject.AbstractModule;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
 import io.jenkins.tools.pluginmodernizer.core.impl.CacheManager;
+import io.jenkins.tools.pluginmodernizer.core.impl.MavenExecutorFactory;
 import io.jenkins.tools.pluginmodernizer.core.impl.PluginModernizer;
 import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
-import org.apache.maven.shared.invoker.DefaultInvoker;
-import org.apache.maven.shared.invoker.Invoker;
+import org.apache.maven.executor.forked.ForkedMavenExecutor;
 
 public class GuiceModule extends AbstractModule {
 
@@ -20,7 +20,7 @@ public class GuiceModule extends AbstractModule {
 
     @Override
     protected void configure() {
-        bind(Invoker.class).to(DefaultInvoker.class);
+        bind(MavenExecutorFactory.class).toInstance(ForkedMavenExecutor::new);
         bind(Config.class).toInstance(config);
         bind(CacheManager.class).toInstance(new CacheManager(config.getCachePath()));
         bind(PluginService.class).toInstance(new PluginService());

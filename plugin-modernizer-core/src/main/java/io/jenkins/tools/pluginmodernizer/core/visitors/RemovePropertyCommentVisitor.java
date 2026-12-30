@@ -4,14 +4,20 @@ import java.util.ArrayList;
 import java.util.List;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenIsoVisitor;
+import org.openrewrite.xml.XPathMatcher;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
 /**
  * A visitor that remove a comment from a property in a maven pom file.
- * Only a comment with exact match will be removed inside the properties block.
+ * Only a comment with exact match will be removed inside the project properties block.
  */
 public class RemovePropertyCommentVisitor extends MavenIsoVisitor<ExecutionContext> {
+
+    /**
+     * Matches the project properties only, not the ones of a profile.
+     */
+    private static final XPathMatcher PROJECT_PROPERTIES = new XPathMatcher("/project/properties");
 
     /**
      * The comment to remove.
@@ -29,7 +35,7 @@ public class RemovePropertyCommentVisitor extends MavenIsoVisitor<ExecutionConte
     @Override
     public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext executionContext) {
         tag = super.visitTag(tag, executionContext);
-        if (tag.getName().equals("properties")) {
+        if (PROJECT_PROPERTIES.matches(getCursor())) {
 
             List<Content> contents = new ArrayList<>(tag.getContent() != null ? tag.getContent() : List.of());
 

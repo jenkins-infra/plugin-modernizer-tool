@@ -50,6 +50,13 @@ public class CSVUtilsTest {
     }
 
     @Test
+    public void parseStatsSkipsNegativeInstallationCounts() {
+        String csv = "plugin,installations\ngit,1000\nmailer,-50\ncredentials,0\n";
+        Map<String, Integer> stats = CSVUtils.parseStats(csv);
+        assertEquals(Map.of("git", 1000, "credentials", 0), stats);
+    }
+
+    @Test
     public void parseStatsHandlesNullAndBlankInput() {
         assertTrue(CSVUtils.parseStats(null).isEmpty());
         assertTrue(CSVUtils.parseStats("").isEmpty());

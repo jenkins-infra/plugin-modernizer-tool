@@ -315,4 +315,32 @@ public class UpdateParentTest implements RewriteTest {
                  </project>
                  """.formatted(Settings.getJenkinsParentVersion())));
     }
+
+    @Test
+    void shouldNotDowngradeToRequestedMajor() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new UpdateParent(5, false)),
+                // language=xml
+                pomXml("""
+                 <project>
+                   <modelVersion>4.0.0</modelVersion>
+                   <parent>
+                     <groupId>org.jenkins-ci.plugins</groupId>
+                     <artifactId>plugin</artifactId>
+                     <version>6.2250.va_d01d559a_209</version>
+                     <relativePath />
+                   </parent>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <repositories>
+                     <repository>
+                       <id>repo.jenkins-ci.org</id>
+                       <url>https://repo.jenkins-ci.org/public/</url>
+                     </repository>
+                   </repositories>
+                 </project>
+                 """));
+    }
 }
