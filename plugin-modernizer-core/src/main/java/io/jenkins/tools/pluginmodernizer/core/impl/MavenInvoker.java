@@ -471,11 +471,12 @@ public class MavenInvoker {
             throw new ModernizerException("Failed to check Maven version.");
         }
         if (mavenVersion.compareTo(Settings.MAVEN_MINIMAL_VERSION) < 0) {
-            LOG.error(
-                    "Maven version detected {}, is too old. Please use at least version {}",
-                    mavenVersion,
-                    Settings.MAVEN_MINIMAL_VERSION);
-            throw new ModernizerException("Maven version is too old.");
+            String message = "Maven version detected "
+                    + mavenVersion
+                    + ", is too old. Please use at least version "
+                    + Settings.MAVEN_MINIMAL_VERSION;
+            LOG.error(message);
+            throw new ModernizerException(message);
         }
     }
 
