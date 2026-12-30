@@ -216,6 +216,135 @@ class PluginServiceTest {
 
     @Test
     @ExtendWith(WireMockExtension.class)
+    public void shouldExtractRepoNameForRemoteScmUrlsWithTrailingSlashesAndGitSubstrings(
+            WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        WireMock wireMock = wmRuntimeInfo.getWireMock();
+        String updateCenterJson = """
+                {
+                  "plugins": {
+                    "trailing-slash-plugin": {
+                      "name": "trailing-slash-plugin",
+                      "version": "1.0",
+                      "scm": "https://github.com/jenkinsci/git-plugin/"
+                    },
+                    "git-trailing-slash-plugin": {
+                      "name": "git-trailing-slash-plugin",
+                      "version": "1.0",
+                      "scm": "https://github.com/jenkinsci/git-plugin.git/"
+                    },
+                    "foo-agit": {
+                      "name": "foo-agit",
+                      "version": "1.0",
+                      "scm": "https://github.com/jenkinsci/foo-agit"
+                    },
+                    "jgit": {
+                      "name": "jgit",
+                      "version": "1.0",
+                      "scm": "https://github.com/jenkinsci/jgit"
+                    }
+                  },
+                  "deprecations": {}
+                }
+                """;
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/update-center.json"))
+                .willReturn(WireMock.okJson(updateCenterJson)));
+
+        Config config = Config.builder()
+                .withCachePath(tempDir)
+                .withJenkinsUpdateCenter(
+                        new URL(wmRuntimeInfo.getHttpBaseUrl() + "/update-center.json"))
+                .build();
+        PluginService service =
+                Guice.createInjector(new GuiceModule(config)).getInstance(PluginService.class);
+
+        assertEquals(
+                "git-plugin",
+                service.extractRepoName(Plugin.build("trailing-slash-plugin").withConfig(config)));
+        assertEquals(
+                "git-plugin",
+                service.extractRepoName(
+                        Plugin.build("git-trailing-slash-plugin").withConfig(config)));
+        assertEquals(
+                "foo-agit", service.extractRepoName(Plugin.build("foo-agit").withConfig(config)));
+        assertEquals("jgit", service.extractRepoName(Plugin.build("jgit").withConfig(config)));
+        wireMock.verifyThat(
+                1, WireMock.getRequestedFor(WireMock.urlEqualTo("/update-center.json")));
+    }
+
+    @Test
+    public void shouldExtractRepoNameForLocalScmConnectionsWithTrailingSlashesAndGitSubstrings()
+            throws Exception {
+        Config config = Config.builder().withCachePath(tempDir).build();
+        PluginService service =
+                Guice.createInjector(new GuiceModule(config)).getInstance(PluginService.class);
+
+        Map<String, String> cases = Map.of(
+                "scm:git:https://github.com/jenkinsci/git-plugin.git/", "git-plugin",
+                "scm:git:https://github.com/jenkinsci/foo-agit", "foo-agit",
+                "scm:git:https://github.com/jenkinsci/jgit", "jgit",
+                "scm:git:https://github.com/jenkinsci/.git", tempDir.getFileName().toString());
+
+        for (Map.Entry<String, String> entry : cases.entrySet()) {
+            // language=xml
+            String pom = """
+                    <project>
+                        <scm>
+                           <connection>%s</connection>
+                        </scm>
+                    </project>
+                    """.formatted(entry.getKey());
+            Plugin plugin = Plugin.build("valid-plugin")
+                    .withConfig(config)
+                    .withLocal(true)
+                    .withLocalRepository(tempDir);
+            Files.writeString(tempDir.resolve("pom.xml"), pom);
+            assertEquals(entry.getValue(), service.extractRepoName(plugin), entry.getKey());
+        }
+    }
+
+    @Test
+    @ExtendWith(WireMockExtension.class)
+    public void shouldFailForInvalidRemoteScmUrls(WireMockRuntimeInfo wmRuntimeInfo)
+            throws Exception {
+        WireMock wireMock = wmRuntimeInfo.getWireMock();
+        String updateCenterJson = """
+                {
+                  "plugins": {
+                    "root-slash": {
+                      "name": "root-slash",
+                      "version": "1.0",
+                      "scm": "/"
+                    },
+                    "dot-git-only": {
+                      "name": "dot-git-only",
+                      "version": "1.0",
+                      "scm": "https://github.com/jenkinsci/.git"
+                    }
+                  },
+                  "deprecations": {}
+                }
+                """;
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/update-center.json"))
+                .willReturn(WireMock.okJson(updateCenterJson)));
+
+        Config config = Config.builder()
+                .withCachePath(tempDir)
+                .withJenkinsUpdateCenter(
+                        new URL(wmRuntimeInfo.getHttpBaseUrl() + "/update-center.json"))
+                .build();
+        PluginService service =
+                Guice.createInjector(new GuiceModule(config)).getInstance(PluginService.class);
+
+        for (String pluginName : List.of("root-slash", "dot-git-only")) {
+            Exception exception = assertThrows(ModernizerException.class, () -> {
+                service.extractRepoName(Plugin.build(pluginName).withConfig(config));
+            });
+            assertEquals("Invalid SCM URL format", exception.getMessage());
+        }
+    }
+
+    @Test
+    @ExtendWith(WireMockExtension.class)
     public void shouldDownloadPluginVersionDataUpdateCenterData(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
 
         WireMock wireMock = wmRuntimeInfo.getWireMock();

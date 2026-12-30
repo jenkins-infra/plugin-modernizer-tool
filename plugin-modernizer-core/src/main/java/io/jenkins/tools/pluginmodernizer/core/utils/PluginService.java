@@ -75,8 +75,10 @@ public class PluginService {
 
                 String scmConnection = parser.getScmConnectionProperty();
                 if (scmConnection != null && !scmConnection.isEmpty()) {
-                    String localRepo = scmConnection.substring(scmConnection.lastIndexOf("/") + 1);
-                    return localRepo.replaceAll(".git$", "");
+                    String localRepo = repositoryName(scmConnection);
+                    if (localRepo != null) {
+                        return localRepo;
+                    }
                 }
 
                 Path localRepo = plugin.getLocalRepository().getFileName();
@@ -106,13 +108,16 @@ public class PluginService {
             plugin.raiseLastError();
             return null;
         }
-        int lastSlashIndex = scmUrl.lastIndexOf('/');
-        if (lastSlashIndex != -1 && lastSlashIndex < scmUrl.length() - 1) {
-            return scmUrl.substring(lastSlashIndex + 1).replaceAll(".git$", "");
-        } else {
-            plugin.addError("Invalid SCM URL format");
-            plugin.raiseLastError();
+        String trimmedScmUrl = scmUrl.strip().replaceAll("/+$", "");
+        int lastSlashIndex = trimmedScmUrl.lastIndexOf('/');
+        if (lastSlashIndex != -1 && lastSlashIndex < trimmedScmUrl.length() - 1) {
+            String repoName = repositoryName(trimmedScmUrl);
+            if (repoName != null) {
+                return repoName;
+            }
         }
+        plugin.addError("Invalid SCM URL format");
+        plugin.raiseLastError();
         throw new ModernizerException("Invalid SCM URL format: " + scmUrl);
     }
 
