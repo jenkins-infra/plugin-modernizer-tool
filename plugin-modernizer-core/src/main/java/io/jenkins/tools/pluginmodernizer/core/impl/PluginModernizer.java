@@ -398,6 +398,7 @@ public class PluginModernizer {
      */
     private boolean process(Plugin plugin) {
         boolean earlySkip = false;
+        boolean failedVerification = false;
         try {
 
             // Set config
@@ -586,7 +587,9 @@ public class PluginModernizer {
                     return false;
                 }
                 // In dry-run mode we are only previewing changes, so clear the error and
-                // continue so the diff is still displayed to the user.
+                // continue so the diff is still displayed to the user. The failure is added
+                // back at the end so the dry run does not report this plugin as successful.
+                failedVerification = true;
                 plugin.withoutErrors();
             }
 
@@ -669,6 +672,9 @@ public class PluginModernizer {
                     plugin.addError("Failed to collect modernization metadata for plugin " + plugin.getName(), e);
                 }
             }
+        }
+        if (failedVerification) {
+            plugin.addError("Plugin failed verification after modernization. Check the logs at " + plugin.getLogFile());
         }
         return !plugin.hasErrors();
     }
@@ -921,7 +927,12 @@ public class PluginModernizer {
                         break;
                     }
                 }
-
+                // A dry run still shows the changes of a plugin that failed verification
+                if (config.isDryRun() && !plugin.getModifiedFiles().isEmpty()) {
+                    LOG.info(
+                            "Dry run mode. Changes were made on " + plugin.getLocalRepository() + " but not committed");
+                    printModifiedFiles(plugin);
+                }
             }
             // Display what's done
             else if (plugin.getMetadata() != null) {
