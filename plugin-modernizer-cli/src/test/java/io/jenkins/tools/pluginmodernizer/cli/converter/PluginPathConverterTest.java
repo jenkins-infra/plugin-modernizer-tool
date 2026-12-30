@@ -160,6 +160,34 @@ class PluginPathConverterTest {
     }
 
     @Test
+    void testMultiModuleWithPluginNestedMoreThanOneLevel(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <artifactId>parent</artifactId>
+                <packaging>pom</packaging>
+            </project>
+            """);
+
+        Path pluginDir = tempDir.resolve("plugins").resolve("nested-plugin");
+        Files.createDirectories(pluginDir);
+        Files.writeString(pluginDir.resolve("pom.xml"), """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+                <modelVersion>4.0.0</modelVersion>
+                <artifactId>nested-plugin</artifactId>
+                <packaging>hpi</packaging>
+            </project>
+            """);
+
+        Plugin plugin = new PluginPathConverter().convert(tempDir.toString());
+
+        assertEquals("nested-plugin", plugin.getName());
+        assertEquals(pluginDir, plugin.getLocalRepository());
+    }
+
+    @Test
     void testMultiModuleWithMultipleModules(@TempDir Path tempDir) throws Exception {
         // Test with multiple modules but only one is HPI
         Path rootPom = tempDir.resolve("pom.xml");
