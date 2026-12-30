@@ -904,20 +904,25 @@ public class PluginModernizer {
      * The metadata is collected before the recipes, so its version is outdated if they upgraded Jenkins.
      * @param plugin The plugin
      * @return The version from the module pom or its parents in the same sources, or from the metadata if none sets it
+     * or if it can't be resolved
      */
     private String getJenkinsVersionAfterRecipes(Plugin plugin) {
         // The local repository of a local plugin is the module itself, so find the root pom from the module
         Path pom = plugin.getMavenPomDirectory().resolve("pom.xml");
         Set<Path> visited = new HashSet<>();
+        String jenkinsVersion = null;
+        String baseline = null;
         while (pom != null && Files.isRegularFile(pom) && visited.add(pom)) {
             StaticPomParser parser = new StaticPomParser(pom.toString());
-            String jenkinsVersion = parser.getResolvedJenkinsVersion();
-            if (jenkinsVersion != null && !jenkinsVersion.contains("${")) {
-                return jenkinsVersion;
-            }
+            // A property of the module overrides the one of its parents
+            jenkinsVersion = jenkinsVersion == null ? parser.getJenkinsVersion() : jenkinsVersion;
+            baseline = baseline == null ? parser.getBaseline() : baseline;
             pom = parser.getLocalParentPom();
         }
-        return plugin.getMetadata().getJenkinsVersion();
+        jenkinsVersion = StaticPomParser.resolveJenkinsVersion(jenkinsVersion, baseline);
+        return jenkinsVersion == null || jenkinsVersion.contains("${")
+                ? plugin.getMetadata().getJenkinsVersion()
+                : jenkinsVersion;
     }
 
     /**

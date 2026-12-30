@@ -129,6 +129,31 @@ public class StaticPomParserTest {
                 new StaticPomParser(pom.toString()).getLocalParentPom());
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "g, 1.0, <groupId>g</groupId><version>1.0</version>, true",
+        "g, 1.0, <groupId>other</groupId><version>1.0</version>, false",
+        "g, 1.0, <groupId>g</groupId><version>2.0</version>, false",
+        "g, 1.0, <groupId>g</groupId><version>${revision}</version>, false",
+        "g, ${revision}, <groupId>g</groupId><version>${revision}</version>, true",
+        "g, ${revision}${changelist}, <groupId>g</groupId><version>${revision}${changelist}</version>, true",
+        "g, 1.0, <parent><groupId>g</groupId><version>1.0</version></parent>, true",
+        "g, 1.0, <parent><groupId>g</groupId><version>3.0</version></parent><version>1.0</version>, true",
+        "g, 1.0, <parent><groupId>other</groupId><version>1.0</version></parent>, false",
+    })
+    void shouldCheckCoordinatesOfLocalParentPom(String groupId, String version, String root, boolean found)
+            throws Exception {
+        Path rootPom = tempDir.resolve("pom.xml");
+        Files.writeString(rootPom, "<project>" + root + "<artifactId>root</artifactId></project>");
+        Path pom = Files.createDirectory(tempDir.resolve("module")).resolve("pom.xml");
+        Files.writeString(
+                pom,
+                "<project><parent><groupId>" + groupId + "</groupId><artifactId>root</artifactId><version>" + version
+                        + "</version></parent></project>");
+
+        assertEquals(found ? rootPom.toAbsolutePath() : null, new StaticPomParser(pom.toString()).getLocalParentPom());
+    }
+
     @Test
     void shouldNotFindLocalParentPomWithoutParent() throws Exception {
         Path pom = tempDir.resolve("pom.xml");

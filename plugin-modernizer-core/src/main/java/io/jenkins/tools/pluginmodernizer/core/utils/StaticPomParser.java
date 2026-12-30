@@ -6,6 +6,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Objects;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPath;
@@ -96,8 +97,16 @@ public class StaticPomParser {
      * @return the Jenkins version or null if not found
      */
     public String getResolvedJenkinsVersion() {
-        String jenkinsVersion = getJenkinsVersion();
-        String baseline = getBaseline();
+        return resolveJenkinsVersion(getJenkinsVersion(), getBaseline());
+    }
+
+    /**
+     * Resolve the jenkins.baseline property in a Jenkins version.
+     * @param jenkinsVersion the Jenkins version, can be null
+     * @param baseline the Jenkins baseline, can be null
+     * @return the Jenkins version, unchanged if there is no baseline
+     */
+    public static String resolveJenkinsVersion(String jenkinsVersion, String baseline) {
         return jenkinsVersion == null || baseline == null
                 ? jenkinsVersion
                 : jenkinsVersion.replace("${jenkins.baseline}", baseline);
@@ -124,8 +133,14 @@ public class StaticPomParser {
             return null;
         }
         try {
-            // The default path can be the POM file of an unrelated project
-            return parentArtifactId.equals(new StaticPomParser(parentPom.toString()).getArtifactId())
+            // The path can be the POM file of an unrelated project. Like Maven, compare the coordinates as written:
+            // both files use the same expression if the version is ${revision}
+            StaticPomParser parent = new StaticPomParser(parentPom.toString());
+            return parentArtifactId.equals(parent.getArtifactId())
+                            && Objects.equals(
+                                    evaluateXPath("/project/parent/groupId", "parent groupId"), parent.getGroupId())
+                            && Objects.equals(
+                                    evaluateXPath("/project/parent/version", "parent version"), parent.getVersion())
                     ? parentPom
                     : null;
         } catch (ModernizerException e) {
@@ -164,6 +179,24 @@ public class StaticPomParser {
      */
     public String getArtifactId() {
         return evaluateXPath("/project/artifactId", "artifactId");
+    }
+
+    /**
+     * Return the groupId of the POM file, inherited from the parent if it is not set.
+     * @return the groupId or null if not found
+     */
+    private String getGroupId() {
+        String groupId = evaluateXPath("/project/groupId", "groupId");
+        return groupId == null ? evaluateXPath("/project/parent/groupId", "parent groupId") : groupId;
+    }
+
+    /**
+     * Return the version of the POM file, inherited from the parent if it is not set.
+     * @return the version or null if not found
+     */
+    private String getVersion() {
+        String version = evaluateXPath("/project/version", "version");
+        return version == null ? evaluateXPath("/project/parent/version", "parent version") : version;
     }
 
     /**

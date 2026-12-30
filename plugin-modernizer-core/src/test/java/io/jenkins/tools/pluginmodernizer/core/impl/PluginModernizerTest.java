@@ -156,6 +156,37 @@ class PluginModernizerTest {
     }
 
     @Test
+    void testVerifyResolvesBaselineOfRootPom() throws Exception {
+        String version = "<jenkins.version>${jenkins.baseline}.3</jenkins.version>";
+        assertEquals(JDK.JAVA_21, verifyAfterRecipe(version, "<jenkins.baseline>2.568</jenkins.baseline>"));
+        // The version of the module is used even if the root pom has its own
+        assertEquals(
+                JDK.JAVA_21,
+                verifyAfterRecipe(
+                        version,
+                        "<jenkins.baseline>2.568</jenkins.baseline><jenkins.version>2.479.3</jenkins.version>"));
+    }
+
+    @Test
+    void testVerifyUsesBaselineOfModuleInVersionOfRootPom() throws Exception {
+        assertEquals(
+                JDK.JAVA_21,
+                verifyAfterRecipe(
+                        "<jenkins.baseline>2.568</jenkins.baseline>",
+                        "<jenkins.baseline>2.479</jenkins.baseline>"
+                                + "<jenkins.version>${jenkins.baseline}.3</jenkins.version>"));
+    }
+
+    @Test
+    void testVerifyIgnoresRootPomWhenVersionOfModuleIsUnresolved() throws Exception {
+        assertEquals(
+                JDK.JAVA_8,
+                verifyAfterRecipe(
+                        "<jenkins.version>${core.version}</jenkins.version>",
+                        "<jenkins.version>2.568.3</jenkins.version>"));
+    }
+
+    @Test
     void testVerifyKeepsMetadataJenkinsVersionWhenPomHasNone() throws Exception {
         assertEquals(JDK.JAVA_8, verifyAfterRecipe("", null));
         assertEquals(JDK.JAVA_8, verifyAfterRecipe("<jenkins.version>${core.version}</jenkins.version>", null));
