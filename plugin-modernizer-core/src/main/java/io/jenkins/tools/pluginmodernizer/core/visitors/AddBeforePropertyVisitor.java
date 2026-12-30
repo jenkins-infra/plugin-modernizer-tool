@@ -52,18 +52,27 @@ public class AddBeforePropertyVisitor extends MavenIsoVisitor<ExecutionContext> 
                 return tag;
             }
 
-            // Ensure value if exists
-            Xml.Tag existingPropertyTag = tag.getChild(propertyName).orElse(null);
-            if (existingPropertyTag != null && existingPropertyTag.getValue().isPresent()) {
-                // doAfterVisit(new ChangeTagValueVisitor<>(existingPropertyTag, propertyValue));
-                return tag;
-            }
-
             if (tag.getContent() == null || tag.getContent().isEmpty()) {
                 return tag;
             }
 
             List<Content> contents = new ArrayList<>(tag.getContent());
+
+            // Ensure value if exists
+            Xml.Tag existingPropertyTag = tag.getChild(propertyName).orElse(null);
+            if (existingPropertyTag != null) {
+                if (existingPropertyTag.getValue().isPresent()
+                        && !existingPropertyTag.getValue().get().isBlank()) {
+                    return tag;
+                }
+                // Property exists with an empty or blank value: replace it in place
+                Xml.Tag propertyTag = Xml.Tag.build(
+                                "<" + propertyName + ">" + propertyValue + "</" + propertyName + ">")
+                        .withPrefix(existingPropertyTag.getPrefix());
+                contents.replaceAll(c -> c == existingPropertyTag ? propertyTag : c);
+                return tag.withContent(contents);
+            }
+
             int propertyIndex = contents.indexOf(previousPropertyTag);
 
             // If there are comments leave them as they are
