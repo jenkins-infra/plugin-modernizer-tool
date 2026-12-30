@@ -27,7 +27,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Remove {@code dependencyManagement} entries that override the version of a Jenkins BOM.
  * Only entries also managed by an imported BOM or the parent are removed, others (like testcontainers) are kept.
- * Versions newer than the managed one are kept too.
+ * Versions newer than the managed one, or that cannot be resolved, are kept too.
  * An entry without a version would still take precedence over the BOM, so the whole entry is removed. Entries with
  * other settings, like a scope or exclusions, are kept with the managed version.
  * <p>
@@ -99,6 +99,13 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
             String version = versionTag == null
                     ? null
                     : pom.getValue(versionTag.getValue().orElse(""));
+            if (versionTag != null && (version == null || version.contains("${"))) {
+                LOG.debug(
+                        "Keeping dependencyManagement entry of {}:{}, its version cannot be resolved",
+                        groupId,
+                        artifactId);
+                return;
+            }
             if (version != null
                     && new ComparableVersion(version).compareTo(new ComparableVersion(managedVersion)) > 0) {
                 LOG.debug(
@@ -111,7 +118,11 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
             }
             if (hasOnlyCoordinates(tag)) {
                 LOG.info("Removing dependencyManagement override for {}:{}", groupId, artifactId);
-                doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
+                Xml.Comment comment = getClosestComment(tag);
+                doAfterVisit(new RemoveContentVisitor<>(tag, true, false));
+                if (comment != null) {
+                    doAfterVisit(new RemoveContentVisitor<>(comment, true, false));
+                }
             } else {
                 if (managedVersion.equals(version)) {
                     return;
@@ -128,6 +139,20 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
                 }
             }
             maybeUpdateModel();
+        }
+
+        /**
+         * Get the comment right above the entry. Other comments may also apply to the next entries.
+         */
+        private Xml.Comment getClosestComment(Xml.Tag dependency) {
+            Xml.Tag dependencies = getCursor().getParentTreeCursor().getValue();
+            List<? extends Content> content = dependencies.getContent();
+            int index = content.indexOf(dependency);
+            return index > 0
+                            && content.get(index - 1) instanceof Xml.Comment comment
+                            && comment.getPrefix().contains("\n")
+                    ? comment
+                    : null;
         }
 
         /**
