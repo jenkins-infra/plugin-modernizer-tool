@@ -301,12 +301,26 @@ public class JenkinsfileVisitor extends GroovyIsoVisitor<PluginMetadata> {
                     jdk = resolveJdkMajor(entry.getValue());
                 }
                 if ("platform".equals(key.getValue())) {
-                    platform = entry.getValue().toString();
+                    platform = resolvePlatform(entry.getValue());
                 }
             }
         }
 
         return new PlatformConfig(Platform.fromPlatform(platform), jdk != null ? JDK.get(jdk) : null, null, false);
+    }
+
+    /**
+     * Resolve the platform name of a 'platform' value.
+     * @param expression The expression, which can be a literal or a variable
+     * @return The platform name or null if it cannot be determined statically
+     */
+    private String resolvePlatform(Expression expression) {
+        Expression resolved = resolveIdentifier(expression);
+        if (resolved instanceof J.Literal literal && literal.getValue() != null) {
+            return literal.getValue().toString();
+        }
+        LOG.debug("Cannot resolve platform from {}, leaving it unknown", expression);
+        return null;
     }
 
     /**
