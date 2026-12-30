@@ -26,7 +26,7 @@ import org.slf4j.LoggerFactory;
  * Only entries also managed by an imported BOM or the parent are removed, others (like testcontainers) are kept.
  * Versions newer than the managed one are kept too.
  * An entry without a version would still take precedence over the BOM, so the whole entry is removed. Entries with
- * other settings, like a scope or exclusions, are kept with the managed version.
+ * other settings, like a scope or exclusions, are kept. If they have a version, it is set to the managed one.
  * <p>
  * {@link org.openrewrite.maven.RemoveRedundantDependencyVersions} only strips versions from
  * {@code dependencies}, leaving stale {@code dependencyManagement} overrides that prevent compilation.
@@ -72,50 +72,55 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
                     && isManagedDependencyTag()
                     && "dependency".equals(tag.getName())
                     && !isBomImport(tag)) {
-                tag.getChild("version").ifPresent(versionTag -> {
-                    ResolvedPom pom = getResolutionResult().getPom();
-                    String groupId = pom.getValue(tag.getChildValue("groupId").orElse(""));
-                    String artifactId =
-                            pom.getValue(tag.getChildValue("artifactId").orElse(""));
-                    String type = pom.getValue(tag.getChildValue("type").orElse("jar"));
-                    String classifier =
-                            tag.getChildValue("classifier").map(pom::getValue).orElse(null);
-                    String managedVersion = managedElsewhere.getManagedVersion(groupId, artifactId, type, classifier);
-                    if (managedVersion == null) {
-                        LOG.debug(
-                                "Keeping dependencyManagement version of {}:{}, not managed by a BOM or the parent",
-                                groupId,
-                                artifactId);
-                        return;
-                    }
-                    String version = pom.getValue(versionTag.getValue().orElse(""));
-                    if (new ComparableVersion(version).compareTo(new ComparableVersion(managedVersion)) > 0) {
-                        LOG.debug(
-                                "Keeping dependencyManagement version {} of {}:{}, newer than managed version {}",
-                                version,
-                                groupId,
-                                artifactId,
-                                managedVersion);
-                        return;
-                    }
-                    if (hasOnlyCoordinates(tag)) {
-                        LOG.info("Removing dependencyManagement override for {}:{}", groupId, artifactId);
-                        doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
-                    } else {
-                        if (managedVersion.equals(version)) {
-                            return;
-                        }
-                        LOG.info(
-                                "Using managed version {} in dependencyManagement for {}:{}",
-                                managedVersion,
-                                groupId,
-                                artifactId);
-                        doAfterVisit(new ChangeTagValueVisitor<>(versionTag, managedVersion));
-                    }
-                    maybeUpdateModel();
-                });
+                removeOverride(tag);
             }
             return super.visitTag(tag, ctx);
+        }
+
+        private void removeOverride(Xml.Tag tag) {
+            ResolvedPom pom = getResolutionResult().getPom();
+            String groupId = pom.getValue(tag.getChildValue("groupId").orElse(""));
+            String artifactId = pom.getValue(tag.getChildValue("artifactId").orElse(""));
+            String type = pom.getValue(tag.getChildValue("type").orElse("jar"));
+            String classifier =
+                    tag.getChildValue("classifier").map(pom::getValue).orElse(null);
+            String managedVersion = managedElsewhere.getManagedVersion(groupId, artifactId, type, classifier);
+            if (managedVersion == null) {
+                LOG.debug(
+                        "Keeping dependencyManagement entry of {}:{}, not managed by a BOM or the parent",
+                        groupId,
+                        artifactId);
+                return;
+            }
+            Xml.Tag versionTag = tag.getChild("version").orElse(null);
+            String version = versionTag == null
+                    ? null
+                    : pom.getValue(versionTag.getValue().orElse(""));
+            if (version != null
+                    && new ComparableVersion(version).compareTo(new ComparableVersion(managedVersion)) > 0) {
+                LOG.debug(
+                        "Keeping dependencyManagement version {} of {}:{}, newer than managed version {}",
+                        version,
+                        groupId,
+                        artifactId,
+                        managedVersion);
+                return;
+            }
+            if (hasOnlyCoordinates(tag)) {
+                LOG.info("Removing dependencyManagement override for {}:{}", groupId, artifactId);
+                doAfterVisit(new RemoveContentVisitor<>(tag, true, true));
+            } else {
+                if (versionTag == null || managedVersion.equals(version)) {
+                    return;
+                }
+                LOG.info(
+                        "Using managed version {} in dependencyManagement for {}:{}",
+                        managedVersion,
+                        groupId,
+                        artifactId);
+                doAfterVisit(new ChangeTagValueVisitor<>(versionTag, managedVersion));
+            }
+            maybeUpdateModel();
         }
 
         private ResolvedPom resolveWithoutOverrides(ExecutionContext ctx) {
@@ -142,7 +147,7 @@ public class RemoveDependencyManagementVersionOverride extends Recipe {
         }
 
         /**
-         * Whether the entry sets nothing but a version, unlike entries with a scope or exclusions
+         * Whether the entry sets nothing but an optional version, unlike entries with a scope or exclusions
          */
         private static boolean hasOnlyCoordinates(Xml.Tag dependency) {
             return dependency.getChildren().stream().map(Xml.Tag::getName).allMatch(COORDINATES::contains);
