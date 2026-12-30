@@ -1,6 +1,7 @@
 package io.jenkins.tools.pluginmodernizer.core.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
@@ -11,12 +12,14 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
+import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
+import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.apache.maven.shared.invoker.InvocationRequest;
 import org.apache.maven.shared.invoker.InvocationResult;
 import org.apache.maven.shared.invoker.Invoker;
@@ -74,10 +77,10 @@ public class MavenInvokerTest {
 
         lenient().when(plugin.getLocalRepository()).thenReturn(sources);
         lenient().when(plugin.getMavenPomDirectory()).thenReturn(sources);
-        when(config.getConfiguredMavenHome()).thenReturn(tempDir.resolve("maven"));
-        when(config.getMavenLocalRepo()).thenReturn(tempDir.resolve("repo"));
-        when(config.getVersion()).thenReturn("999999-SNAPSHOT");
-        when(invoker.execute(any())).thenReturn(invocationResult);
+        lenient().when(config.getConfiguredMavenHome()).thenReturn(tempDir.resolve("maven"));
+        lenient().when(config.getMavenLocalRepo()).thenReturn(tempDir.resolve("repo"));
+        lenient().when(config.getVersion()).thenReturn("999999-SNAPSHOT");
+        lenient().when(invoker.execute(any())).thenReturn(invocationResult);
     }
 
     private static Recipe recipe(String name, String... tags) {
@@ -94,6 +97,21 @@ public class MavenInvokerTest {
                 .filter(arg -> arg.startsWith("org.openrewrite.maven:rewrite-maven-plugin:"))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("no rewrite goal was passed to maven"));
+    }
+
+    @Test
+    void reportsDetectedAndMinimumMavenVersionsWhenVersionIsTooOld() {
+        MavenInvoker invoker = new MavenInvoker() {
+            @Override
+            public ComparableVersion getMavenVersion() {
+                return new ComparableVersion("3.9.11");
+            }
+        };
+
+        ModernizerException exception = assertThrows(ModernizerException.class, invoker::validateMavenVersion);
+        assertThat(exception)
+                .hasMessage("Maven version detected 3.9.11, is too old. Please use at least version "
+                        + Settings.MAVEN_MINIMAL_VERSION);
     }
 
     @Test
