@@ -121,17 +121,14 @@ public class MavenInvokerTest {
 
         assertThat(Settings.FETCH_METADATA_RECIPE.isSkipVerification()).isFalse();
         assertThat(capturedRewriteGoal()).endsWith(":run");
-        assertThat(capturedRewriteArgs())
-                .contains("-Dmaven.javadoc.skip=true")
-                .doesNotContain("-Dmaven.main.skip=true", "-Dmaven.test.skip=true");
+        assertThat(capturedRewriteArgs()).contains("-Dmaven.javadoc.skip=true");
     }
 
     @Test
     void metadataCollectionCanReuseCompiledClasses() throws MavenInvocationException {
         mavenInvoker.collectMetadata(plugin, true);
 
-        assertThat(capturedRewriteGoal()).endsWith(":run");
-        assertThat(capturedRewriteArgs()).contains("-Dmaven.main.skip=true", "-Dmaven.test.skip=true");
+        assertThat(capturedRewriteGoal()).endsWith(":runNoFork");
     }
 
     @Test

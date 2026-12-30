@@ -682,40 +682,35 @@ public class PluginModernizer {
         plugin.withJDK(JDK.JAVA_25);
         try {
             plugin.collectMetadata(mavenInvoker);
-            if (plugin.hasErrors()) {
-                plugin.raiseLastError();
-            }
+            plugin.raiseLastError();
         } catch (ModernizerException e) {
-            if (retryAfterFirstCompile) {
-                LOG.warn(
-                        "Failed to collect metadata for plugin {}. Will retry after a first compile using an older JDK",
-                        plugin.getName());
-                // Keep the existing Java 8 fallback for legacy plugins before trying newer JDKs.
-                for (JDK jdk : List.of(JDK.JAVA_8, JDK.JAVA_21, JDK.JAVA_17, JDK.JAVA_11)) {
-                    plugin.removeErrors();
-                    if (jdk != JDK.JAVA_8) {
-                        plugin.withJDK(jdk);
-                        plugin.clean(mavenInvoker);
-                    }
-                    if (!plugin.hasErrors()) {
-                        plugin.verifyQuickBuild(mavenInvoker, jdk);
-                    }
-                    if (!plugin.hasErrors()) {
-                        plugin.withJDK(JDK.JAVA_25);
-                        if (jdk == JDK.JAVA_8) {
-                            plugin.collectMetadata(mavenInvoker);
-                        } else {
-                            plugin.collectMetadata(mavenInvoker, true);
-                        }
-                        break;
-                    }
-                    LOG.debug("Plugin {} failed to compile with JDK {}", plugin.getName(), jdk.getMajor());
-                }
-                plugin.raiseLastError();
-            } else {
+            if (!retryAfterFirstCompile) {
                 LOG.info("Failed to collect metadata for plugin {}. Not retrying.", plugin.getName());
                 throw e;
             }
+            LOG.warn("Failed to collect metadata for plugin {}. Retrying with an older JDK", plugin.getName());
+            for (JDK jdk : List.of(JDK.JAVA_8, JDK.JAVA_21, JDK.JAVA_17, JDK.JAVA_11)) {
+                plugin.removeErrors();
+                if (jdk != JDK.JAVA_8) {
+                    plugin.withJDK(jdk);
+                    plugin.clean(mavenInvoker);
+                    if (plugin.hasErrors()) {
+                        continue;
+                    }
+                }
+                plugin.verifyQuickBuild(mavenInvoker, jdk);
+                if (!plugin.hasErrors()) {
+                    break;
+                }
+                LOG.debug("Plugin {} failed to compile with JDK {}", plugin.getName(), jdk.getMajor());
+            }
+            plugin.raiseLastError();
+
+            // Preserve the Java 8 retry. For newer plugins, avoid running incompatible annotation processors again.
+            boolean reuseClasses = plugin.getJDK() != JDK.JAVA_8;
+            plugin.withJDK(JDK.JAVA_25);
+            plugin.collectMetadata(mavenInvoker, reuseClasses);
+            plugin.raiseLastError();
         }
         plugin.copyMetadata(cacheManager);
         plugin.loadMetadata(cacheManager);

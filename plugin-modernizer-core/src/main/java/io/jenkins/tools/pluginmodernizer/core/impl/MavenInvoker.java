@@ -113,13 +113,7 @@ public class MavenInvoker {
      */
     public void collectMetadata(Plugin plugin, boolean skipCompilation) {
         LOG.info("Collecting metadata for plugin {}... Please be patient", plugin);
-        List<String> goals =
-                new ArrayList<>(List.of(getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false)));
-        if (skipCompilation) {
-            goals.add("-Dmaven.main.skip=true");
-            goals.add("-Dmaven.test.skip=true");
-        }
-        invokeGoals(plugin, goals.toArray(String[]::new));
+        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false, skipCompilation));
         LOG.info("Done");
     }
 
@@ -138,7 +132,10 @@ public class MavenInvoker {
         Set<Path> previousDatatables = findDatatableDirectories(plugin, recipe);
         boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(recipe.getName());
         try {
-            invokeGoals(plugin, getRewritePomFile(plugin, recipe), getSingleRecipeArgs(plugin, recipe, true));
+            invokeGoals(
+                    plugin,
+                    getRewritePomFile(plugin, recipe),
+                    getSingleRecipeArgs(plugin, recipe, true, recipe.isSkipVerification()));
         } finally {
             if (addCodeOwner) {
                 removeAddCodeOwnerRewriteConfig(plugin);
@@ -159,11 +156,13 @@ public class MavenInvoker {
      * @param plugin The plugin to run the rewrite on
      * @param recipe The recipe to run
      * @param exportDatatables Whether to export recipe results
+     * @param skipCompilation Whether to run the recipe without forking the Maven lifecycle
      * @return The list of arguments to be passed to the rewrite plugin
      */
-    private String[] getSingleRecipeArgs(Plugin plugin, Recipe recipe, boolean exportDatatables) {
+    private String[] getSingleRecipeArgs(
+            Plugin plugin, Recipe recipe, boolean exportDatatables, boolean skipCompilation) {
         List<String> goals = new ArrayList<>();
-        String goal = recipe.isSkipVerification() ? "runNoFork" : "run";
+        String goal = skipCompilation ? "runNoFork" : "run";
         goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":" + goal);
         goals.add("-Denforcer.skip=true");
         goals.add("-Dhpi.validate.skip=true");

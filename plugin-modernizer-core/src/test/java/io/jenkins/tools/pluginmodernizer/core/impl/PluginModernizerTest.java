@@ -13,6 +13,9 @@ import static org.mockito.Mockito.*;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.google.inject.Guice;
+import com.google.inject.util.Modules;
+import io.jenkins.tools.pluginmodernizer.core.GuiceModule;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
@@ -26,8 +29,10 @@ import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -35,8 +40,10 @@ import java.util.Set;
 import org.apache.maven.artifact.versioning.ComparableVersion;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -69,77 +76,6 @@ class PluginModernizerTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-    }
-
-    @ParameterizedTest
-    @EnumSource(
-            value = JDK.class,
-            names = {"JAVA_8", "JAVA_11", "JAVA_17", "JAVA_21"})
-    void testMetadataRetryWithOlderJdk(JDK successfulJdk) throws Exception {
-        Plugin plugin = metadataRetryPlugin(successfulJdk);
-
-        invokeMetadataCollection(plugin);
-
-        assertFalse(plugin.hasErrors());
-        assertEquals(JDK.JAVA_25, plugin.getJDK());
-        List<JDK> jdks = List.of(JDK.JAVA_8, JDK.JAVA_21, JDK.JAVA_17, JDK.JAVA_11);
-        var order = inOrder(plugin);
-        for (JDK jdk : jdks.subList(0, jdks.indexOf(successfulJdk) + 1)) {
-            order.verify(plugin).verifyQuickBuild(mavenInvoker, jdk);
-        }
-        verify(plugin, times(jdks.indexOf(successfulJdk) + 1)).verifyQuickBuild(eq(mavenInvoker), any(JDK.class));
-        if (successfulJdk == JDK.JAVA_8) {
-            verify(plugin, times(2)).collectMetadata(mavenInvoker);
-            verify(plugin, never()).collectMetadata(mavenInvoker, true);
-            verify(plugin, never()).clean(mavenInvoker);
-        } else {
-            verify(plugin).collectMetadata(mavenInvoker, true);
-        }
-        verify(plugin).copyMetadata(cacheManager);
-    }
-
-    @Test
-    void testMetadataRetryStopsWhenAllQuickBuildsFail() {
-        Plugin plugin = metadataRetryPlugin(null);
-
-        assertThrows(java.lang.reflect.InvocationTargetException.class, () -> invokeMetadataCollection(plugin));
-
-        assertTrue(plugin.hasErrors());
-        verify(plugin, times(4)).verifyQuickBuild(eq(mavenInvoker), any(JDK.class));
-        verify(plugin, never()).collectMetadata(mavenInvoker, true);
-        verify(plugin, never()).copyMetadata(cacheManager);
-    }
-
-    private Plugin metadataRetryPlugin(JDK successfulJdk) {
-        Plugin plugin = spy(Plugin.build("test-plugin").withConfig(config));
-        doAnswer(invocation -> {
-                    plugin.addError("Metadata compilation failed");
-                    return null;
-                })
-                .doNothing()
-                .when(plugin)
-                .collectMetadata(mavenInvoker);
-        doAnswer(invocation -> {
-                    if (invocation.getArgument(1) != successfulJdk) {
-                        plugin.addError("Quick build failed");
-                    }
-                    return null;
-                })
-                .when(plugin)
-                .verifyQuickBuild(eq(mavenInvoker), any(JDK.class));
-        doNothing().when(plugin).clean(mavenInvoker);
-        doNothing().when(plugin).collectMetadata(mavenInvoker, true);
-        doNothing().when(plugin).copyMetadata(cacheManager);
-        doNothing().when(plugin).loadMetadata(cacheManager);
-        doNothing().when(plugin).enrichMetadata(pluginService);
-        return plugin;
-    }
-
-    private void invokeMetadataCollection(Plugin plugin) throws Exception {
-        java.lang.reflect.Method collectMetadata =
-                PluginModernizer.class.getDeclaredMethod("collectMetadata", Plugin.class, boolean.class);
-        collectMetadata.setAccessible(true);
-        collectMetadata.invoke(pluginModernizer, plugin, true);
     }
 
     @Test
@@ -735,5 +671,118 @@ class PluginModernizerTest {
         when(pluginService.getOptOutPluginsData()).thenThrow(new ModernizerException("Unable to fetch data"));
 
         assertThrows(ModernizerException.class, () -> pluginModernizer.isOptedOut(Plugin.build("badge")));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = JDK.class,
+            names = {"JAVA_8", "JAVA_21", "JAVA_17", "JAVA_11"})
+    @NullSource // All quick builds fail
+    void failedMetadataRetryDoesNotCopyOrEnrichStaleMetadata(JDK successfulJdk, @TempDir Path tempDir)
+            throws Exception {
+        Path cacheDir = tempDir.resolve("cache");
+        Path repoDir = tempDir.resolve("demo-plugin");
+        Files.createDirectories(repoDir.resolve(".mvn"));
+        Files.createDirectories(repoDir.resolve("target"));
+        Files.writeString(repoDir.resolve(".mvn/maven.config"), "");
+        Files.writeString(repoDir.resolve("pom.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>io.jenkins.plugins</groupId>
+                  <artifactId>demo-plugin</artifactId>
+                  <version>1.0.0-SNAPSHOT</version>
+                  <packaging>hpi</packaging>
+                </project>
+                """);
+        // Leave fresh stale metadata in target/ as produced by a previous run without clean
+        Files.writeString(repoDir.resolve("target").resolve(CacheManager.PLUGIN_METADATA_CACHE_KEY), """
+                {"key":"plugin-metadata.json","path":".","pluginName":"stale-plugin","jenkinsVersion":"2.361.4"}
+                """);
+
+        Plugin plugin = Plugin.build("demo-plugin", repoDir);
+        Config realConfig = Config.builder()
+                .withCachePath(cacheDir)
+                .withRecipe(Settings.FETCH_METADATA_RECIPE)
+                .withPlugins(List.of(plugin))
+                .withDryRun(true)
+                .withSkipMetadata(true)
+                .build();
+        CacheManager realCacheManager = new CacheManager(cacheDir);
+
+        when(ghService.isConnected()).thenReturn(true);
+        when(ghService.getGithubOwner()).thenReturn("owner");
+        when(pluginService.getPluginVersionData()).thenReturn(new PluginVersionData(realCacheManager));
+        when(pluginService.extractRepoName(plugin)).thenReturn("demo-plugin");
+        when(pluginService.extractVersion(plugin)).thenReturn("1.0.0");
+        when(pluginService.extractScore(plugin)).thenReturn(95.0);
+
+        List<JDK> collectJdks = new ArrayList<>();
+        doAnswer(invocation -> {
+                    collectJdks.add(plugin.getJDK());
+                    plugin.addError("metadata collection failed #" + collectJdks.size());
+                    return null;
+                })
+                .when(mavenInvoker)
+                .collectMetadata(eq(plugin), anyBoolean());
+
+        List<JDK> quickBuildJdks = new ArrayList<>();
+        doAnswer(invocation -> {
+                    quickBuildJdks.add(plugin.getJDK());
+                    if (plugin.getJDK() != successfulJdk) {
+                        plugin.addError("Quick build failed with " + plugin.getJDK());
+                    }
+                    return null;
+                })
+                .when(mavenInvoker)
+                .invokeGoal(
+                        eq(plugin),
+                        eq("verify"),
+                        eq("-DskipTests"),
+                        eq("-Pquick-build"),
+                        eq("-Denforcer.skip=true"),
+                        eq("-Dhpi.validate.skip=true"),
+                        eq("-Dmaven.antrun.skip=true"),
+                        eq("-Dmaven.javadoc.skip=true"));
+
+        PluginModernizer modernizer = Guice.createInjector(
+                        Modules.override(new GuiceModule(realConfig)).with(binder -> {
+                            binder.bind(CacheManager.class).toInstance(realCacheManager);
+                            binder.bind(MavenInvoker.class).toInstance(mavenInvoker);
+                            binder.bind(GHService.class).toInstance(ghService);
+                            binder.bind(PluginService.class).toInstance(pluginService);
+                        }))
+                .getInstance(PluginModernizer.class);
+
+        boolean success = modernizer.startWithResult();
+
+        assertFalse(success);
+        List<JDK> fallbacks = List.of(JDK.JAVA_8, JDK.JAVA_21, JDK.JAVA_17, JDK.JAVA_11);
+        if (successfulJdk == null) {
+            assertEquals(fallbacks, quickBuildJdks);
+            assertEquals(List.of(JDK.JAVA_25), collectJdks);
+            assertEquals(
+                    "Quick build failed with JAVA_11",
+                    plugin.getErrors().getFirst().getMessage());
+        } else {
+            assertEquals(fallbacks.subList(0, fallbacks.indexOf(successfulJdk) + 1), quickBuildJdks);
+            assertEquals(List.of(JDK.JAVA_25, JDK.JAVA_25), collectJdks);
+            var order = inOrder(mavenInvoker);
+            order.verify(mavenInvoker).collectMetadata(plugin, false);
+            order.verify(mavenInvoker).collectMetadata(plugin, successfulJdk != JDK.JAVA_8);
+            assertEquals(
+                    "metadata collection failed #2",
+                    plugin.getErrors().getFirst().getMessage());
+        }
+        assertFalse(Files.exists(cacheDir.resolve("demo-plugin").resolve(CacheManager.PLUGIN_METADATA_CACHE_KEY)));
+        assertNull(realCacheManager.get(
+                Path.of("demo-plugin"), CacheManager.PLUGIN_METADATA_CACHE_KEY, PluginMetadata.class));
+        assertNull(plugin.getMetadata());
+        verify(pluginService, never()).isForAdoption(plugin);
+        verify(pluginService, never()).hasMaxScore(plugin);
+        verify(pluginService, never()).hasLowScore(plugin);
+        verify(pluginService, never()).hasNoKnownInstallations(plugin);
+        assertTrue(plugin.hasErrors());
+        assertEquals(1, plugin.getErrors().size());
     }
 }

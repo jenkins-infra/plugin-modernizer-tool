@@ -75,6 +75,11 @@ public class Plugin {
     private Path mavenModulePath;
 
     /**
+     * True when the repository holds several plugin modules, so other plugins push from the same repository
+     */
+    private boolean sharedRepository;
+
+    /**
      * Repository name under the jenkinsci organization
      */
     private String repositoryName;
@@ -597,6 +602,14 @@ public class Plugin {
     }
 
     /**
+     * Whether the repository holds several plugin modules, so other plugins push from the same repository
+     * @return true for a repository with several plugin modules
+     */
+    public boolean isSharedRepository() {
+        return sharedRepository;
+    }
+
+    /**
      * Directory containing the pom.xml Maven should use when running goals for this plugin.
      * @return Maven module directory
      */
@@ -746,7 +759,6 @@ public class Plugin {
                 this,
                 "verify",
                 "-Dhpi.validate.skip=true",
-                "-Dmaven.antrun.skip=true",
                 "-Dmaven.javadoc.skip=true",
                 "-Dcheckstyle.skip=true",
                 "-Denforcer.skip=true",
@@ -1329,7 +1341,13 @@ public class Plugin {
             // Check if this is a multi-module project (packaging=pom)
             if ("pom".equals(packaging)) {
                 LOG.info("Multi-module project detected for plugin {}. Searching for plugin module...", name);
-                Path pluginModule = findJenkinsPluginModule(repoPath);
+                List<Path> pluginModules = findJenkinsPluginModules(repoPath);
+                sharedRepository = pluginModules.size() > 1;
+                Path pluginModule = pluginModules.stream()
+                        .filter(this::moduleArtifactIdMatchesPluginName)
+                        .findFirst()
+                        .or(() -> pluginModules.stream().findFirst())
+                        .orElse(null);
 
                 if (pluginModule != null) {
                     LOG.info("Found Jenkins plugin module at: {}", pluginModule);
@@ -1354,15 +1372,15 @@ public class Plugin {
     }
 
     /**
-     * Find the Jenkins plugin module in a multi-module project.
+     * Find the Jenkins plugin modules in a multi-module project.
      * Searches all subdirectories for a pom.xml with packaging 'hpi'.
      *
      * @param rootPath The root path of the multi-module project
-     * @return The path to the plugin module, or null if not found
+     * @return The paths to the plugin modules, empty if none is found
      */
-    private Path findJenkinsPluginModule(Path rootPath) {
+    private List<Path> findJenkinsPluginModules(Path rootPath) {
         try (Stream<Path> paths = Files.walk(rootPath, 2)) { // Search up to 2 levels deep
-            List<Path> pluginModules = paths.filter(Files::isDirectory)
+            return paths.filter(Files::isDirectory)
                     .filter(dir -> !dir.equals(rootPath)) // Skip root directory
                     .filter(dir -> Files.exists(dir.resolve("pom.xml")))
                     .filter(dir -> {
@@ -1377,14 +1395,9 @@ public class Plugin {
                         }
                     })
                     .toList();
-            return pluginModules.stream()
-                    .filter(this::moduleArtifactIdMatchesPluginName)
-                    .findFirst()
-                    .or(() -> pluginModules.stream().findFirst())
-                    .orElse(null);
         } catch (IOException e) {
             LOG.warn("Error searching for plugin module in {}: {}", rootPath, e.getMessage());
-            return null;
+            return List.of();
         }
     }
 
