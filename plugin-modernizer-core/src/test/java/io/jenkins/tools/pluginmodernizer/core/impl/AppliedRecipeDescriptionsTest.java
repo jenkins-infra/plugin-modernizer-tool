@@ -2,6 +2,7 @@ package io.jenkins.tools.pluginmodernizer.core.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
@@ -12,9 +13,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
-import org.apache.maven.shared.invoker.InvocationRequest;
-import org.apache.maven.shared.invoker.InvocationResult;
-import org.apache.maven.shared.invoker.Invoker;
+import org.apache.maven.executor.Executor;
+import org.apache.maven.executor.ExecutorRequest;
+import org.apache.maven.executor.ExecutorResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,10 +38,13 @@ class AppliedRecipeDescriptionsTest {
     private Config config;
 
     @Mock
-    private Invoker invoker;
+    private MavenExecutorFactory executorFactory;
 
     @Mock
-    private InvocationResult result;
+    private Executor executor;
+
+    @Mock
+    private ExecutorResult result;
 
     @InjectMocks
     private MavenInvoker mavenInvoker;
@@ -69,18 +73,20 @@ class AppliedRecipeDescriptionsTest {
         when(config.getMavenLocalRepo()).thenReturn(tempDir.resolve("repo"));
         when(config.getVersion()).thenReturn("999999-SNAPSHOT");
         when(config.getRecipe()).thenReturn(recipe);
+        when(executorFactory.create(tempDir.resolve("maven"))).thenReturn(executor);
+        lenient().when(result.success()).thenReturn(true);
     }
 
     @Test
     void keepsCurrentResultsAfterCleanupAndMetadataCollection() throws Exception {
         writeResults("old", SECURITY);
-        when(invoker.execute(any())).thenAnswer(invocation -> {
-            InvocationRequest request = invocation.getArgument(0);
-            if (request.getArgs().contains("-Drewrite.activeRecipes=" + ROOT)) {
-                assertThat(request.getArgs()).contains("-Drewrite.exportDatatables=true");
+        when(executor.execute(any())).thenAnswer(invocation -> {
+            ExecutorRequest request = invocation.getArgument(0);
+            if (request.arguments().contains("-Drewrite.activeRecipes=" + ROOT)) {
+                assertThat(request.arguments()).contains("-Drewrite.exportDatatables=true");
                 writeResults("current", ROOT, DEVELOPERS, DEVELOPERS);
             } else {
-                assertThat(request.getArgs()).doesNotContain("-Drewrite.exportDatatables=true");
+                assertThat(request.arguments()).doesNotContain("-Drewrite.exportDatatables=true");
                 try (var paths = Files.walk(plugin.getLocalRepository().resolve("target"))) {
                     for (Path path :
                             paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
@@ -104,7 +110,7 @@ class AppliedRecipeDescriptionsTest {
     void missingResultsDoNotReuseAPreviousRun() throws Exception {
         writeResults("old", DEVELOPERS);
         plugin.setAppliedRecipes(Set.of(DEVELOPERS));
-        when(invoker.execute(any())).thenReturn(result);
+        when(executor.execute(any())).thenReturn(result);
 
         mavenInvoker.invokeRewrite(plugin);
 
@@ -114,7 +120,7 @@ class AppliedRecipeDescriptionsTest {
 
     @Test
     void unreadableResultsKeepFullDescriptionWithoutFailingModernization() throws Exception {
-        when(invoker.execute(any())).thenAnswer(invocation -> {
+        when(executor.execute(any())).thenAnswer(invocation -> {
             Path directory = writeResults("current", DEVELOPERS);
             Path csv = directory.resolve("org.openrewrite.table.SourcesFileResults.csv");
             String contents = Files.readString(csv);
@@ -131,8 +137,8 @@ class AppliedRecipeDescriptionsTest {
 
     @Test
     void doesNotUseResultsFromFailedInvocation() throws Exception {
-        when(result.getExitCode()).thenReturn(1);
-        when(invoker.execute(any())).thenAnswer(invocation -> {
+        when(result.success()).thenReturn(false);
+        when(executor.execute(any())).thenAnswer(invocation -> {
             writeResults("current", DEVELOPERS);
             return result;
         });
