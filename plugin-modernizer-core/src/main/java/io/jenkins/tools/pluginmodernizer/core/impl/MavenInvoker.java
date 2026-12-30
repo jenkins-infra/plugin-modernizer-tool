@@ -104,7 +104,7 @@ public class MavenInvoker {
      */
     public void collectMetadata(Plugin plugin) {
         LOG.info("Collecting metadata for plugin {}... Please be patient", plugin);
-        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false));
+        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false, null));
         LOG.info("Done");
     }
 
@@ -121,12 +121,22 @@ public class MavenInvoker {
         plugin.setAppliedRecipes(null);
         Recipe recipe = config.getRecipe();
         Set<Path> previousDatatables = findDatatableDirectories(plugin, recipe);
-        boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(recipe.getName());
+        Path rewriteConfig = null;
         try {
-            invokeGoals(plugin, getRewritePomFile(plugin, recipe), getSingleRecipeArgs(plugin, recipe, true));
+            if (ADD_CODE_OWNER_RECIPE.equals(recipe.getName())) {
+                rewriteConfig = Files.createTempFile("plugin-modernizer-codeowners-", ".yml");
+                writeAddCodeOwnerRewriteConfig(plugin, rewriteConfig);
+            }
+            invokeGoals(
+                    plugin,
+                    getRewritePomFile(plugin, recipe),
+                    getSingleRecipeArgs(plugin, recipe, true, rewriteConfig));
+        } catch (IOException e) {
+            throw new ModernizerException(
+                    "Failed to write AddCodeOwner rewrite configuration for " + plugin.getName(), e);
         } finally {
-            if (addCodeOwner) {
-                removeAddCodeOwnerRewriteConfig(plugin);
+            if (rewriteConfig != null) {
+                removeAddCodeOwnerRewriteConfig(plugin, rewriteConfig);
             }
         }
         if (!plugin.hasErrors() && previousDatatables != null) {
@@ -144,9 +154,11 @@ public class MavenInvoker {
      * @param plugin The plugin to run the rewrite on
      * @param recipe The recipe to run
      * @param exportDatatables Whether to export recipe results
+     * @param rewriteConfig The temporary rewrite configuration, or null to use the project configuration
      * @return The list of arguments to be passed to the rewrite plugin
      */
-    private String[] getSingleRecipeArgs(Plugin plugin, Recipe recipe, boolean exportDatatables) {
+    private String[] getSingleRecipeArgs(
+            Plugin plugin, Recipe recipe, boolean exportDatatables, @Nullable Path rewriteConfig) {
         List<String> goals = new ArrayList<>();
         String goal = recipe.isSkipVerification() ? "runNoFork" : "run";
         goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":" + goal);
@@ -157,8 +169,10 @@ public class MavenInvoker {
         goals.add("-Dmaven.repo.local=%s".formatted(config.getMavenLocalRepo()));
         String activeRecipe = recipe.getName();
         if (ADD_CODE_OWNER_RECIPE.equals(recipe.getName())) {
-            writeAddCodeOwnerRewriteConfig(plugin);
             activeRecipe = ADD_CODE_OWNER_LOCAL_RECIPE;
+        }
+        if (rewriteConfig != null) {
+            goals.add("-Drewrite.configLocation=" + rewriteConfig.toAbsolutePath());
         }
         goals.add("-Drewrite.activeRecipes=" + activeRecipe);
         if (exportDatatables) {
@@ -207,8 +221,7 @@ public class MavenInvoker {
         }
     }
 
-    private void writeAddCodeOwnerRewriteConfig(Plugin plugin) {
-        Path rewriteConfig = plugin.getLocalRepository().resolve("rewrite.yml");
+    private void writeAddCodeOwnerRewriteConfig(Plugin plugin, Path rewriteConfig) throws IOException {
         String yaml = String.format(
                 "---%n"
                         + "type: specs.openrewrite.org/v1beta/recipe%n"
@@ -217,20 +230,15 @@ public class MavenInvoker {
                         + "  - io.jenkins.tools.pluginmodernizer.core.recipes.AddCodeOwner:%n"
                         + "      artifactId: %s%n",
                 ADD_CODE_OWNER_LOCAL_RECIPE, plugin.getName());
-        try {
-            Files.writeString(rewriteConfig, yaml);
-            LOG.debug("Wrote AddCodeOwner rewrite config to {}", rewriteConfig);
-        } catch (IOException e) {
-            throw new ModernizerException(
-                    "Failed to write AddCodeOwner rewrite configuration for " + plugin.getName(), e);
-        }
+        Files.writeString(rewriteConfig, yaml);
+        LOG.debug("Wrote AddCodeOwner rewrite config to {}", rewriteConfig);
     }
 
-    private void removeAddCodeOwnerRewriteConfig(Plugin plugin) {
+    private void removeAddCodeOwnerRewriteConfig(Plugin plugin, Path rewriteConfig) {
         try {
-            Files.deleteIfExists(plugin.getLocalRepository().resolve("rewrite.yml"));
+            Files.deleteIfExists(rewriteConfig);
         } catch (IOException e) {
-            LOG.warn("Failed to remove temporary rewrite.yml for {}", plugin.getName(), e);
+            LOG.warn("Failed to remove temporary rewrite configuration {} for {}", rewriteConfig, plugin.getName(), e);
         }
     }
 

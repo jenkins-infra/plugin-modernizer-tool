@@ -24,8 +24,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import org.apache.commons.io.FileUtils;
@@ -240,7 +240,7 @@ public class JsonUtils {
      */
     private static ArrayNode mergeArrays(ArrayNode array1, ArrayNode array2) {
         ObjectMapper mapper = new ObjectMapper();
-        Set<JsonNode> set = new HashSet<>();
+        Set<JsonNode> set = new LinkedHashSet<>();
         array1.forEach(set::add);
         array2.forEach(set::add);
         ArrayNode mergedArray = mapper.createArrayNode();

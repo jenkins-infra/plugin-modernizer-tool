@@ -852,6 +852,18 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
                           <groupId>example</groupId>
                           <artifactId>plugin</artifactId>
                           <version>1.0.0</version>
+                          <repositories>
+                            <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </repository>
+                          </repositories>
+                          <pluginRepositories>
+                            <pluginRepository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </pluginRepository>
+                          </pluginRepositories>
                         </project>
                         """, """
                         <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -866,6 +878,18 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
                               <version>RELEASE</version>
                             </dependency>
                           </dependencies>
+                          <repositories>
+                            <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </repository>
+                          </repositories>
+                          <pluginRepositories>
+                            <pluginRepository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </pluginRepository>
+                          </pluginRepositories>
                         </project>
                         """, spec -> spec.path("src/plugin/pom.xml")),
                 java("""

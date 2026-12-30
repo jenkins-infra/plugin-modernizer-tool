@@ -145,4 +145,96 @@ public class RemovePropertyCommentVisitorTest implements RewriteTest {
                  </project>
                  """));
     }
+
+    @Test
+    void shouldNotRemoveCommentFromProfileProperties() {
+        rewriteRun(
+                spec -> spec.recipe(toRecipe(() -> new MavenIsoVisitor<>() {
+                    @Override
+                    public Xml.Document visitDocument(Xml.Document x, ExecutionContext ctx) {
+                        doAfterVisit(new RemovePropertyCommentVisitor(" Shared comment "));
+                        return super.visitDocument(x, ctx);
+                    }
+                })),
+                // language=xml
+                pomXml("""
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <properties>
+                     <!-- Shared comment -->
+                     <jenkins.version>2.440</jenkins.version>
+                   </properties>
+                   <profiles>
+                     <profile>
+                       <id>integration-test</id>
+                       <properties>
+                         <!-- Shared comment -->
+                         <skipTests>true</skipTests>
+                       </properties>
+                     </profile>
+                   </profiles>
+                 </project>
+                 """, """
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <properties>
+                     <jenkins.version>2.440</jenkins.version>
+                   </properties>
+                   <profiles>
+                     <profile>
+                       <id>integration-test</id>
+                       <properties>
+                         <!-- Shared comment -->
+                         <skipTests>true</skipTests>
+                       </properties>
+                     </profile>
+                   </profiles>
+                 </project>
+                 """));
+    }
+
+    @Test
+    void noChangesIfCommentOnlyInProfileProperties() {
+        rewriteRun(
+                spec -> spec.recipe(toRecipe(() -> new MavenIsoVisitor<>() {
+                    @Override
+                    public Xml.Document visitDocument(Xml.Document x, ExecutionContext ctx) {
+                        doAfterVisit(new RemovePropertyCommentVisitor(" Profile comment "));
+                        return super.visitDocument(x, ctx);
+                    }
+                })),
+                // language=xml
+                pomXml("""
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <profiles>
+                     <profile>
+                       <id>integration-test</id>
+                       <properties>
+                         <!-- Profile comment -->
+                         <skipTests>true</skipTests>
+                       </properties>
+                     </profile>
+                   </profiles>
+                 </project>
+                 """));
+    }
 }

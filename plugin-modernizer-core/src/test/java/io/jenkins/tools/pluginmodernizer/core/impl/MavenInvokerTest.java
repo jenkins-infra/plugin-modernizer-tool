@@ -14,6 +14,7 @@ import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -27,6 +28,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -104,6 +107,7 @@ public class MavenInvokerTest {
         mavenInvoker.invokeRewrite(plugin);
 
         assertThat(capturedRewriteGoal()).endsWith(":runNoFork");
+        assertThat(capturedRewriteArgs()).noneMatch(arg -> arg.startsWith("-Drewrite.configLocation="));
     }
 
     @Test
@@ -136,6 +140,76 @@ public class MavenInvokerTest {
         assertThat(capturedRewriteGoal()).endsWith(":runNoFork");
         assertThat(capturedRewriteArgs())
                 .contains("-Drewrite.activeRecipes=io.jenkins.tools.pluginmodernizer.AddCodeOwner.local");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "true, SUCCESS",
+        "true, FAILURE",
+        "true, EXCEPTION",
+        "false, SUCCESS",
+        "false, FAILURE",
+        "false, EXCEPTION"
+    })
+    void preservesProjectConfigurationAndCleansUpTemporaryConfig(boolean existingConfig, MavenOutcome outcome)
+            throws Exception {
+        Path originalConfig = sources.resolve("rewrite.yml");
+        byte[] originalBytes = """
+                # Preserve this configuration: 保留
+                type: specs.openrewrite.org/v1beta/recipe
+                name: example.ExistingRecipe
+                recipeList:
+                  - org.openrewrite.java.format.AutoFormat
+                """.replace("\n", "\r\n").getBytes(StandardCharsets.UTF_8);
+        if (existingConfig) {
+            Files.write(originalConfig, originalBytes);
+        }
+        when(config.getRecipe())
+                .thenReturn(recipe("io.jenkins.tools.pluginmodernizer.AddCodeOwner", "chore", "skip-verification"));
+        when(plugin.getName()).thenReturn("badge");
+        if (outcome != MavenOutcome.EXCEPTION) {
+            when(invocationResult.getExitCode()).thenReturn(outcome == MavenOutcome.FAILURE ? 1 : 0);
+        }
+        when(invoker.execute(any())).thenAnswer(invocation -> {
+            if (existingConfig) {
+                assertThat(Files.readAllBytes(originalConfig)).isEqualTo(originalBytes);
+            } else {
+                assertThat(originalConfig).doesNotExist();
+            }
+            InvocationRequest request = invocation.getArgument(0);
+            Path temporaryConfig = rewriteConfigPath(request.getArgs());
+            assertThat(temporaryConfig).isRegularFile().isNotEqualTo(originalConfig);
+            assertThat(Files.readString(temporaryConfig))
+                    .contains("name: io.jenkins.tools.pluginmodernizer.AddCodeOwner.local", "artifactId: badge");
+            if (outcome == MavenOutcome.EXCEPTION) {
+                throw new MavenInvocationException("Simulated Maven invocation failure");
+            }
+            return invocationResult;
+        });
+
+        mavenInvoker.invokeRewrite(plugin);
+
+        assertThat(rewriteConfigPath(capturedRewriteArgs())).doesNotExist();
+        if (existingConfig) {
+            assertThat(Files.readAllBytes(originalConfig)).isEqualTo(originalBytes);
+        } else {
+            assertThat(originalConfig).doesNotExist();
+        }
+    }
+
+    private static Path rewriteConfigPath(java.util.List<String> args) {
+        String prefix = "-Drewrite.configLocation=";
+        return args.stream()
+                .filter(arg -> arg.startsWith(prefix))
+                .map(arg -> Path.of(arg.substring(prefix.length())))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no explicit rewrite configuration was passed to Maven"));
+    }
+
+    private enum MavenOutcome {
+        SUCCESS,
+        FAILURE,
+        EXCEPTION
     }
 
     @Test
