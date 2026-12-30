@@ -1,6 +1,7 @@
 package io.jenkins.tools.pluginmodernizer.core.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
@@ -11,6 +12,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
+import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import java.io.IOException;
@@ -227,5 +229,21 @@ public class MavenInvokerTest {
                     assertThat(event.getLevel()).isEqualTo(Level.WARN);
                     assertThat(event.getFormattedMessage()).doesNotContain("Something went wrong");
                 });
+    }
+
+    @Test
+    void reportsDetectedAndMinimumMavenVersionsWhenVersionIsTooOld() {
+        MavenInvoker invokerWithOldMaven = new MavenInvoker() {
+            @Override
+            public ComparableVersion getMavenVersion() {
+                return new ComparableVersion("3.9.11");
+            }
+        };
+
+        ModernizerException exception = assertThrows(ModernizerException.class, invokerWithOldMaven::validateMavenVersion);
+
+        assertThat(exception)
+                .hasMessage("Maven version detected 3.9.11, is too old. Please use at least version "
+                        + Settings.MAVEN_MINIMAL_VERSION);
     }
 }
