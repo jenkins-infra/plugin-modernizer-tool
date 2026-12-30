@@ -5012,6 +5012,48 @@ public class DeclarativeRecipesTest implements RewriteTest {
                 }));
     }
 
+    @Test
+    void migrateCommonsLangEscapeXmlTest() {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                // language=java
+                java("""
+            package org.apache.commons.lang;
+            public class StringEscapeUtils {
+                public static String escapeXml(String input) {
+                    return input;
+                }
+            }
+            """, """
+            package org.apache.commons.text;
+            public class StringEscapeUtils {
+                public static String escapeXml11(String input) {
+                    return input;
+                }
+            }
+            """),
+                // language=java
+                java("""
+            import org.apache.commons.lang.StringEscapeUtils;
+
+            class MyComponent {
+                public String getXml() {
+                    return StringEscapeUtils.escapeXml("<a>b</a>");
+                }
+            }
+            """, """
+            import org.apache.commons.text.StringEscapeUtils;
+
+            class MyComponent {
+                public String getXml() {
+                    return StringEscapeUtils.escapeXml11("<a>b</a>");
+                }
+            }
+            """));
+    }
+
     /**
      * Collect rewrite test dependencies from target/openrewrite-classpath directory
      *
