@@ -211,9 +211,8 @@ public class FetchMetadataTest implements RewriteTest {
 
     @Test
     void testIncompleteLicenseAndDeveloperDoNotInterruptExtraction(TestInfo testInfo) {
-        String pom = POM_XML
-                .replace("<name>GPL v2.0 License</name>", "<name />")
-                .replace("<id>john.doe</id>", "<id />");
+        String pom =
+                POM_XML.replace("<name>GPL v2.0 License</name>", "<name />").replace("<id>john.doe</id>", "<id />");
 
         rewriteRun(recipeSpec -> recipeSpec.recipe(new FetchMetadata(testInfo.getDisplayName())), pomXml(pom));
 
