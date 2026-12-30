@@ -29,6 +29,7 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
      * An entry of a YAML list, with its indentation.
      */
     private static final Pattern LIST_ENTRY = Pattern.compile("(?m)^( *)- ");
+
     private static final Pattern UPDATES_SECTION = Pattern.compile("(?m)^updates:[ \\t]*(?:#.*)?\\r?$");
     private static final Pattern TOP_LEVEL_KEY = Pattern.compile("(?m)^[^\\s#-][^\\r\\n:]*:");
 
