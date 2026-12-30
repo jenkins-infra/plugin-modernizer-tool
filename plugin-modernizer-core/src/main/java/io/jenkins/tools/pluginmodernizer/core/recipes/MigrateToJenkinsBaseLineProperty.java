@@ -91,6 +91,17 @@ public class MigrateToJenkinsBaseLineProperty extends Recipe {
             String jenkinsBaseline = jenkinsVersion;
             String jenkinsPatch = null;
 
+            // A weekly version on an older BOM line has no matching BOM line, so leave it unchanged
+            Xml.Tag currentBom = UpdateBomVersionVisitor.getBomTag(document);
+            if (currentBom != null && jenkinsVersion.matches("\\d+\\.\\d+")) {
+                String currentArtifactId =
+                        currentBom.getChildValue("artifactId").orElse("");
+                if (currentArtifactId.matches("bom-\\d+\\.\\d+\\.x")
+                        && !currentArtifactId.equals("bom-" + jenkinsVersion + ".x")) {
+                    return;
+                }
+            }
+
             // It's a LTS, extract patch
             if (jenkinsVersion.matches("\\d+\\.\\d+\\.\\d+")
                     || jenkinsVersion.matches("\\$\\{jenkins.baseline}\\.\\d+")) {
