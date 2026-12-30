@@ -699,6 +699,9 @@ public class PluginModernizer {
                 }
                 plugin.withJDK(JDK.JAVA_25);
                 plugin.collectMetadata(mavenInvoker);
+                if (plugin.hasErrors()) {
+                    plugin.raiseLastError();
+                }
             } else {
                 LOG.info("Failed to collect metadata for plugin {}. Not retrying.", plugin.getName());
                 throw e;
