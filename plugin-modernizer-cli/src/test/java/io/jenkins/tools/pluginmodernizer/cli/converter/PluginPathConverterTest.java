@@ -170,7 +170,7 @@ class PluginPathConverterTest {
             </project>
             """);
 
-        Path pluginDir = tempDir.resolve("plugins").resolve("nested-plugin");
+        Path pluginDir = tempDir.resolve("plugins").resolve("group").resolve("nested-plugin");
         Files.createDirectories(pluginDir);
         Files.writeString(pluginDir.resolve("pom.xml"), """
             <?xml version="1.0" encoding="UTF-8"?>
