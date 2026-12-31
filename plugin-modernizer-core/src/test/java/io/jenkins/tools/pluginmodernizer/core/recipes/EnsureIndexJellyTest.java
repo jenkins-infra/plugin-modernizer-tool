@@ -8,10 +8,19 @@ import static org.openrewrite.test.SourceSpecs.text;
 
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.SourceFile;
+import org.openrewrite.TreeVisitor;
+import org.openrewrite.maven.MavenParser;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.text.PlainText;
+import org.openrewrite.xml.XmlParser;
 
 /**
  * Test for {@link EnsureIndexJelly}.
@@ -284,5 +293,154 @@ public class EnsureIndexJellyTest implements RewriteTest {
                     <version>1.0.0-SNAPSHOT</version>
                 </project>
                 """))));
+    }
+
+    @Test
+    void shouldNotLeakPluginMetadataToFollowingUnresolvedPomFixture() {
+        ExecutionContext ctx = Utils.getMavenExecutionContext();
+        SourceFile pluginPom = MavenParser.builder()
+                .build()
+                .parse(ctx, """
+                        <project>
+                            <parent>
+                                <groupId>org.jenkins-ci.plugins</groupId>
+                                <artifactId>plugin</artifactId>
+                                <version>4.88</version>
+                            </parent>
+                            <artifactId>empty</artifactId>
+                            <description>The empty plugin</description>
+                            <version>1.0.0-SNAPSHOT</version>
+                            <repositories>
+                                <repository>
+                                    <id>repo.jenkins-ci.org</id>
+                                    <url>https://repo.jenkins-ci.org/public/</url>
+                                </repository>
+                            </repositories>
+                        </project>
+                        """)
+                .map(sf -> (SourceFile) sf.withSourcePath(ArchetypeCommonFile.POM.getPath()))
+                .findFirst()
+                .orElseThrow();
+        SourceFile fixturePom = XmlParser.builder()
+                .build()
+                .parse("""
+                        <project>
+                            <groupId>org.example</groupId>
+                            <artifactId>fixture</artifactId>
+                            <version>1.0.0-SNAPSHOT</version>
+                        </project>
+                        """)
+                .map(sf -> (SourceFile) sf.withSourcePath(Path.of("src/test/resources/sample/pom.xml")))
+                .findFirst()
+                .orElseThrow();
+
+        EnsureIndexJelly recipe = new EnsureIndexJelly();
+        EnsureIndexJelly.ShouldCreate acc = recipe.getInitialValue(ctx);
+        TreeVisitor<?, ExecutionContext> scanner = recipe.getScanner(acc);
+        // Scanning plugin POM before an unresolved fixture POM mirrors Maven reactor scan order
+        scanner.visit(pluginPom, ctx);
+        scanner.visit(fixturePom, ctx);
+
+        Collection<SourceFile> generated = recipe.generate(acc, ctx);
+        assertEquals(
+                List.of(ArchetypeCommonFile.INDEX_JELLY.getPath()),
+                generated.stream().map(SourceFile::getSourcePath).toList());
+    }
+
+    @Test
+    void shouldNotCreateIndexJellyForPomPackagingAggregatorWithPluginParent() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnsureIndexJelly()),
+                mavenProject(
+                        "parent",
+                        // language=xml
+                        pomXml("""
+                                <project>
+                                    <parent>
+                                        <groupId>org.jenkins-ci.plugins</groupId>
+                                        <artifactId>plugin</artifactId>
+                                        <version>4.88</version>
+                                    </parent>
+                                    <artifactId>my-parent</artifactId>
+                                    <version>1.0.0-SNAPSHOT</version>
+                                    <packaging>pom</packaging>
+                                    <modules>
+                                        <module>plugin</module>
+                                    </modules>
+                                    <repositories>
+                                        <repository>
+                                            <id>repo.jenkins-ci.org</id>
+                                            <url>https://repo.jenkins-ci.org/public/</url>
+                                        </repository>
+                                    </repositories>
+                                </project>
+                                """),
+                        mavenProject(
+                                "plugin", pomXml("""
+                                        <project>
+                                            <parent>
+                                                <groupId>org.jenkins-ci.plugins</groupId>
+                                                <artifactId>plugin</artifactId>
+                                                <version>4.88</version>
+                                            </parent>
+                                            <artifactId>my-plugin</artifactId>
+                                            <version>1.0.0-SNAPSHOT</version>
+                                            <packaging>hpi</packaging>
+                                            <repositories>
+                                                <repository>
+                                                    <id>repo.jenkins-ci.org</id>
+                                                    <url>https://repo.jenkins-ci.org/public/</url>
+                                                </repository>
+                                            </repositories>
+                                        </project>
+                                        """), srcMainResources(text(null, """
+                                        <?jelly escape-by-default='true'?>
+                                        <div>
+                                           my-plugin
+                                        </div>
+                                        """, s -> s.path("index.jelly"))))));
+    }
+
+    @Test
+    void shouldIgnoreNonXmlPomFileAfterPluginPom() {
+        ExecutionContext ctx = Utils.getMavenExecutionContext();
+        SourceFile pluginPom = MavenParser.builder()
+                .build()
+                .parse(ctx, """
+                        <project>
+                            <parent>
+                                <groupId>org.jenkins-ci.plugins</groupId>
+                                <artifactId>plugin</artifactId>
+                                <version>4.88</version>
+                            </parent>
+                            <artifactId>empty</artifactId>
+                            <description>The empty plugin</description>
+                            <version>1.0.0-SNAPSHOT</version>
+                            <repositories>
+                                <repository>
+                                    <id>repo.jenkins-ci.org</id>
+                                    <url>https://repo.jenkins-ci.org/public/</url>
+                                </repository>
+                            </repositories>
+                        </project>
+                        """)
+                .map(sf -> (SourceFile) sf.withSourcePath(ArchetypeCommonFile.POM.getPath()))
+                .findFirst()
+                .orElseThrow();
+        SourceFile plainTextPom = PlainText.builder()
+                .sourcePath(Path.of("src/test/resources/template/pom.xml"))
+                .text("<project><artifactId>${name}</project>")
+                .build();
+
+        EnsureIndexJelly recipe = new EnsureIndexJelly();
+        EnsureIndexJelly.ShouldCreate acc = recipe.getInitialValue(ctx);
+        TreeVisitor<?, ExecutionContext> scanner = recipe.getScanner(acc);
+        scanner.visit(pluginPom, ctx);
+        scanner.visit(plainTextPom, ctx);
+
+        Collection<SourceFile> generated = recipe.generate(acc, ctx);
+        assertEquals(
+                List.of(ArchetypeCommonFile.INDEX_JELLY.getPath()),
+                generated.stream().map(SourceFile::getSourcePath).toList());
     }
 }

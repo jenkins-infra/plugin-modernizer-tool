@@ -545,6 +545,42 @@ class EnableCDTest implements RewriteTest {
     }
 
     @Test
+    void shouldAddGithubActionsBeforeTopLevelRegistries() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        registries: [internal]
+                        schedule:
+                          interval: weekly
+                    registries:
+                      internal:
+                        type: maven-repository
+                        url: https://example.org/maven
+                    """, """
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        registries: [internal]
+                        schedule:
+                          interval: weekly
+                      - package-ecosystem: github-actions
+                        directory: /
+                        schedule:
+                          interval: monthly
+                    registries:
+                      internal:
+                        type: maven-repository
+                        url: https://example.org/maven
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
+    }
+
+    @Test
     void shouldAddGithubActionsToDependabotEntriesAtColumnZero() {
         rewriteRun(
                 spec -> spec.recipe(new EnableCD()),

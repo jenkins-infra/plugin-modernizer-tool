@@ -61,10 +61,10 @@ final class TableView {
     }
 
     /**
-     * Select the first row once the table has rows, for new content
+     * Select a row in new content. The next render bounds the index against the updated rows.
      */
-    void reset() {
-        state.select(0);
+    void selectForRender(int index) {
+        state.select(index);
     }
 
     /**
