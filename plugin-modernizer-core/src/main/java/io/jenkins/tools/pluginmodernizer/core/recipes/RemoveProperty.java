@@ -53,6 +53,16 @@ public class RemoveProperty extends ScanningRecipe<Map<String, String>> {
     public TreeVisitor<?, ExecutionContext> getScanner(Map<String, String> acc) {
         return new MavenIsoVisitor<>() {
             @Override
+            public Xml.Attribute visitAttribute(Xml.Attribute attribute, ExecutionContext ctx) {
+                String value = attribute.getValueAsString();
+                if (value.contains("${" + propertyName + "}")) {
+                    LOG.info("Property {} is still referenced, skipping removal", propertyName);
+                    acc.put(propertyName, value);
+                }
+                return super.visitAttribute(attribute, ctx);
+            }
+
+            @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 Optional<String> maybeValue = tag.getValue();
                 if (maybeValue.isEmpty()) {
