@@ -4,6 +4,7 @@ import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty;
 import io.jenkins.tools.pluginmodernizer.core.recipes.EnableCD;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Optional;
 import java.util.Set;
@@ -218,17 +219,48 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
             if (entries.size() == mapping.getEntries().size()) {
                 return document;
             }
+            var updated = mapping.withEntries(entries);
+            var check = new AliasCheck();
+            check.visit(updated, ctx);
+            if (check.unresolved != null) {
+                LOG.warn("Skipping Release Drafter cleanup because it would leave *{} unresolved", check.unresolved);
+                return document;
+            }
             if (removed != null) {
                 var end = document.getEnd();
                 document = document.withEnd(end.withPrefix(prefixAfterRemoval(removed, end)));
             }
-            return document.withBlock(mapping.withEntries(entries));
+            return document.withBlock(updated);
+        }
+    }
+
+    private static class AliasCheck extends YamlIsoVisitor<ExecutionContext> {
+        private final Set<Yaml.Anchor> anchors = new HashSet<>();
+        private String unresolved;
+
+        @Override
+        public Yaml preVisit(Yaml yaml, ExecutionContext ctx) {
+            // An alias also visits its anchor, so count only definitions on the retained nodes.
+            Yaml.Anchor definition =
+                    switch (yaml) {
+                        case Yaml.Scalar scalar -> scalar.getAnchor();
+                        case Yaml.Mapping mapping -> mapping.getAnchor();
+                        case Yaml.Sequence sequence -> sequence.getAnchor();
+                        default -> null;
+                    };
+            if (definition != null) {
+                anchors.add(definition);
+            } else if (yaml instanceof Yaml.Alias alias && !anchors.contains(alias.getAnchor())) {
+                unresolved = alias.getAnchor().getKey();
+            }
+            return yaml;
         }
     }
 
     private static String prefixAfterRemoval(Yaml.Mapping.Entry removed, Yaml following) {
         String next = following.getPrefix();
-        String before = removed.getPrefix();
+        // OpenRewrite stores an explicit key's '?' in the entry prefix.
+        String before = removed.getPrefix().replaceFirst("(?ms)^(\\h*)\\?.*\\z", "$1");
         // A block scalar can own its final newline. Otherwise the next prefix starts on the removed line.
         if (!(removed.getValue() instanceof Yaml.Scalar scalar
                 && scalar.getValue().endsWith("\n"))) {

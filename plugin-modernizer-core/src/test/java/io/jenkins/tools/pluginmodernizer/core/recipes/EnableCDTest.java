@@ -903,6 +903,48 @@ class EnableCDTest implements RewriteTest {
         assertReleaseDrafterChange("draft: true\nversion-template: |-\n  $MAJOR\n...\n", "draft: true\n...\n");
     }
 
+    @Test
+    void shouldPreserveReleaseDrafterWhenTemplateAnchorIsReferenced() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                yaml("""
+                    name-template: &title foo
+                    template: *title
+                    """, spec -> spec.path(ArchetypeCommonFile.RELEASE_DRAFTER.getPath())));
+    }
+
+    @Test
+    void shouldPreserveReleaseDrafterWhenNestedAliasUsesTemplateAnchor() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                yaml("""
+                    tag-template: v1
+                    name-template: &title Features
+                    categories:
+                      - title: *title
+                    """, spec -> spec.path(ArchetypeCommonFile.RELEASE_DRAFTER.getPath())));
+    }
+
+    @Test
+    void shouldRemoveReleaseDrafterTemplatesWhenAliasesAreSafe() {
+        assertReleaseDrafterChange("""
+                name-template: &version v1
+                tag-template: *version
+                header: &notes Changes
+                template: *notes
+                """, """
+                header: &notes Changes
+                template: *notes
+                """);
+    }
+
+    @Test
+    void shouldRemoveExplicitReleaseDrafterKeyMarker() {
+        assertReleaseDrafterChange(
+                "draft: true\n? name-template\n: title\n? # tag\n  tag-template\n: v1\ntemplate: ok\n",
+                "draft: true\ntemplate: ok\n");
+    }
+
     private void assertReleaseDrafterChange(String before, String after) {
         rewriteRun(spec -> spec.recipe(new EnableCD()), yaml(before, after, spec -> spec.path(
                         ArchetypeCommonFile.RELEASE_DRAFTER.getPath())
