@@ -17,6 +17,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
 import io.jenkins.tools.pluginmodernizer.core.model.UpdateCenterData;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+import java.net.URL;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -313,8 +314,10 @@ public class PluginService {
      * Retrieve installation stats data from the given URL
      */
     public PluginInstallationStatsData downloadInstallationStatsData() {
-        String data = CSVUtils.fromUrl(config.getPluginStatsInstallations());
+        URL url = config.getPluginStatsInstallations();
+        String data = CSVUtils.fromUrl(url);
         PluginInstallationStatsData pluginInstallationStatsData = new PluginInstallationStatsData(cacheManager);
+        pluginInstallationStatsData.setSourceUrl(url.toExternalForm());
         pluginInstallationStatsData.setPlugins(CSVUtils.parseStats(data));
         return pluginInstallationStatsData;
     }
@@ -512,7 +515,10 @@ public class PluginService {
         PluginInstallationStatsData pluginInstallationStatsData = cacheManager.get(
                 cacheManager.root(), CacheManager.INSTALLATION_STATS_KEY, PluginInstallationStatsData.class);
         // Download and update cache
-        if (pluginInstallationStatsData == null) {
+        if (pluginInstallationStatsData == null
+                || !config.getPluginStatsInstallations()
+                        .toExternalForm()
+                        .equals(pluginInstallationStatsData.getSourceUrl())) {
             pluginInstallationStatsData = downloadInstallationStatsData();
             pluginInstallationStatsData.setKey(CacheManager.INSTALLATION_STATS_KEY);
             pluginInstallationStatsData.setPath(cacheManager.root());

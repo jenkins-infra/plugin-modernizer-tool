@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -107,6 +108,10 @@ public class GitHubServerContainer extends GitServerContainer {
         wireMock.register(WireMock.get(WireMock.urlEqualTo("/api/user"))
                 .willReturn(WireMock.jsonResponse(new UserApiResponse("fake-owner", "User"), 200)));
 
+        // GET /api/meta, the SSH host keys trusted by the modernizer
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/api/meta"))
+                .willReturn(WireMock.jsonResponse(new MetaApiResponse(getHostKeys()), 200)));
+
         RepoApiResponse repoApiResponse = new RepoApiResponse(
                 plugin,
                 "jenkinsci/%s".formatted(plugin),
@@ -156,7 +161,8 @@ public class GitHubServerContainer extends GitServerContainer {
 
         // POST /api/repos/jenkinsci/<plugin>/pulls
         wireMock.register(WireMock.post(WireMock.urlEqualTo("/api/repos/jenkinsci/%s/pulls".formatted(plugin)))
-                .willReturn(WireMock.jsonResponse(new PullRequestsResponse("PR"), 200)));
+                .willReturn(
+                        WireMock.jsonResponse(new PullRequestsResponse("PR", "https://github.com/fake/pull/1"), 200)));
 
         RepoApiResponse metadataRepoApi = new RepoApiResponse(
                 metadataPlugin,
@@ -210,7 +216,8 @@ public class GitHubServerContainer extends GitServerContainer {
 
         // POST /api/repos/jenkins-infra/metadata-plugin-modernizer/pulls
         wireMock.register(WireMock.post(WireMock.urlEqualTo("/api/repos/jenkins-infra/" + metadataPlugin + "/pulls"))
-                .willReturn(WireMock.jsonResponse(new PullRequestsResponse("PR"), 200)));
+                .willReturn(
+                        WireMock.jsonResponse(new PullRequestsResponse("PR", "https://github.com/fake/pull/1"), 200)));
 
         wireMock.register(WireMock.get(WireMock.urlEqualTo("/update-center.json"))
                 .willReturn(WireMock.jsonResponse(updateCenterApiResponse, 200)));
@@ -221,6 +228,9 @@ public class GitHubServerContainer extends GitServerContainer {
         wireMock.register(WireMock.get(WireMock.urlEqualTo("/jenkins-stats/svg/202406-plugins.csv"))
                 .willReturn(WireMock.jsonResponse(pluginStatsApiResponse, 200)));
 
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/opt-out-plugins.json"))
+                .willReturn(WireMock.okJson("{\"opted_out_plugins\":[]}")));
+
         SshIdentity sshIdentity = this.getSshClientIdentity();
         byte[] privateKey = sshIdentity.getPrivateKey();
         try {
@@ -228,6 +238,43 @@ public class GitHubServerContainer extends GitServerContainer {
             LOG.debug("Private key: {}", keysPath.resolve(plugin));
         } catch (IOException e) {
             throw new ModernizerException("Error writing private key", e);
+        }
+    }
+
+    /**
+     * Point the metadata fork to a repository that does not exist, so that only the push of the metadata fails
+     */
+    public void breakMetadataFork() {
+        String metadataPlugin = "metadata-plugin-modernizer";
+        wmRuntimeInfo
+                .getWireMock()
+                .register(WireMock.get(WireMock.urlEqualTo("/api/repos/fake-owner/" + metadataPlugin))
+                        .willReturn(WireMock.jsonResponse(
+                                new RepoForkApiResponse(
+                                        metadataPlugin,
+                                        "fake-owner/" + metadataPlugin,
+                                        "main",
+                                        "%s/fake-owner/%s".formatted(wmRuntimeInfo.getHttpBaseUrl(), metadataPlugin),
+                                        this.getGitRepoURIAsSSH() + "-missing",
+                                        new ParentForkObject(
+                                                metadataPlugin,
+                                                "jenkins-infra/" + metadataPlugin,
+                                                new OwnerObject("jenkins-infra"))),
+                                200)));
+    }
+
+    /**
+     * Get the public SSH host keys of the git container
+     * @return The host keys
+     */
+    private List<String> getHostKeys() {
+        try {
+            return this.execInContainer("sh", "-c", "cat /etc/ssh/ssh_host_*_key.pub")
+                    .getStdout()
+                    .lines()
+                    .toList();
+        } catch (IOException | InterruptedException e) {
+            throw new ModernizerException("Error reading SSH host keys", e);
         }
     }
 
@@ -292,6 +339,12 @@ public class GitHubServerContainer extends GitServerContainer {
     public record UserApiResponse(String login, String type) {}
 
     /**
+     * Meta API response
+     * @param ssh_keys the SSH host keys
+     */
+    public record MetaApiResponse(List<String> ssh_keys) {}
+
+    /**
      * Repo API response
      */
     public record RepoApiResponse(
@@ -302,7 +355,7 @@ public class GitHubServerContainer extends GitServerContainer {
             String ssh_url,
             OwnerObject owner) {}
 
-    public record PullRequestsResponse(String title) {}
+    public record PullRequestsResponse(String title, String html_url) {}
     ;
 
     /**

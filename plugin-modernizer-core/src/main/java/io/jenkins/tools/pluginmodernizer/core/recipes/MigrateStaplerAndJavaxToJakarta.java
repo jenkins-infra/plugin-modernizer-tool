@@ -68,6 +68,18 @@ public class MigrateStaplerAndJavaxToJakarta extends ScanningRecipe<Set<String>>
                     cu = (J.CompilationUnit) new ChangePackage("javax.servlet", "jakarta.servlet", true)
                             .getVisitor()
                             .visitNonNull(cu, ctx);
+                    // Rename static imports and method references along with the calls.
+                    cu = (J.CompilationUnit) new ChangeMethodName(
+                                    "org.kohsuke.stapler.Stapler getCurrentRequest()", "getCurrentRequest2", null, null)
+                            .getVisitor()
+                            .visitNonNull(cu, ctx);
+                    cu = (J.CompilationUnit) new ChangeMethodName(
+                                    "org.kohsuke.stapler.Stapler getCurrentResponse()",
+                                    "getCurrentResponse2",
+                                    null,
+                                    null)
+                            .getVisitor()
+                            .visitNonNull(cu, ctx);
                 }
                 return super.visitCompilationUnit(cu, ctx);
             }
@@ -85,24 +97,6 @@ public class MigrateStaplerAndJavaxToJakarta extends ScanningRecipe<Set<String>>
                             .visitNonNull(ident, ctx);
                 }
                 return super.visitIdentifier(ident, ctx);
-            }
-
-            @Override
-            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
-                if (acc.isEmpty()) {
-                    method = (J.MethodInvocation) new ChangeMethodName(
-                                    "org.kohsuke.stapler.Stapler getCurrentRequest()", "getCurrentRequest2", null, null)
-                            .getVisitor()
-                            .visitNonNull(method, ctx);
-                    method = (J.MethodInvocation) new ChangeMethodName(
-                                    "org.kohsuke.stapler.Stapler getCurrentResponse()",
-                                    "getCurrentResponse2",
-                                    null,
-                                    null)
-                            .getVisitor()
-                            .visitNonNull(method, ctx);
-                }
-                return super.visitMethodInvocation(method, ctx);
             }
         };
     }

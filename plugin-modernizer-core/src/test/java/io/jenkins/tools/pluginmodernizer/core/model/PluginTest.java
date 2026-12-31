@@ -6,10 +6,13 @@ import static org.mockito.Mockito.*;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.github.GHService;
+import io.jenkins.tools.pluginmodernizer.core.impl.CacheManager;
 import io.jenkins.tools.pluginmodernizer.core.impl.MavenInvoker;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -565,6 +568,14 @@ public class PluginTest {
         assertFalse(plugin.isLocal());
         assertEquals(rootDir, plugin.getLocalRepository());
         assertEquals(pluginModule, plugin.getMavenPomDirectory());
+
+        // Maven writes the metadata to the target directory of the plugin module
+        Files.createDirectories(pluginModule.resolve("target"));
+        Files.writeString(
+                pluginModule.resolve("target").resolve(CacheManager.PLUGIN_METADATA_CACHE_KEY),
+                "{\"pluginName\": \"openstack-cloud\"}");
+        plugin.copyMetadata(new CacheManager(tempDir));
+        assertEquals("openstack-cloud", plugin.getMetadata().getPluginName());
     }
 
     @Test
@@ -685,5 +696,14 @@ public class PluginTest {
         plugin.adjustForMultiModule();
 
         assertEquals(module2, plugin.getMavenPomDirectory());
+    }
+
+    @Test
+    public void testDuplicateModifiedFiles() {
+        Plugin plugin = Plugin.build("example");
+        plugin.addModifiedFiles(List.of("pom.xml"));
+        plugin.addModifiedFiles(List.of("pom.xml"));
+
+        assertEquals(Set.of("pom.xml"), plugin.getModifiedFiles());
     }
 }

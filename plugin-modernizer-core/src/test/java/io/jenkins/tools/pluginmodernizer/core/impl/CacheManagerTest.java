@@ -150,4 +150,30 @@ public class CacheManagerTest {
         cacheManager.remove(cacheManager.root(), cacheKey);
         assertFalse(Files.exists(fileToRemove));
     }
+
+    @Test
+    void testInitWithNestedMissingParentDirectories() {
+        Path nestedCachePath = tempDir.resolve("custom").resolve("nested").resolve("cache");
+        CacheManager nestedCacheManager = new CacheManager(nestedCachePath);
+
+        nestedCacheManager.init();
+
+        assertTrue(Files.isDirectory(nestedCachePath));
+    }
+
+    @Test
+    void testGetWhenCacheFileIsEmptyReturnsNull() throws IOException {
+        String cacheKey = "empty.json";
+        Files.writeString(cachePath.resolve(cacheKey), "");
+
+        assertNull(cacheManager.get(cacheManager.root(), cacheKey, TestCacheEntry.class));
+    }
+
+    @Test
+    void testGetWhenCacheFileContainsNullReturnsNull() throws IOException {
+        String cacheKey = "null.json";
+        Files.writeString(cachePath.resolve(cacheKey), "null");
+
+        assertNull(cacheManager.get(cacheManager.root(), cacheKey, TestCacheEntry.class));
+    }
 }
