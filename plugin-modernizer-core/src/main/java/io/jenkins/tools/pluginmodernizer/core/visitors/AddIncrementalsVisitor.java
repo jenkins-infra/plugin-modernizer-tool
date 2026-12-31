@@ -19,7 +19,13 @@ import org.slf4j.LoggerFactory;
 public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
 
     private static final Logger LOG = LoggerFactory.getLogger(AddIncrementalsVisitor.class);
-    private static final Pattern VERSION_PATTERN = Pattern.compile("^(\\d+(?:\\.\\d+)*)(.*|$)");
+
+    /**
+     * The revision is the whole version without {@code -SNAPSHOT}. Leaving out a qualifier would change the version:
+     * {@code 4.0.13} is older than {@code 4.0.13-9}.
+     */
+    private static final Pattern VERSION_PATTERN = Pattern.compile("(\\d.*?)(?:-SNAPSHOT)?", Pattern.CASE_INSENSITIVE);
+
     private static final Pattern GITHUB_PATTERN =
             Pattern.compile("github\\.com[:/]([^/]+/[^/]+?)(?:\\.git)?$", Pattern.CASE_INSENSITIVE);
 
@@ -46,9 +52,9 @@ public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
             }
 
             // Extract revision from current version
-            Matcher versionMatcher = VERSION_PATTERN.matcher(currentVersion);
+            Matcher versionMatcher = VERSION_PATTERN.matcher(currentVersion.trim());
             String revision = "1";
-            if (versionMatcher.find()) {
+            if (versionMatcher.matches()) {
                 revision = versionMatcher.group(1);
             }
 
