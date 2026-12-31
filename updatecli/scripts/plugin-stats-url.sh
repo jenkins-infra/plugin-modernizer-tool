@@ -25,9 +25,9 @@ if [[ "$latest" < "$pinned" || "$latest" == "$pinned" ]]; then
     exit 0
 fi
 
-# Require at least one row and reject malformed counts.
-if ! fetch "$base/$latest" | tr -d '\r' | awk '
-    /^"[^"]+","[0-9]+"$/ { rows++; next }
+# CSVUtils.parseStats splits on commas and parses counts as Java integers.
+if ! fetch "$base/$latest" | tr -d '\r' | awk -F '"' '
+    /^"[^",]+","[0-9]+"$/ && $4 + 0 <= 2147483647 { rows++; next }
     NF { bad = 1 }
     END { exit (bad || !rows) }'; then
     echo "Failed to validate $latest" >&2
