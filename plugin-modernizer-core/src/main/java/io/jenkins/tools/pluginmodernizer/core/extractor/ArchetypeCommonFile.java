@@ -89,9 +89,20 @@ public enum ArchetypeCommonFile {
 
     /**
      * Renovate configuration file.
-     * Not in archetype but to skip plugins using a different bot for updates
+     * Not in archetype but to skip plugins using a different bot for updates.
+     * See <a href="https://docs.renovatebot.com/configuration-options/">the file names Renovate looks for</a>
      */
-    RENOVATE(".github/renovate.json", "renovate.json"),
+    RENOVATE(
+            ".github/renovate.json",
+            ".github/renovate.jsonc",
+            ".github/renovate.json5",
+            "renovate.json",
+            "renovate.jsonc",
+            "renovate.json5",
+            ".renovaterc",
+            ".renovaterc.json",
+            ".renovaterc.jsonc",
+            ".renovaterc.json5"),
 
     /**
      * Maven extensions file

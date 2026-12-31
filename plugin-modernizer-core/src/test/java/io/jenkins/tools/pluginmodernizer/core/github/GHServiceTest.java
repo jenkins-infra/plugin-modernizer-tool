@@ -1390,6 +1390,75 @@ public class GHServiceTest {
     }
 
     @Test
+    public void shouldNotPushOverOpenPullRequestWithSkipStrategy() throws Exception {
+        // Mocks
+        Recipe recipe = Mockito.mock(Recipe.class);
+        GHRepository repository = Mockito.mock(GHRepository.class);
+        GHPullRequest existingPr = Mockito.mock(GHPullRequest.class);
+        GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
+
+        doReturn(recipe).when(config).getRecipe();
+        doReturn("recipe1").when(recipe).getName();
+        doReturn("test").when(config).getGithubOwner();
+        doReturn("main").when(repository).getDefaultBranch();
+        doReturn(true).when(plugin).hasCommits();
+        doReturn(repository).when(plugin).getRemoteRepository(eq(service));
+        doReturn(Config.DuplicatePrStrategy.SKIP).when(config).getDuplicatePrStrategy();
+
+        // An open PR already uses the branch
+        doReturn(prQuery).when(repository).queryPullRequests();
+        doReturn(prQuery).when(prQuery).state(eq(GHIssueState.OPEN));
+        doReturn(prQuery).when(prQuery).head(any());
+        doReturn(prQuery).when(prQuery).base(any());
+        doReturn(prQueryList).when(prQuery).list();
+        doReturn(List.of(existingPr)).when(prQueryList).toList();
+        doReturn(URI.create("https://github.com/owner/repo/pull/123").toURL())
+                .when(existingPr)
+                .getHtmlUrl();
+
+        // Test
+        service.pushChanges(plugin, RepoType.PLUGIN);
+
+        // The branch is not pushed, so the PR keeps its commits
+        verify(prQuery).head(eq("test:plugin-modernizer/recipe1"));
+        verify(plugin, never()).addError(anyString(), any(Exception.class));
+        verify(plugin, never()).withChangesPushed();
+    }
+
+    @Test
+    public void shouldNotPushWhenOpenPullRequestCheckFailsWithSkipStrategy() throws Exception {
+        // Mocks
+        Recipe recipe = Mockito.mock(Recipe.class);
+        GHRepository repository = Mockito.mock(GHRepository.class);
+        GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
+
+        doReturn(recipe).when(config).getRecipe();
+        doReturn("recipe1").when(recipe).getName();
+        doReturn("test").when(config).getGithubOwner();
+        doReturn("main").when(repository).getDefaultBranch();
+        doReturn(true).when(plugin).hasCommits();
+        doReturn(repository).when(plugin).getRemoteRepository(eq(service));
+        doReturn(Config.DuplicatePrStrategy.SKIP).when(config).getDuplicatePrStrategy();
+
+        // GitHub cannot be queried for open PRs
+        doReturn(prQuery).when(repository).queryPullRequests();
+        doReturn(prQuery).when(prQuery).state(eq(GHIssueState.OPEN));
+        doReturn(prQuery).when(prQuery).head(any());
+        doReturn(prQuery).when(prQuery).base(any());
+        doReturn(prQueryList).when(prQuery).list();
+        doThrow(new IOException("GitHub unavailable")).when(prQueryList).toList();
+
+        // Test
+        service.pushChanges(plugin, RepoType.PLUGIN);
+
+        // The push is not attempted, since an open PR could be overwritten
+        verify(plugin).addError(eq("Failed to check for an open pull request before pushing"), any(IOException.class));
+        verify(plugin, never()).withChangesPushed();
+    }
+
+    @Test
     public void testCreatePullRequest_CreatesNew() throws Exception {
         // Mocks
         Recipe recipe = Mockito.mock(Recipe.class);

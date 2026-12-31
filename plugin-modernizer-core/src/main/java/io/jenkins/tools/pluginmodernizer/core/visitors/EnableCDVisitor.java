@@ -30,6 +30,15 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
      */
     private static final Pattern LIST_ENTRY = Pattern.compile("(?m)^( *)- ");
 
+    private static final Pattern UPDATES_SECTION = Pattern.compile("(?m)^updates:[ \\t]*(?:#.*)?\\r?$");
+    private static final Pattern TOP_LEVEL_KEY = Pattern.compile("(?m)^[^\\s#-][^\\r\\n:]*:");
+
+    /**
+     * Active (uncommented) Dependabot {@code github-actions} ecosystem entry, unquoted or quoted.
+     */
+    private static final Pattern GITHUB_ACTIONS_ECOSYSTEM =
+            Pattern.compile("(?m)^\\s*(?:-\\s*)?package-ecosystem\\s*:\\s*(['\"]?)github-actions\\1\\s*(?:#.*)?$");
+
     private final EnableCD.ConfigState state;
 
     public EnableCDVisitor(EnableCD.ConfigState state) {
@@ -124,22 +133,29 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
         String content = dependabot.printAll();
 
         // Check if github-actions is already configured
-        if (content.contains("package-ecosystem: github-actions")
-                || content.contains("package-ecosystem: \"github-actions\"")) {
+        if (GITHUB_ACTIONS_ECOSYSTEM.matcher(content).find()) {
             LOG.debug("dependabot.yml already contains github-actions, skipping update");
             return dependabot;
         }
 
         LOG.debug("Adding github-actions section to dependabot.yml");
 
-        // Indent the new entry like the existing entries of updates, which can start at column 0
+        // Insert inside updates, before any following top-level section such as registries.
+        Matcher updates = UPDATES_SECTION.matcher(content);
+        if (!updates.find()) {
+            LOG.warn("Cannot locate the updates section in dependabot.yml, skipping update");
+            return dependabot;
+        }
+        Matcher nextSection = TOP_LEVEL_KEY.matcher(content);
+        int end = nextSection.find(updates.end()) ? nextSection.start() : content.length();
+
+        // Indent the new entry like the existing entries of updates, which can start at column 0.
         String template = EnableCD.DEPENDABOT_UPDATE_TEMPLATE;
-        int updates = content.indexOf("updates:");
         Matcher entry = LIST_ENTRY.matcher(content);
-        if (updates >= 0 && entry.find(updates)) {
+        if (entry.find(updates.end()) && entry.start() < end) {
             template = template.indent(entry.group(1).length() - template.indexOf('-'));
         }
-        String updatedContent = content.trim() + "\n" + template;
+        String updatedContent = content.substring(0, end).stripTrailing() + "\n" + template + content.substring(end);
 
         // Return as PlainText to ensure the change is recognized by OpenRewrite
         return PlainText.builder()
@@ -155,23 +171,21 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
     private Tree updateReleaseDrafter(Yaml.Documents releaseDrafter, ExecutionContext ctx) {
         String content = releaseDrafter.printAll();
 
-        // Check if templates are present
-        if (!content.contains("name-template:")
-                && !content.contains("tag-template:")
-                && !content.contains("version-template:")) {
+        // Remove the template lines - handle both Unix (\n) and Windows (\r\n) line endings
+        String updatedContent = content.replaceAll("(?m)^\\s*name-template:.*\\R?", "")
+                .replaceAll("(?m)^\\s*tag-template:.*\\R?", "")
+                .replaceAll("(?m)^\\s*version-template:.*\\R?", "");
+
+        if (updatedContent.equals(content)) {
             LOG.debug("release-drafter.yml already cleaned, skipping update");
             return releaseDrafter;
         }
 
         LOG.debug("Removing custom templates from release-drafter.yml for CD compatibility");
 
-        // Remove the template lines - handle both Unix (\n) and Windows (\r\n) line endings
-        String updatedContent = content.replaceAll("(?m)^\\s*name-template:.*\\R?", "")
-                .replaceAll("(?m)^\\s*tag-template:.*\\R?", "")
-                .replaceAll("(?m)^\\s*version-template:.*\\R?", "");
-
         // Return as PlainText to ensure the change is recognized by OpenRewrite
         return PlainText.builder()
+                .id(releaseDrafter.getId())
                 .sourcePath(releaseDrafter.getSourcePath())
                 .text(updatedContent)
                 .build();

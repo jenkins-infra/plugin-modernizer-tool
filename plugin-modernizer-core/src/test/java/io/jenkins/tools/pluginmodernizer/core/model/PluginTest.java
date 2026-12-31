@@ -171,7 +171,6 @@ public class PluginTest {
                         plugin,
                         "verify",
                         "-Dhpi.validate.skip=true",
-                        "-Dmaven.antrun.skip=true",
                         "-Dmaven.javadoc.skip=true",
                         "-Dcheckstyle.skip=true",
                         "-Denforcer.skip=true",
@@ -482,6 +481,7 @@ public class PluginTest {
         assertEquals("test-plugin", plugin.getName());
         assertEquals(pluginDir, plugin.getLocalRepository());
         assertTrue(plugin.isLocal());
+        assertFalse(plugin.isSharedRepository());
     }
 
     @Test
@@ -568,6 +568,7 @@ public class PluginTest {
         assertFalse(plugin.isLocal());
         assertEquals(rootDir, plugin.getLocalRepository());
         assertEquals(pluginModule, plugin.getMavenPomDirectory());
+        assertFalse(plugin.isSharedRepository());
 
         // Maven writes the metadata to the target directory of the plugin module
         Files.createDirectories(pluginModule.resolve("target"));
@@ -696,6 +697,15 @@ public class PluginTest {
         plugin.adjustForMultiModule();
 
         assertEquals(module2, plugin.getMavenPomDirectory());
+        assertTrue(plugin.isSharedRepository());
+
+        // Each plugin of the repository pushes its own branch, so one cannot replace the commit of the other
+        Plugin otherPlugin = Plugin.build("plugin1", rootDir);
+        otherPlugin.adjustForMultiModule();
+        Recipe recipe = mock(Recipe.class);
+        doReturn("io.jenkins.tools.pluginmodernizer.FakeRecipe").when(recipe).getName();
+        assertEquals("plugin-modernizer/fakerecipe-plugin2", RepoType.PLUGIN.getBranchName(plugin, recipe));
+        assertEquals("plugin-modernizer/fakerecipe-plugin1", RepoType.PLUGIN.getBranchName(otherPlugin, recipe));
     }
 
     @Test

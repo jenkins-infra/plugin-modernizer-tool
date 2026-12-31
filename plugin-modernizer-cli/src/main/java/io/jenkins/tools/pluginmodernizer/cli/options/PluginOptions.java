@@ -7,6 +7,7 @@ import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -153,6 +154,7 @@ public final class PluginOptions implements IOption {
         List<Plugin> effectivePlugins = Stream.concat(
                         pluginPath != null ? Stream.of(pluginPath) : Stream.empty(),
                         Stream.concat(plugins.stream(), pluginsFromFile.stream()))
+                .filter(Objects::nonNull)
                 .toList();
 
         // Use current folder as plugin if no plugin is provided
