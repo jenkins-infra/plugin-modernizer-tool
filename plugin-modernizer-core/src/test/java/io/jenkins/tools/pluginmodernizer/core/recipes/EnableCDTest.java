@@ -572,7 +572,10 @@ class EnableCDTest implements RewriteTest {
                       </extension>
                     </extensions>
                     """, spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())),
-                text(null, "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                text(
+                        "-Pconsume-incrementals\n-Pmight-produce-incrementals\n",
+                        EXPECTED_MAVEN_CONFIG,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
                 yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
     }
 
