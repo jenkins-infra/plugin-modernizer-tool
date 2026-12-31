@@ -4,6 +4,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.DetachedPlugins;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.apache.maven.artifact.versioning.ComparableVersion;
@@ -98,8 +99,7 @@ public class AddDetachedPluginDependency extends ScanningRecipe<Map<Path, Set<St
                     if (pluginId.equals(getResolutionResult().getPom().getArtifactId())) {
                         continue;
                     }
-                    DetachedPlugins plugin =
-                            DetachedPlugins.valueOf(pluginId.toUpperCase().replace("-", "_"));
+                    DetachedPlugins plugin = detachedPlugin(pluginId);
                     document = (Xml.Document) new AddDependency(
                                     plugin.getGroupId(),
                                     plugin.getPluginId(),
@@ -119,6 +119,10 @@ public class AddDetachedPluginDependency extends ScanningRecipe<Map<Path, Set<St
                 return super.visitDocument(document, ctx);
             }
         };
+    }
+
+    static DetachedPlugins detachedPlugin(String pluginId) {
+        return DetachedPlugins.valueOf(pluginId.toUpperCase(Locale.ROOT).replace("-", "_"));
     }
 
     private static Path modulePath(Path sourcePath) {
