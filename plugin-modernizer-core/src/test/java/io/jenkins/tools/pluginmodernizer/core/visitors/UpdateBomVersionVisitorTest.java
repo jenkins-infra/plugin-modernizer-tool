@@ -53,9 +53,7 @@ public class UpdateBomVersionVisitorTest implements RewriteTest {
 
     @Test
     void skipsWhenVersionPropertyMissingFromProperties() {
-        rewriteRun(
-                spec -> spec.recipe(updateBomVisitorRecipe()),
-                xml("""
+        rewriteRun(spec -> spec.recipe(updateBomVisitorRecipe()), xml("""
                         <project>
                           <properties>
                             <jenkins.version>2.440.3</jenkins.version>
@@ -77,9 +75,7 @@ public class UpdateBomVersionVisitorTest implements RewriteTest {
 
     @Test
     void skipsWhenVersionPropertyIsEmpty() {
-        rewriteRun(
-                spec -> spec.recipe(updateBomVisitorRecipe()),
-                xml("""
+        rewriteRun(spec -> spec.recipe(updateBomVisitorRecipe()), xml("""
                         <project>
                           <properties>
                             <bom.version/>
@@ -101,9 +97,7 @@ public class UpdateBomVersionVisitorTest implements RewriteTest {
 
     @Test
     void skipsWhenBomVersionTagMissing() {
-        rewriteRun(
-                spec -> spec.recipe(updateBomVisitorRecipe()),
-                xml("""
+        rewriteRun(spec -> spec.recipe(updateBomVisitorRecipe()), xml("""
                         <project>
                           <dependencyManagement>
                             <dependencies>
@@ -121,9 +115,7 @@ public class UpdateBomVersionVisitorTest implements RewriteTest {
 
     @Test
     void skipsWhenBomArtifactIdOrVersionTagEmpty() {
-        rewriteRun(
-                spec -> spec.recipe(updateBomVisitorRecipe()),
-                xml("""
+        rewriteRun(spec -> spec.recipe(updateBomVisitorRecipe()), xml("""
                         <project>
                           <dependencyManagement>
                             <dependencies>
