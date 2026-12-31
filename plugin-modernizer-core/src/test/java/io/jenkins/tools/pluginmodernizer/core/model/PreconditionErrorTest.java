@@ -1,9 +1,11 @@
 package io.jenkins.tools.pluginmodernizer.core.model;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
+import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -52,6 +54,111 @@ public class PreconditionErrorTest {
         assertTrue(updated.contains("<version>" + Settings.REMEDIATION_PLUGIN_PARENT_VERSION + "</version>"));
         assertTrue(updated.contains("<relativePath />") || updated.contains("<relativePath/>"));
         assertFalse(updated.contains("<version>1.399</version>"));
+    }
+
+    @Test
+    void remediateParentPom1xDeclaresTheDefaultCoreOfTheNewParent() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>1.532</version>
+                  </parent>
+                  <artifactId>nodenamecolumn</artifactId>
+                </project>
+                """);
+
+        assertTrue(PreconditionError.PARENT_POM_1X.remediate(Plugin.build("nodenamecolumn", tempDir)));
+
+        StaticPomParser remediated = new StaticPomParser(pom.toString());
+        assertEquals(Settings.REMEDIATION_JENKINS_VERSION, remediated.getJenkinsVersion());
+        assertEquals(Settings.REMEDIATION_PLUGIN_PARENT_VERSION, remediated.getParentVersion());
+    }
+
+    @Test
+    void remediateParentPom1xKeepsANewerCoreInTheExistingProperties() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>1.641</version>
+                  </parent>
+                  <artifactId>wwpass-plugin</artifactId>
+                  <properties>
+                    <java.level>7</java.level>
+                  </properties>
+                </project>
+                """);
+
+        assertTrue(PreconditionError.PARENT_POM_1X.remediate(Plugin.build("wwpass-plugin", tempDir)));
+
+        String updated = Files.readString(pom);
+        assertEquals(1, updated.split("<properties>", -1).length - 1);
+        assertEquals("1.641", new StaticPomParser(pom.toString()).getJenkinsVersion());
+    }
+
+    @Test
+    void remediateParentPom1xDeclaresTheCoreInEmptyProperties() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>1.532</version>
+                  </parent>
+                  <artifactId>example</artifactId>
+                  <properties/>
+                  <profiles>
+                    <profile>
+                      <id>example</id>
+                      <properties>
+                        <skipTests>true</skipTests>
+                      </properties>
+                    </profile>
+                  </profiles>
+                </project>
+                """);
+
+        assertTrue(PreconditionError.PARENT_POM_1X.remediate(Plugin.build("example", tempDir)));
+
+        assertEquals(Settings.REMEDIATION_JENKINS_VERSION, new StaticPomParser(pom.toString()).getJenkinsVersion());
+    }
+
+    @Test
+    void remediateParentPom1xKeepsAnExistingJenkinsVersion() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>1.580.1</version>
+                  </parent>
+                  <artifactId>example</artifactId>
+                  <properties>
+                    <jenkins.version>1.596.1</jenkins.version>
+                  </properties>
+                </project>
+                """);
+
+        assertTrue(PreconditionError.PARENT_POM_1X.remediate(Plugin.build("example", tempDir)));
+
+        String updated = Files.readString(pom);
+        assertEquals(1, updated.split("<jenkins.version>", -1).length - 1);
+        assertEquals("1.596.1", new StaticPomParser(pom.toString()).getJenkinsVersion());
     }
 
     @Test
