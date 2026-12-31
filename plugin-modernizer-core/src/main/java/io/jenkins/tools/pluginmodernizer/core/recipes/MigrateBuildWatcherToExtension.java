@@ -43,10 +43,15 @@ public class MigrateBuildWatcherToExtension extends Recipe {
                     J.VariableDeclarations field, ExecutionContext ctx) {
                 field = super.visitVariableDeclarations(field, ctx);
                 // BuildWatcherExtension only uses class level callbacks, which JUnit runs for static fields.
+                // Other forms, such as qualified names or a factory method, are left as they are.
                 if (!TypeUtils.isOfClassType(field.getType(), BUILD_WATCHER)
                         || !field.hasModifier(J.Modifier.Type.Static)
                         || !(field.getTypeExpression() instanceof J.Identifier typeName)
-                        || field.getLeadingAnnotations().stream().noneMatch(classRule::matches)) {
+                        || field.getLeadingAnnotations().stream()
+                                .noneMatch(annotation -> classRule.matches(annotation)
+                                        && annotation.getAnnotationType() instanceof J.Identifier)
+                        || !field.getVariables().stream()
+                                .allMatch(variable -> isNewBuildWatcher(variable.getInitializer()))) {
                     return field;
                 }
                 field = field.withLeadingAnnotations(ListUtils.map(field.getLeadingAnnotations(), annotation -> {
@@ -59,18 +64,16 @@ public class MigrateBuildWatcherToExtension extends Recipe {
                 field = field.withTypeExpression(
                         typeName.withSimpleName("BuildWatcherExtension").withType(extensionType));
                 field = field.withVariables(ListUtils.map(field.getVariables(), variable -> {
-                    if (variable.getInitializer() instanceof J.NewClass newClass
-                            && newClass.getClazz() instanceof J.Identifier clazz
-                            && TypeUtils.isOfClassType(clazz.getType(), BUILD_WATCHER)) {
-                        JavaType.Method constructor = newClass.getConstructorType();
-                        newClass = newClass.withClazz(
-                                clazz.withSimpleName("BuildWatcherExtension").withType(extensionType));
-                        if (constructor != null) {
-                            newClass = newClass.withConstructorType(
-                                    constructor.withDeclaringType(extensionType).withReturnType(extensionType));
-                        }
-                        variable = variable.withInitializer(newClass);
+                    J.NewClass newClass = (J.NewClass) variable.getInitializer();
+                    J.Identifier clazz = (J.Identifier) newClass.getClazz();
+                    JavaType.Method constructor = newClass.getConstructorType();
+                    newClass = newClass.withClazz(
+                            clazz.withSimpleName("BuildWatcherExtension").withType(extensionType));
+                    if (constructor != null) {
+                        newClass = newClass.withConstructorType(
+                                constructor.withDeclaringType(extensionType).withReturnType(extensionType));
                     }
+                    variable = variable.withInitializer(newClass);
                     J.Identifier name = variable.getName().withType(extensionType);
                     if (name.getFieldType() != null) {
                         name = name.withFieldType(name.getFieldType().withType(extensionType));
@@ -82,6 +85,13 @@ public class MigrateBuildWatcherToExtension extends Recipe {
                 maybeRemoveImport(BUILD_WATCHER);
                 maybeRemoveImport(CLASS_RULE);
                 return field;
+            }
+
+            private boolean isNewBuildWatcher(J initializer) {
+                return initializer instanceof J.NewClass newClass
+                        && newClass.getBody() == null
+                        && newClass.getClazz() instanceof J.Identifier clazz
+                        && TypeUtils.isOfClassType(clazz.getType(), BUILD_WATCHER);
             }
         });
     }

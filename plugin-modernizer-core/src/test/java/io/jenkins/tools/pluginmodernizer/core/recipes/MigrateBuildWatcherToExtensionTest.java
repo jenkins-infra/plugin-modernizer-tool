@@ -100,4 +100,42 @@ public class MigrateBuildWatcherToExtensionTest implements RewriteTest {
                         }
                         """));
     }
+
+    @Test
+    void leavesFormsItCannotRewriteUnchanged() {
+        rewriteRun(
+                // language=java
+                java("""
+                        import org.junit.ClassRule;
+                        import org.jvnet.hudson.test.BuildWatcher;
+
+                        public class QualifiedTypeTest {
+                            @ClassRule
+                            public static org.jvnet.hudson.test.BuildWatcher buildWatcher = new BuildWatcher();
+                        }
+                        """),
+                // language=java
+                java("""
+                        import org.jvnet.hudson.test.BuildWatcher;
+
+                        public class QualifiedAnnotationTest {
+                            @org.junit.ClassRule
+                            public static BuildWatcher buildWatcher = new BuildWatcher();
+                        }
+                        """),
+                // language=java
+                java("""
+                        import org.junit.ClassRule;
+                        import org.jvnet.hudson.test.BuildWatcher;
+
+                        public class FactoryTest {
+                            @ClassRule
+                            public static BuildWatcher buildWatcher = create();
+
+                            private static BuildWatcher create() {
+                                return new BuildWatcher();
+                            }
+                        }
+                        """));
+    }
 }
