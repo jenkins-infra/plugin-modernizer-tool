@@ -800,6 +800,94 @@ class EnableCDTest implements RewriteTest {
     }
 
     @Test
+    void shouldRemoveEntireMultilineReleaseDrafterTemplates() {
+        assertReleaseDrafterChange("""
+                name-template: >-
+                  Example Jenkins Plugin
+                  v$RESOLVED_VERSION
+                tag-template: 'v$RESOLVED_VERSION'
+                template: |
+                  ## Changes
+                  $CHANGES
+                """, """
+                template: |
+                  ## Changes
+                  $CHANGES
+                """);
+    }
+
+    @Test
+    void shouldKeepAdjacentReleaseDrafterKeysSeparated() {
+        assertReleaseDrafterChange("""
+                draft: true
+                version-template: |-
+                  $MAJOR.$MINOR.$PATCH
+                # Keep the release notes
+                template: |
+                  $CHANGES
+                """, """
+                draft: true
+                # Keep the release notes
+                template: |
+                  $CHANGES
+                """);
+    }
+
+    @Test
+    void shouldPreserveCommentsBeforeTheLastReleaseDrafterTemplate() {
+        assertReleaseDrafterChange("""
+                template: $CHANGES
+                # Keep this note
+                tag-template: 'v$RESOLVED_VERSION'
+                """, """
+                template: $CHANGES
+                # Keep this note
+                """);
+    }
+
+    @Test
+    void shouldPreserveRootIndentationWhenRemovingFirstTemplate() {
+        assertReleaseDrafterChange(
+                "  name-template: title\n  draft: true\n  template: notes\n", "  draft: true\n  template: notes\n");
+    }
+
+    @Test
+    void shouldKeepInlineCommentOutOfReleaseNotes() {
+        assertReleaseDrafterChange(
+                "template: |\n  notes\nname-template: title  # title only\ndraft: true\n",
+                "template: |\n  notes\ndraft: true\n");
+    }
+
+    @Test
+    void shouldPreserveTrailingNewlinesInReleaseNotes() {
+        assertReleaseDrafterChange(
+                "template: |+\n  notes\n\ntag-template: v1\n\ndraft: true\n", "template: |+\n  notes\n\ndraft: true\n");
+    }
+
+    @Test
+    void shouldKeepDocumentEndOnItsOwnLine() {
+        assertReleaseDrafterChange("draft: true\nversion-template: |-\n  $MAJOR\n...\n", "draft: true\n...\n");
+    }
+
+    private void assertReleaseDrafterChange(String before, String after) {
+        rewriteRun(spec -> spec.recipe(new EnableCD()), yaml(before, after, spec -> spec.path(
+                        ArchetypeCommonFile.RELEASE_DRAFTER.getPath())
+                .noTrim()));
+    }
+
+    @Test
+    void shouldPreserveTemplateExamplesInReleaseNotes() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                yaml("""
+                    template: |
+                      Example configuration:
+                      name-template: 'v$RESOLVED_VERSION'
+                      $CHANGES
+                    """, spec -> spec.path(ArchetypeCommonFile.RELEASE_DRAFTER.getPath())));
+    }
+
+    @Test
     void shouldRemoveTemplatesFromReleaseDrafterPreservingFileIdentity() {
         rewriteRun(
                 spec -> spec.recipe(new EnableCD()),

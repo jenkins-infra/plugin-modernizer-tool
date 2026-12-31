@@ -3,12 +3,15 @@ package io.jenkins.tools.pluginmodernizer.core.visitors;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty;
 import io.jenkins.tools.pluginmodernizer.core.recipes.EnableCD;
+import java.util.ArrayList;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.MavenIsoVisitor;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.xml.ChangeTagValueVisitor;
@@ -38,6 +41,8 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
      */
     private static final Pattern GITHUB_ACTIONS_ECOSYSTEM =
             Pattern.compile("(?m)^\\s*(?:-\\s*)?package-ecosystem\\s*:\\s*(['\"]?)github-actions\\1\\s*(?:#.*)?$");
+
+    private static final Set<String> RELEASE_TEMPLATES = Set.of("name-template", "tag-template", "version-template");
 
     private final EnableCD.ConfigState state;
 
@@ -71,7 +76,7 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
             }
             // Handle release-drafter.yml updates
             if (ArchetypeCommonFile.RELEASE_DRAFTER.same(yamlDocs.getSourcePath())) {
-                return updateReleaseDrafter(yamlDocs, ctx);
+                return updateReleaseDrafter(yamlDocs);
             }
         }
 
@@ -168,27 +173,51 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
     /**
      * Update release-drafter.yml to remove custom templates (for CD compatibility)
      */
-    private Tree updateReleaseDrafter(Yaml.Documents releaseDrafter, ExecutionContext ctx) {
-        String content = releaseDrafter.printAll();
+    private Yaml.Documents updateReleaseDrafter(Yaml.Documents releaseDrafter) {
+        return releaseDrafter.withDocuments(ListUtils.map(releaseDrafter.getDocuments(), document -> {
+            if (!(document.getBlock() instanceof Yaml.Mapping mapping)) {
+                return document;
+            }
 
-        // Remove the template lines - handle both Unix (\n) and Windows (\r\n) line endings
-        String updatedContent = content.replaceAll("(?m)^\\s*name-template:.*\\R?", "")
-                .replaceAll("(?m)^\\s*tag-template:.*\\R?", "")
-                .replaceAll("(?m)^\\s*version-template:.*\\R?", "");
+            var entries = new ArrayList<Yaml.Mapping.Entry>();
+            Yaml.Mapping.Entry removed = null;
+            for (var entry : mapping.getEntries()) {
+                if (removed != null) {
+                    entry = entry.withPrefix(prefixAfterRemoval(removed, entry));
+                }
+                if (RELEASE_TEMPLATES.contains(entry.getKey().getValue())) {
+                    removed = entry;
+                } else {
+                    entries.add(entry);
+                    removed = null;
+                }
+            }
+            if (entries.size() == mapping.getEntries().size()) {
+                return document;
+            }
+            if (removed != null) {
+                var end = document.getEnd();
+                document = document.withEnd(end.withPrefix(prefixAfterRemoval(removed, end)));
+            }
+            return document.withBlock(mapping.withEntries(entries));
+        }));
+    }
 
-        if (updatedContent.equals(content)) {
-            LOG.debug("release-drafter.yml already cleaned, skipping update");
-            return releaseDrafter;
+    private static String prefixAfterRemoval(Yaml.Mapping.Entry removed, Yaml following) {
+        String next = following.getPrefix();
+        String before = removed.getPrefix();
+        // A block scalar can own its final newline. Otherwise the next prefix starts on the removed line.
+        if (!(removed.getValue() instanceof Yaml.Scalar scalar
+                && scalar.getValue().endsWith("\n"))) {
+            int newline = next.indexOf('\n');
+            if (newline < 0) {
+                return before.replaceFirst("\\R\\h*\\z", "");
+            }
+            next = next.substring(newline + 1);
         }
-
-        LOG.debug("Removing custom templates from release-drafter.yml for CD compatibility");
-
-        // Return as PlainText to ensure the change is recognized by OpenRewrite
-        return PlainText.builder()
-                .id(releaseDrafter.getId())
-                .sourcePath(releaseDrafter.getSourcePath())
-                .text(updatedContent)
-                .build();
+        // Reuse the removed key's indentation once. The document end belongs at column zero.
+        return (following instanceof Yaml.Document.End ? before.replaceFirst("\\h+\\z", "") : before)
+                + next.stripLeading();
     }
 
     /**
