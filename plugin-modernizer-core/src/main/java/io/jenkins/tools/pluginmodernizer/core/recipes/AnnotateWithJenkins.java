@@ -18,6 +18,7 @@ import org.openrewrite.java.AnnotationMatcher;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.JavaType;
@@ -73,20 +74,100 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
      */
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(RuleScan acc) {
+        Map<String, RuleUsage> usages = new HashMap<>(acc.rules);
+        boolean changed;
+        do {
+            changed = false;
+            for (var entry : acc.classes.entrySet()) {
+                if (usages.containsKey(entry.getKey())) {
+                    continue;
+                }
+                var parent = entry.getValue().getType().getSupertype();
+                if (parent != null) {
+                    RuleUsage inherited = usages.get(parent.getFullyQualifiedName());
+                    if (inherited != null) {
+                        usages.put(
+                                entry.getKey(),
+                                RuleUsage.scan(entry.getValue(), inherited.field(), inherited.methods()));
+                        changed = true;
+                    }
+                }
+            }
+        } while (changed);
+        Set<JavaType.Variable> unsafeFields = new HashSet<>(acc.otherInstanceFields);
+        for (var entry : usages.entrySet()) {
+            RuleUsage usage = entry.getValue();
+            if (hasUnrewritableFieldUse(acc.classes.get(entry.getKey()), usage.field())
+                    || usage.methods().stream()
+                            .anyMatch(method -> acc.externalCalls.contains(method)
+                                    || method.isConstructor()
+                                    || method.hasFlags(Flag.Varargs)
+                                    || !method.getDeclaredFormalTypeNames().isEmpty()
+                                    || TypeUtils.findOverriddenMethod(method)
+                                            .filter(parent -> !usage.methods().contains(parent))
+                                            .isPresent()
+                                    || hasSignatureCollision(method))) {
+                unsafeFields.add(usage.field());
+            }
+        }
         acc.rules.entrySet().removeIf(entry -> {
-            boolean unsafe = acc.otherInstanceFields.contains(entry.getValue().field())
-                    || entry.getValue().methods().stream().anyMatch(acc.externalCalls::contains);
+            boolean unsafe = unsafeFields.contains(entry.getValue().field());
             if (unsafe) {
                 LOG.info(
                         "Skipping @WithJenkins migration for {}: unsupported rule or helper reference", entry.getKey());
             }
             return unsafe;
         });
+        acc.inheritedUsages.clear();
+        usages.forEach((name, usage) -> {
+            if (!acc.rules.containsKey(name) && !unsafeFields.contains(usage.field())) {
+                acc.inheritedUsages.put(name, usage);
+            }
+        });
         return new WithJenkinsAnnotationVisitor(acc);
+    }
+
+    private static boolean hasSignatureCollision(JavaType.Method method) {
+        List<JavaType> parameters = new ArrayList<>(method.getParameterTypes());
+        parameters.add(JavaType.buildType(JENKINS_RULE));
+        return method.getDeclaringType().getMethods().stream()
+                .anyMatch(other -> other.getName().equals(method.getName())
+                        && other.getParameterTypes().size() == parameters.size()
+                        && java.util.stream.IntStream.range(0, parameters.size())
+                                .allMatch(i -> TypeUtils.isOfType(
+                                        parameters.get(i),
+                                        other.getParameterTypes().get(i))));
+    }
+
+    private static boolean hasUnrewritableFieldUse(J.ClassDeclaration declaration, JavaType.Variable field) {
+        Set<JavaType.Variable> references = new HashSet<>();
+        var scanner = new JavaIsoVisitor<Set<JavaType.Variable>>() {
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, Set<JavaType.Variable> found) {
+                if (field.equals(identifier.getFieldType())) {
+                    found.add(field);
+                }
+                return identifier;
+            }
+        };
+        for (var statement : declaration.getBody().getStatements()) {
+            if (statement instanceof J.VariableDeclarations variables) {
+                for (var variable : variables.getVariables()) {
+                    if (variable.getInitializer() != null) {
+                        scanner.visit(variable.getInitializer(), references);
+                    }
+                }
+            } else if (!(statement instanceof J.MethodDeclaration)) {
+                scanner.visit(statement, references);
+            }
+        }
+        return references.contains(field);
     }
 
     public static class RuleScan {
         private final Map<String, RuleUsage> rules = new HashMap<>();
+        private final Map<String, J.ClassDeclaration> classes = new HashMap<>();
+        private final Map<String, RuleUsage> inheritedUsages = new HashMap<>();
         private final Set<JavaType.Method> externalCalls = new HashSet<>();
         private final Set<JavaType.Variable> otherInstanceFields = new HashSet<>();
 
@@ -157,13 +238,22 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
         }
 
         @Override
+        public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration declaration, ExecutionContext ctx) {
+            if (declaration.getType() != null) {
+                acc.classes.put(declaration.getType().getFullyQualifiedName(), declaration);
+            }
+            return super.visitClassDeclaration(declaration, ctx);
+        }
+
+        @Override
         public J.MethodInvocation visitMethodInvocation(J.MethodInvocation invocation, ExecutionContext ctx) {
             JavaType.Method target = invocation.getMethodType();
             J.ClassDeclaration caller = getCursor().firstEnclosing(J.ClassDeclaration.class);
             if (target != null
                     && caller != null
                     && caller.getType() != null
-                    && !TypeUtils.isAssignableTo(target.getDeclaringType(), caller.getType())) {
+                    && (!TypeUtils.isAssignableTo(target.getDeclaringType(), caller.getType())
+                            || (invocation.getSelect() != null && !isCurrentInstance(invocation.getSelect())))) {
                 acc.recordUnsupportedCall(target);
             }
             return super.visitMethodInvocation(invocation, ctx);
@@ -196,6 +286,13 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
                 if (variableDeclarations != null) {
                     var field = variableDeclarations.getVariables().getFirst().getVariableType();
                     if (field != null && TypeUtils.isOfClassType(field.getType(), JENKINS_RULE)) {
+                        var initializer =
+                                variableDeclarations.getVariables().getFirst().getInitializer();
+                        if (!(initializer instanceof J.NewClass creation)
+                                || creation.getBody() != null
+                                || creation.getArguments().stream().anyMatch(arg -> !(arg instanceof J.Empty))) {
+                            acc.otherInstanceFields.add(field);
+                        }
                         J.ClassDeclaration classDecl = getCursor().firstEnclosing(J.ClassDeclaration.class);
                         if (classDecl != null && classDecl.getType() != null) {
                             String owner = classDecl.getType().getFullyQualifiedName();
@@ -276,12 +373,10 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
                                 .collect(Collectors.toList())));
 
                 classDecl = addParamJenkinsRule(classDecl, rule, ctx);
-            } else if (classDecl.getType().getSupertype() != null) {
-                RuleUsage inherited =
-                        acc.rules.get(classDecl.getType().getSupertype().getFullyQualifiedName());
+            } else {
+                RuleUsage inherited = acc.inheritedUsages.get(fullyQualifiedClassName);
                 if (inherited != null) {
-                    var child = RuleUsage.scan(classDecl, inherited.field(), inherited.methods());
-                    classDecl = addParamJenkinsRule(classDecl, child, ctx);
+                    classDecl = addParamJenkinsRule(classDecl, inherited, ctx);
                 }
             }
             return super.visitClassDeclaration(classDecl, ctx);
