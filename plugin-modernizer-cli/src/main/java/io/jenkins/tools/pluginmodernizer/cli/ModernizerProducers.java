@@ -3,12 +3,12 @@ package io.jenkins.tools.pluginmodernizer.cli;
 import io.jenkins.tools.pluginmodernizer.cli.command.ICommand;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.impl.CacheManager;
+import io.jenkins.tools.pluginmodernizer.core.impl.MavenExecutorFactory;
 import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
-import org.apache.maven.shared.invoker.DefaultInvoker;
-import org.apache.maven.shared.invoker.Invoker;
+import org.apache.maven.executor.forked.ForkedMavenExecutor;
 import picocli.CommandLine;
 
 /**
@@ -38,8 +38,8 @@ public class ModernizerProducers {
 
     @Produces
     @Singleton
-    Invoker invoker() {
-        return new DefaultInvoker();
+    MavenExecutorFactory mavenExecutorFactory() {
+        return ForkedMavenExecutor::new;
     }
 
     @Produces

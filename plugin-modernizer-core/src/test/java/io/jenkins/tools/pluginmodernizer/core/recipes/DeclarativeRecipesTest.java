@@ -3706,6 +3706,97 @@ public class DeclarativeRecipesTest implements RewriteTest {
     }
 
     @Test
+    void keepsBomManagedCommonsTextApiWithoutVersion() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipeFromResource(
+                                "/META-INF/rewrite/recipes.yml",
+                                "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                mavenProject(
+                        "bom-managed-commons-text",
+                        // language=xml
+                        pomXml("""
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>bom-managed-commons-text</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.baseline>2.504</jenkins.baseline>
+                                  </properties>
+                                  <dependencyManagement>
+                                    <dependencies>
+                                      <dependency>
+                                        <groupId>io.jenkins.tools.bom</groupId>
+                                        <artifactId>bom-${jenkins.baseline}.x</artifactId>
+                                        <version>5983.v443959746f1f</version>
+                                        <type>pom</type>
+                                        <scope>import</scope>
+                                      </dependency>
+                                    </dependencies>
+                                  </dependencyManagement>
+                                  <dependencies>
+                                    <dependency>
+                                      <groupId>io.jenkins.plugins</groupId>
+                                      <artifactId>commons-text-api</artifactId>
+                                    </dependency>
+                                  </dependencies>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """, """
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>bom-managed-commons-text</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.baseline>2.504</jenkins.baseline>
+                                    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+                                  </properties>
+                                  <dependencyManagement>
+                                    <dependencies>
+                                      <dependency>
+                                        <groupId>io.jenkins.tools.bom</groupId>
+                                        <artifactId>bom-${jenkins.baseline}.x</artifactId>
+                                        <version>5983.v443959746f1f</version>
+                                        <type>pom</type>
+                                        <scope>import</scope>
+                                      </dependency>
+                                    </dependencies>
+                                  </dependencyManagement>
+                                  <dependencies>
+                                    <dependency>
+                                      <groupId>io.jenkins.plugins</groupId>
+                                      <artifactId>commons-text-api</artifactId>
+                                    </dependency>
+                                  </dependencies>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """),
+                        srcMainJava(java("""
+                                        package org.apache.commons.text;
+                                        public class WordUtils {
+                                            public static String capitalize(String value) { return value; }
+                                        }
+                                        """), java("""
+                                        import org.apache.commons.text.WordUtils;
+                                        class Example {
+                                            String transform(String value) { return WordUtils.capitalize(value); }
+                                        }
+                                        """))));
+    }
+
+    @Test
     void migrateCommonsLangToJdkApi() {
         rewriteRun(
                 spec -> {
