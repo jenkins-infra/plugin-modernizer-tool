@@ -1,5 +1,7 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.visitors.EnableCDVisitor;
 import java.util.ArrayList;
@@ -12,7 +14,9 @@ import org.openrewrite.ScanningRecipe;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
+import org.openrewrite.text.PlainText;
 import org.openrewrite.text.PlainTextParser;
+import org.openrewrite.xml.XmlParser;
 import org.openrewrite.xml.tree.Xml;
 import org.openrewrite.yaml.YamlParser;
 import org.slf4j.Logger;
@@ -121,6 +125,10 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
                         LOG.debug(".mvn/maven.config already exists. Will be updated.");
                         state.setMavenConfigExists(true);
                     }
+                    if (ArchetypeCommonFile.MAVEN_EXTENSIONS.same(sourceFile.getSourcePath())) {
+                        LOG.debug(".mvn/extensions.xml already exists. Keeping it.");
+                        state.setMavenExtensionsExists(true);
+                    }
                     if (ArchetypeCommonFile.DEPENDABOT.same(sourceFile.getSourcePath())) {
                         LOG.debug(".github/dependabot.yml already exists. Will be updated.");
                         state.setDependabotExists(true);
@@ -183,10 +191,24 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(ConfigState state) {
-        return new EnableCDVisitor(state);
+        TreeVisitor<Tree, ExecutionContext> cdVisitor = new EnableCDVisitor(state);
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public Tree visit(Tree tree, ExecutionContext ctx) {
+                // A plugin without the changelist extension also lacks the incrementals profiles.
+                // might-produce-incrementals flattens the deployed POM so it carries the real version.
+                if (state.needsIncrementalsSetup()
+                        && tree instanceof PlainText mavenConfig
+                        && ArchetypeCommonFile.MAVEN_CONFIG.same(mavenConfig.getSourcePath())) {
+                    tree = AddIncrementals.updateMavenConfig(mavenConfig);
+                }
+                return cdVisitor.visit(tree, ctx);
+            }
+        };
     }
 
     @Override
+    @SuppressFBWarnings(value = "VA_FORMAT_STRING_USES_NEWLINE", justification = "Newline is used for formatting")
     public Collection<SourceFile> generate(ConfigState state, ExecutionContext ctx) {
         if (!state.isPomExists()) {
             LOG.warn("No pom.xml found. Cannot generate CD workflow files.");
@@ -214,12 +236,27 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
         // Generate maven.config if it doesn't exist
         if (!state.isMavenConfigExists()) {
             LOG.debug("Generating .mvn/maven.config");
-            String mavenConfig = "-Dchangelist.format=%d.v%s";
+            String mavenConfig = (state.needsIncrementalsSetup() ? AddIncrementals.MAVEN_CONFIG_TEMPLATE : "")
+                    + "-Dchangelist.format=%d.v%s";
             generatedFiles.addAll(PlainTextParser.builder()
                     .build()
                     .parse(mavenConfig)
                     .map(brandNewFile ->
                             (SourceFile) brandNewFile.withSourcePath(ArchetypeCommonFile.MAVEN_CONFIG.getPath()))
+                    .collect(Collectors.toList()));
+        }
+
+        // The release version is computed by the git-changelist extension. Without it, -Dset.changelist
+        // has no effect and the release is built as 999999-SNAPSHOT.
+        if (state.needsIncrementalsSetup()) {
+            LOG.debug("Generating .mvn/extensions.xml");
+            String extensionsXml =
+                    String.format(AddIncrementals.MAVEN_EXTENSIONS_TEMPLATE, Settings.getIncrementalExtensionVersion());
+            generatedFiles.addAll(XmlParser.builder()
+                    .build()
+                    .parse(extensionsXml)
+                    .map(brandNewFile ->
+                            (SourceFile) brandNewFile.withSourcePath(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath()))
                     .collect(Collectors.toList()));
         }
 
@@ -232,6 +269,7 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
     public static class ConfigState {
         private boolean cdWorkflowExists = false;
         private boolean mavenConfigExists = false;
+        private boolean mavenExtensionsExists = false;
         private boolean dependabotExists = false;
         private boolean releaseDrafterWorkflowExists = false;
         private boolean pomExists = false;
@@ -252,6 +290,22 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
 
         public void setMavenConfigExists(boolean value) {
             mavenConfigExists = value;
+        }
+
+        public boolean isMavenExtensionsExists() {
+            return mavenExtensionsExists;
+        }
+
+        public void setMavenExtensionsExists(boolean value) {
+            mavenExtensionsExists = value;
+        }
+
+        /**
+         * Whether the plugin will get CD but lacks the incrementals setup that CD releases need.
+         * The extension and the incrementals profiles are then added together, as AddIncrementals does.
+         */
+        public boolean needsIncrementalsSetup() {
+            return pomExists && pomHasProperties && !mavenExtensionsExists;
         }
 
         public boolean isDependabotExists() {

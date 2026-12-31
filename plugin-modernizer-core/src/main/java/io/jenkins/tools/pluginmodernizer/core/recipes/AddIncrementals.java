@@ -33,7 +33,7 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
     private static final Logger LOG = LoggerFactory.getLogger(AddIncrementals.class);
 
     @Language("xml")
-    private static final String MAVEN_EXTENSIONS_TEMPLATE = """
+    static final String MAVEN_EXTENSIONS_TEMPLATE = """
             <?xml version="1.0" encoding="UTF-8"?>
             <extensions xmlns="http://maven.apache.org/EXTENSIONS/1.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/EXTENSIONS/1.0.0 http://maven.apache.org/xsd/core-extensions-1.0.0.xsd">
               <extension>
@@ -48,7 +48,7 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
             List.of("-Pconsume-incrementals", "-Pmight-produce-incrementals");
 
     @Language("txt")
-    private static final String MAVEN_CONFIG_TEMPLATE = String.join("\n", MAVEN_CONFIG_LINES) + "\n";
+    static final String MAVEN_CONFIG_TEMPLATE = String.join("\n", MAVEN_CONFIG_LINES) + "\n";
 
     @Override
     public String getDisplayName() {
@@ -116,7 +116,7 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
     /**
      * Append the incrementals profiles missing from an existing maven.config, keeping its other lines
      */
-    private static PlainText updateMavenConfig(PlainText mavenConfig) {
+    static PlainText updateMavenConfig(PlainText mavenConfig) {
         String content = mavenConfig.getText();
         Set<String> existingLines = content.lines().map(String::trim).collect(Collectors.toSet());
         List<String> missingLines = MAVEN_CONFIG_LINES.stream()
