@@ -9,6 +9,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
+import io.jenkins.tools.pluginmodernizer.core.utils.LineOutputStream;
 import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -26,11 +27,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.maven.artifact.versioning.ComparableVersion;
-import org.apache.maven.shared.invoker.DefaultInvocationRequest;
-import org.apache.maven.shared.invoker.InvocationRequest;
-import org.apache.maven.shared.invoker.InvocationResult;
-import org.apache.maven.shared.invoker.Invoker;
-import org.apache.maven.shared.invoker.MavenInvocationException;
+import org.apache.maven.executor.Executor;
+import org.apache.maven.executor.ExecutorException;
+import org.apache.maven.executor.ExecutorRequest;
+import org.apache.maven.executor.ExecutorResult;
 import org.openrewrite.CsvDataTableStore;
 import org.openrewrite.table.SourcesFileResults;
 import org.slf4j.Logger;
@@ -57,29 +57,30 @@ public class MavenInvoker {
     private JdkFetcher jdkFetcher;
 
     @Inject
-    private Invoker invoker;
+    private MavenExecutorFactory executorFactory;
 
     /**
      * Get the maven version
      * @return The maven version
      */
     public @Nullable ComparableVersion getMavenVersion() {
+        // Executor.mavenVersion() joins all lines, but the JVM can print its own before the version,
+        // for example with -XX:+PrintCommandLineFlags. Only the last line is the version.
         AtomicReference<String> version = new AtomicReference<>();
-        try {
-            InvocationRequest request = new DefaultInvocationRequest();
-            request.setMavenHome(getEffectiveMavenHome().toFile());
-            request.setBatchMode(true);
-            request.addArg("-q");
-            request.addArg("--version");
-            request.setOutputHandler(version::set);
-            invoker.execute(request);
+        ExecutorRequest request = ExecutorRequest.mavenBuilder()
+                .arguments("-B", "-q", "--version")
+                .stdOut(new LineOutputStream(version::set))
+                .stdErr(new LineOutputStream(message -> LOG.debug("Maven stderr: {}", message)))
+                .build();
+        try (Executor executor = executorFactory.create(getEffectiveMavenHome())) {
+            ExecutorResult result = executor.execute(request);
             String versionValue = version.get();
-            if (versionValue == null) {
+            if (!result.success() || versionValue == null) {
                 LOG.error("Failed to check for maven version. Make sure Maven and Java are installed correctly.");
                 return null;
             }
             return new ComparableVersion(versionValue);
-        } catch (MavenInvocationException e) {
+        } catch (ExecutorException e) {
             LOG.error("Failed to check for maven version", e);
             return null;
         }
@@ -104,7 +105,7 @@ public class MavenInvoker {
      */
     public void collectMetadata(Plugin plugin) {
         LOG.info("Collecting metadata for plugin {}... Please be patient", plugin);
-        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false));
+        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false, null));
         LOG.info("Done");
     }
 
@@ -121,12 +122,22 @@ public class MavenInvoker {
         plugin.setAppliedRecipes(null);
         Recipe recipe = config.getRecipe();
         Set<Path> previousDatatables = findDatatableDirectories(plugin, recipe);
-        boolean addCodeOwner = ADD_CODE_OWNER_RECIPE.equals(recipe.getName());
+        Path rewriteConfig = null;
         try {
-            invokeGoals(plugin, getRewritePomFile(plugin, recipe), getSingleRecipeArgs(plugin, recipe, true));
+            if (ADD_CODE_OWNER_RECIPE.equals(recipe.getName())) {
+                rewriteConfig = Files.createTempFile("plugin-modernizer-codeowners-", ".yml");
+                writeAddCodeOwnerRewriteConfig(plugin, rewriteConfig);
+            }
+            invokeGoals(
+                    plugin,
+                    getRewritePomFile(plugin, recipe),
+                    getSingleRecipeArgs(plugin, recipe, true, rewriteConfig));
+        } catch (IOException e) {
+            throw new ModernizerException(
+                    "Failed to write AddCodeOwner rewrite configuration for " + plugin.getName(), e);
         } finally {
-            if (addCodeOwner) {
-                removeAddCodeOwnerRewriteConfig(plugin);
+            if (rewriteConfig != null) {
+                removeAddCodeOwnerRewriteConfig(plugin, rewriteConfig);
             }
         }
         if (!plugin.hasErrors() && previousDatatables != null) {
@@ -144,9 +155,11 @@ public class MavenInvoker {
      * @param plugin The plugin to run the rewrite on
      * @param recipe The recipe to run
      * @param exportDatatables Whether to export recipe results
+     * @param rewriteConfig The temporary rewrite configuration, or null to use the project configuration
      * @return The list of arguments to be passed to the rewrite plugin
      */
-    private String[] getSingleRecipeArgs(Plugin plugin, Recipe recipe, boolean exportDatatables) {
+    private String[] getSingleRecipeArgs(
+            Plugin plugin, Recipe recipe, boolean exportDatatables, @Nullable Path rewriteConfig) {
         List<String> goals = new ArrayList<>();
         String goal = recipe.isSkipVerification() ? "runNoFork" : "run";
         goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":" + goal);
@@ -157,8 +170,10 @@ public class MavenInvoker {
         goals.add("-Dmaven.repo.local=%s".formatted(config.getMavenLocalRepo()));
         String activeRecipe = recipe.getName();
         if (ADD_CODE_OWNER_RECIPE.equals(recipe.getName())) {
-            writeAddCodeOwnerRewriteConfig(plugin);
             activeRecipe = ADD_CODE_OWNER_LOCAL_RECIPE;
+        }
+        if (rewriteConfig != null) {
+            goals.add("-Drewrite.configLocation=" + rewriteConfig.toAbsolutePath());
         }
         goals.add("-Drewrite.activeRecipes=" + activeRecipe);
         if (exportDatatables) {
@@ -207,8 +222,7 @@ public class MavenInvoker {
         }
     }
 
-    private void writeAddCodeOwnerRewriteConfig(Plugin plugin) {
-        Path rewriteConfig = plugin.getLocalRepository().resolve("rewrite.yml");
+    private void writeAddCodeOwnerRewriteConfig(Plugin plugin, Path rewriteConfig) throws IOException {
         String yaml = String.format(
                 "---%n"
                         + "type: specs.openrewrite.org/v1beta/recipe%n"
@@ -217,20 +231,15 @@ public class MavenInvoker {
                         + "  - io.jenkins.tools.pluginmodernizer.core.recipes.AddCodeOwner:%n"
                         + "      artifactId: %s%n",
                 ADD_CODE_OWNER_LOCAL_RECIPE, plugin.getName());
-        try {
-            Files.writeString(rewriteConfig, yaml);
-            LOG.debug("Wrote AddCodeOwner rewrite config to {}", rewriteConfig);
-        } catch (IOException e) {
-            throw new ModernizerException(
-                    "Failed to write AddCodeOwner rewrite configuration for " + plugin.getName(), e);
-        }
+        Files.writeString(rewriteConfig, yaml);
+        LOG.debug("Wrote AddCodeOwner rewrite config to {}", rewriteConfig);
     }
 
-    private void removeAddCodeOwnerRewriteConfig(Plugin plugin) {
+    private void removeAddCodeOwnerRewriteConfig(Plugin plugin, Path rewriteConfig) {
         try {
-            Files.deleteIfExists(plugin.getLocalRepository().resolve("rewrite.yml"));
+            Files.deleteIfExists(rewriteConfig);
         } catch (IOException e) {
-            LOG.warn("Failed to remove temporary rewrite.yml for {}", plugin.getName(), e);
+            LOG.warn("Failed to remove temporary rewrite configuration {} for {}", rewriteConfig, plugin.getName(), e);
         }
     }
 
@@ -246,39 +255,36 @@ public class MavenInvoker {
     private void invokeGoals(Plugin plugin, File pomFile, String... goals) {
         validatePom(plugin, pomFile);
         try {
-            InvocationRequest request = createInvocationRequest(pomFile, goals);
+            ExecutorRequest.Builder request = createExecutorRequest(pomFile, goals);
             // Parent 2.x compiles with source 1.${java.level}, which JDK 20+ rejects for java.level 7.
             // Only java.level overrides it because the compiler source is configured explicitly
             if (new StaticPomParser(pomFile.getAbsolutePath()).hasPluginParentBelow3()) {
                 LOG.debug("Forcing java.level=8 for plugin {} using a plugin parent below 3.x", plugin);
-                request.addArg("-Djava.level=8");
+                request.argument("-Djava.level=8");
             }
             JDK jdk = plugin.getJDK();
             if (jdk != null) {
                 Path jdkPath = jdk.getHome(jdkFetcher);
-                request.setJavaHome(jdkPath.toFile());
+                request.environmentVariable(
+                        "JAVA_HOME", jdkPath.toAbsolutePath().toString());
                 LOG.debug("JDK home: {}", jdkPath);
 
                 // In order to rewrite on outdated plugins set add-opens
                 if (jdk.getMajor() >= 17) {
                     LOG.debug("Adding --add-opens for JDK 17+");
-                    request.setMavenOpts(
+                    request.environmentVariable(
+                            "MAVEN_OPTS",
                             "--add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED --add-opens java.base/java.util=ALL-UNNAMED");
                 }
             }
-            request.setBatchMode(true);
-            request.setNoTransferProgress(false);
             // Maven and the JVM write warnings to stderr (for example JDK deprecation notices) even when the
             // build succeeds, so a line on stderr is not an error. A failed build is detected from the exit code.
-            request.setErrorHandler((message) -> {
-                LOG.warn(plugin.getMarker(), "Maven stderr: {}", message);
-            });
-            request.setOutputHandler((message) -> {
-                LOG.info(plugin.getMarker(), message);
-            });
-            InvocationResult result = invoker.execute(request);
-            handleInvocationResult(plugin, result);
-        } catch (MavenInvocationException | InterruptedException | IOException e) {
+            request.stdErr(new LineOutputStream(message -> LOG.warn(plugin.getMarker(), "Maven stderr: {}", message)));
+            request.stdOut(new LineOutputStream(message -> LOG.info(plugin.getMarker(), message)));
+            try (Executor executor = executorFactory.create(getEffectiveMavenHome())) {
+                handleExecutorResult(plugin, executor.execute(request.build()));
+            }
+        } catch (ExecutorException | InterruptedException | IOException e) {
             plugin.addError("Maven invocation failed", e);
         }
     }
@@ -474,41 +480,37 @@ public class MavenInvoker {
     }
 
     /**
-     * Create an invocation request for the plugin.
-     * @param plugin The plugin to run the goals on
+     * Create an executor request running Maven in the directory of the given POM.
+     * @param pomFile The POM to run the goals on
      * @param args The list of args
-     * @return The invocation request
+     * @return The builder of the request
      */
-    private InvocationRequest createInvocationRequest(File pomFile, String... args) {
-        InvocationRequest request = new DefaultInvocationRequest();
-        request.setMavenHome(getEffectiveMavenHome().toFile());
-        request.setPomFile(pomFile);
-        request.addArgs(List.of(args));
+    private ExecutorRequest.Builder createExecutorRequest(File pomFile, String... args) {
+        File pom = pomFile.getAbsoluteFile();
+        ExecutorRequest.Builder request = ExecutorRequest.mavenBuilder()
+                .cwd(pom.getParentFile().toPath())
+                .argument("-B")
+                .argument("-f")
+                .argument(pom.getPath());
+        for (String arg : args) {
+            request.argument(arg);
+        }
         if (Config.isDebug()) {
-            request.addArg("-X");
+            request.argument("-X");
         }
         return request;
     }
 
     /**
-     * Handle invocation result for the plugin
+     * Handle executor result for the plugin
      * @param plugin The plugin
-     * @param result The invocation result
+     * @param result The executor result
      */
-    private void handleInvocationResult(Plugin plugin, InvocationResult result) {
-        if (result.getExitCode() != 0) {
-            LOG.error(plugin.getMarker(), "Build failed with code: {}", result.getExitCode());
-            if (result.getExecutionException() != null) {
-                plugin.addError("Maven generic exception occurred", result.getExecutionException());
-            } else {
-                String errorMessage;
-                if (Config.isDebug()) {
-                    errorMessage = "Build failed with code: " + result.getExitCode();
-                } else {
-                    errorMessage = "Build failed";
-                }
-                plugin.addError(errorMessage);
-            }
+    private void handleExecutorResult(Plugin plugin, ExecutorResult result) {
+        if (!result.success()) {
+            String exitCode = result.exitCode().map(String::valueOf).orElse("unknown");
+            LOG.error(plugin.getMarker(), "Build failed with code: {}", exitCode);
+            plugin.addError(Config.isDebug() ? "Build failed with code: " + exitCode : "Build failed");
         }
     }
 }
