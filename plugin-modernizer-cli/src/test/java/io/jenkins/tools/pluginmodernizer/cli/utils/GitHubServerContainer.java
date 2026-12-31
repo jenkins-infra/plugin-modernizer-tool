@@ -154,10 +154,10 @@ public class GitHubServerContainer extends GitServerContainer {
         wireMock.register(WireMock.post(WireMock.urlEqualTo("/api/repos/jenkinsci/empty/issues/0/labels"))
                 .willReturn(WireMock.jsonResponse("[]", 200)));
 
-        // GET /api/repos/jenkinsci/<plugin>/pulls?state=open
-        wireMock.register(
-                WireMock.get(WireMock.urlEqualTo("/api/repos/jenkinsci/%s/pulls?state=open".formatted(plugin)))
-                        .willReturn(WireMock.jsonResponse(Collections.emptyList(), 200)));
+        // GET /api/repos/jenkinsci/<plugin>/pulls?state=open, with or without head and base
+        wireMock.register(WireMock.get(WireMock.urlPathEqualTo("/api/repos/jenkinsci/%s/pulls".formatted(plugin)))
+                .withQueryParam("state", WireMock.equalTo("open"))
+                .willReturn(WireMock.jsonResponse(Collections.emptyList(), 200)));
 
         // POST /api/repos/jenkinsci/<plugin>/pulls
         wireMock.register(WireMock.post(WireMock.urlEqualTo("/api/repos/jenkinsci/%s/pulls".formatted(plugin)))

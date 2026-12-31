@@ -9,6 +9,8 @@ import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.test.RewriteTest;
 
 /**
@@ -16,6 +18,38 @@ import org.openrewrite.test.RewriteTest;
  */
 @Execution(ExecutionMode.CONCURRENT)
 class EnableCDTest implements RewriteTest {
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "# Example: -Dchangelist.format=%d.v%s",
+                "-Dchangelist.format.backup=previous",
+                "-Dexample=-Dchangelist.format"
+            })
+    void shouldAddChangelistFormatWhenOnlyMentioned(String config) {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                text(
+                        config,
+                        config + "\n-Dchangelist.format=%d.v%s",
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "-Dchangelist.format=%d.v%s",
+                "-Dchangelist.format=%d.custom.%s",
+                "--define=changelist.format=%d.custom.%s",
+                "-D\nchangelist.format=%d.custom.%s",
+                "--define\nchangelist.format=%d.custom.%s",
+                "# Example\n-Dchangelist.format=%d.v%s\n-Dexample=retained"
+            })
+    void shouldPreserveActiveChangelistFormat(String config) {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                text(config, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())));
+    }
 
     private static final String EXPECTED_CD_WORKFLOW = """
         # Note: additional setup is required, see https://www.jenkins.io/redirect/continuous-delivery-of-plugins
@@ -542,6 +576,42 @@ class EnableCDTest implements RewriteTest {
                         null,
                         "-Dchangelist.format=%d.v%s",
                         spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())));
+    }
+
+    @Test
+    void shouldAddGithubActionsBeforeTopLevelRegistries() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        registries: [internal]
+                        schedule:
+                          interval: weekly
+                    registries:
+                      internal:
+                        type: maven-repository
+                        url: https://example.org/maven
+                    """, """
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        registries: [internal]
+                        schedule:
+                          interval: weekly
+                      - package-ecosystem: github-actions
+                        directory: /
+                        schedule:
+                          interval: monthly
+                    registries:
+                      internal:
+                        type: maven-repository
+                        url: https://example.org/maven
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
     }
 
     @Test
