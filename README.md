@@ -200,11 +200,15 @@ git config commit.gpgsign true
 
 # Subcommands
 
-- `validate`: Validate the configuration and environment variables (work in progress)
+- `validate / doctor`: Validate the configuration, Java, Maven, GitHub and the cache
+- `status`: Show the health score and the open pull requests of plugins
 - `run`: Run the modernization process
 - `dry-run`: Run the modernization process in dry-run mode without forking or pushing changes
 - `build-metadata / fetch-metadata`: Collect metadata for the given plugin and have them on the local cache
 - `recipes`: List available recipes
+- `cleanup`: Clean up the local cache data
+- `interactive`: Start the interactive terminal UI (experimental)
+- `version`: Display version information
 
 # Auto completion
 
@@ -265,7 +269,7 @@ Picocli's generated script includes the compatibility setup needed to load Bash-
 
 # Run option
 
-- `--plugins`: (optional) Name(s) of plugin directory cloned inside the `test-plugins` directory.
+- `--plugins`: (optional) Comma-separated list of plugin artifact IDs (see [Plugin option](#plugin-option)).
 
 
 - `--plugin-file`: (optional) Path to the text file that contains a list of plugins. (see example [plugin file](docs/example-plugins.txt))
@@ -293,7 +297,7 @@ Picocli's generated script includes the compatibility setup needed to load Bash-
 - `--jenkins-plugins-stats-installations-url` (optional) Set the URL for the Jenkins Plugins Stats installations API. If not set via CLI option or environment variable, will default to url in [properties file](plugin-modernizer-core/src/main/resources/urls.properties)
 
 
-- `--plugin-health-score-url` (optional) Set the URL for the Plugin Health Score API. If not set via CLI option or environment variable, will default to https://plugin-health.jenkins.io/api/scores
+- `--plugin-health-score` (optional) Set the URL for the Plugin Health Score API. If not set via CLI option or environment variable, will default to https://plugin-health.jenkins.io/api/scores
 
 
 - `--github-api-url` (optional) Set the URL for the GitHub API. If not set via CLI option or environment variable, will default to `https://api.github.com`. Automatically set if `GH_HOST` environment variable is set.
@@ -364,7 +368,9 @@ This command will allow modernization and metadata collection for the deprecated
 plugin-modernizer dry-run --plugins git,git-client,jobcacher --recipe AddPluginsBom
 ```
 
-The above command generates patch files instead of applying changes directly. These patch files are saved in `/target/rewrite/rewrite.patch` inside each plugin directory. No pull requests will be created.
+The above command applies the changes to the local clone of each plugin, in `<cache-path>/<plugin>/sources`, without committing them. No pull requests will be created.
+
+With `--plugin-path`, the changes are made directly in that directory.
 
 > [!Note]
 > Enable dry-run to avoid opening pull requests in the remote repositories.

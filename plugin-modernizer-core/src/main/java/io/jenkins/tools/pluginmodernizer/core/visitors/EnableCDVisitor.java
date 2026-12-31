@@ -3,6 +3,7 @@ package io.jenkins.tools.pluginmodernizer.core.visitors;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty;
 import io.jenkins.tools.pluginmodernizer.core.recipes.EnableCD;
+import java.util.Iterator;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -94,8 +95,7 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
     private PlainText updateMavenConfig(PlainText mavenConfig) {
         String content = mavenConfig.getText();
 
-        // Check if changelist.format is already present
-        if (content.contains("-Dchangelist.format")) {
+        if (hasChangelistFormat(content)) {
             LOG.debug("maven.config already contains changelist.format, skipping update");
             return mavenConfig;
         }
@@ -104,12 +104,6 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
         // This means the plugin is already fully configured for CD
         if (state.isPomAlreadyUsesCDFormat() && state.isCdWorkflowExists()) {
             LOG.debug("POM already uses CD format and workflow exists. Skipping maven.config update.");
-            return mavenConfig;
-        }
-
-        // Check again if changelist.format is already present (defensive)
-        if (content.contains("-Dchangelist.format")) {
-            LOG.debug("maven.config already contains changelist.format, skipping update");
             return mavenConfig;
         }
 
@@ -124,6 +118,34 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
         LOG.debug("Adding -Dchangelist.format=%d.v%s to maven.config");
 
         return mavenConfig.withText(updatedContent);
+    }
+
+    private static boolean hasChangelistFormat(String content) {
+        // Maven configuration contains one argument per line and supports comments and separate option values.
+        Iterator<String> arguments = content.lines()
+                .map(String::trim)
+                .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                .iterator();
+        while (arguments.hasNext()) {
+            String argument = arguments.next();
+            String property;
+            if (argument.equals("-D") || argument.equals("--define")) {
+                if (!arguments.hasNext()) {
+                    continue;
+                }
+                property = arguments.next();
+            } else if (argument.startsWith("-D")) {
+                property = argument.substring(2);
+            } else if (argument.startsWith("--define=")) {
+                property = argument.substring("--define=".length());
+            } else {
+                continue;
+            }
+            if (property.equals("changelist.format") || property.startsWith("changelist.format=")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
