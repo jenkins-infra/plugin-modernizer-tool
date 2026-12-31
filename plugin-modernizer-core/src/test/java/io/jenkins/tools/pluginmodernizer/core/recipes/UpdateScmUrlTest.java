@@ -159,7 +159,9 @@ public class UpdateScmUrlTest implements RewriteTest {
         "scm:git:git@github.com:jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
         "scm:git:git@github.com:/jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
         "scm:git:git@github.com/jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
-        "scm:git:git@github.com:${gitHubRepo}.git, scm:git:https://github.com/${gitHubRepo}.git"
+        "scm:git:git@github.com:${gitHubRepo}.git, scm:git:https://github.com/${gitHubRepo}.git",
+        "scm:git:ssh://git@GitHub.com:jenkinsci/your-plugin.git, scm:git:https://github.com/jenkinsci/your-plugin.git",
+        "scm:git:git@GitHub.com:jenkinsci/Your-Plugin.git, scm:git:https://github.com/jenkinsci/Your-Plugin.git"
     })
     void updateScmUrlsWithSshUser(String before, String after) {
         rewriteRun(

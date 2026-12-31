@@ -20,7 +20,8 @@ public class UpdateScmUrlVisitor extends MavenIsoVisitor<ExecutionContext> {
      * The user and the port must be left out of the HTTPS URL.
      */
     private static final Pattern GITHUB_CONNECTION = Pattern.compile(
-            "scm:git:(?:(?:git|ssh)://(?:[^@/]+@)?github\\.com(?::\\d+/|[:/]+)|git@github\\.com[:/]+)(.+)");
+            "scm:git:(?:(?:git|ssh)://(?:git@)?github\\.com(?::\\d+/|[:/]+)|git@github\\.com[:/]+)(.+)",
+            Pattern.CASE_INSENSITIVE);
 
     @Override
     public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
