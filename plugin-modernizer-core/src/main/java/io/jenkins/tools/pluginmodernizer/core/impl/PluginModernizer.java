@@ -687,6 +687,7 @@ public class PluginModernizer {
             }
         } catch (ModernizerException e) {
             if (retryAfterFirstCompile) {
+                List<PluginProcessingException> firstErrors = List.copyOf(plugin.getErrors());
                 plugin.removeErrors();
                 LOG.warn(
                         "Failed to collect metadata for plugin {}. Will retry after a first compile using lowest JDK",
@@ -696,6 +697,8 @@ public class PluginModernizer {
                     LOG.debug(
                             "Plugin {} failed to compile with JDK 8. Skipping metadata collection after retry",
                             plugin.getName());
+                    // Keep the first failure in the summary, it is often the real cause
+                    firstErrors.forEach(error -> plugin.addError(error.getMessage()));
                     plugin.raiseLastError();
                 }
                 plugin.withJDK(JDK.JAVA_25);
