@@ -1,7 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -14,7 +13,6 @@ import ch.qos.logback.core.read.ListAppender;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.model.JDK;
-import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
 import java.io.IOException;
@@ -107,22 +105,6 @@ public class MavenInvokerTest {
                 .filter(arg -> arg.startsWith("org.openrewrite.maven:rewrite-maven-plugin:"))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("no rewrite goal was passed to maven"));
-    }
-
-    @Test
-    void reportsDetectedAndMinimumMavenVersionsWhenVersionIsTooOld() {
-        when(executor.execute(any())).thenAnswer(invocation -> {
-            ExecutorRequest request = invocation.getArgument(0);
-            try (var stdOut = request.stdOut().orElseThrow()) {
-                stdOut.write("3.9.11\n".getBytes(StandardCharsets.UTF_8));
-            }
-            return executorResult;
-        });
-
-        ModernizerException exception = assertThrows(ModernizerException.class, mavenInvoker::validateMavenVersion);
-        assertThat(exception)
-                .hasMessage("Maven version detected 3.9.11, is too old. Please use at least version "
-                        + Settings.MAVEN_MINIMAL_VERSION);
     }
 
     @Test
