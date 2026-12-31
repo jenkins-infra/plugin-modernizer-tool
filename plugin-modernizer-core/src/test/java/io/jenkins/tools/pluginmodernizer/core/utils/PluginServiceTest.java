@@ -165,6 +165,35 @@ class PluginServiceTest {
     }
 
     @Test
+    public void shouldPreserveLocalRepositoryNameEndingInGitWithoutExtension() throws Exception {
+        CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Config config = Mockito.mock(Config.class);
+        PluginService service = getService(config, cacheManager);
+        Plugin plugin = Plugin.build("valid-plugin").withConfig(config);
+        plugin.withLocal(true);
+        plugin.withLocalRepository(tempDir);
+        Files.writeString(tempDir.resolve("pom.xml"), """
+                <project><scm><connection>scm:git:https://github.com/jenkinsci/jgit</connection></scm></project>
+                """);
+
+        assertEquals("jgit", service.extractRepoName(plugin));
+    }
+
+    @Test
+    public void shouldPreserveUpdateCenterRepositoryNameEndingInGitWithoutExtension() throws Exception {
+        CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Path cacheRoot = Mockito.mock(Path.class);
+        Config config = Mockito.mock(Config.class);
+        UpdateCenterData data = setup(config, cacheManager, cacheRoot).getLeft();
+        data.getPlugins().put("valid-plugin", new UpdateCenterData.UpdateCenterPlugin(
+                "valid-plugin", "1.0", "https://github.com/jenkinsci/jgit", "main", "gav", null, null));
+        setupUpdateCenterMocks(data, cacheManager, cacheRoot);
+        PluginService service = getService(config, cacheManager);
+
+        assertEquals("jgit", service.extractRepoName(Plugin.build("valid-plugin").withConfig(config)));
+    }
+
+    @Test
     public void shouldExtractRepoNameForLocalDefaultPluginFallbackFolder() throws Exception {
         CacheManager cacheManager = Mockito.mock(CacheManager.class);
         Path cacheRoot = Mockito.mock(Path.class);

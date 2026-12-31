@@ -76,7 +76,7 @@ public class PluginService {
                 String scmConnection = parser.getScmConnectionProperty();
                 if (scmConnection != null && !scmConnection.isEmpty()) {
                     String localRepo = scmConnection.substring(scmConnection.lastIndexOf("/") + 1);
-                    return localRepo.replaceAll(".git$", "");
+                    return localRepo.replaceAll("\\.git$", "");
                 }
 
                 Path localRepo = plugin.getLocalRepository().getFileName();
@@ -108,7 +108,7 @@ public class PluginService {
         }
         int lastSlashIndex = scmUrl.lastIndexOf('/');
         if (lastSlashIndex != -1 && lastSlashIndex < scmUrl.length() - 1) {
-            return scmUrl.substring(lastSlashIndex + 1).replaceAll(".git$", "");
+            return scmUrl.substring(lastSlashIndex + 1).replaceAll("\\.git$", "");
         } else {
             plugin.addError("Invalid SCM URL format");
             plugin.raiseLastError();
