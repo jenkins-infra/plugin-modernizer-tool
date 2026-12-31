@@ -19,6 +19,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
 import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
+import io.jenkins.tools.pluginmodernizer.core.utils.TemplateUtils;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.io.IOException;
@@ -73,10 +74,8 @@ public class PluginModernizer {
     public void listRecipes() {
         Settings.AVAILABLE_RECIPES.stream()
                 .sorted()
-                .forEach(recipe -> LOG.info(
-                        "{} - {}",
-                        recipe.getName().replaceAll(Settings.RECIPE_FQDN_PREFIX + ".", ""),
-                        recipe.getDescription()));
+                .forEach(recipe ->
+                        LOG.info("{} - {}", TemplateUtils.shortRecipeName(recipe.getName()), recipe.getDescription()));
     }
 
     /**
