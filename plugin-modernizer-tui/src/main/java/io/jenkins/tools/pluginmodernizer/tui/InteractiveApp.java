@@ -106,6 +106,7 @@ public class InteractiveApp extends ToolkitApp {
             Style.EMPTY.fg(Color.BLACK).bg(ORANGE).bold();
     private static final String TASKS_STRIP = "tasks-strip";
     static final int MIN_WIDTH = 80;
+    static final int ACTIONS_WIDTH = 26;
     static final int MIN_HEIGHT = 20;
     /** Keys and commands listed by the help overlay */
     static final List<String[]> HELP = List.of(
@@ -292,7 +293,7 @@ public class InteractiveApp extends ToolkitApp {
             rows.add(promptBar());
         }
         rows.add(row(
-                        actionsPane().length(26),
+                        actionsPane().length(ACTIONS_WIDTH),
                         switch (action) {
                             case MY_PLUGINS -> myPluginsPane();
                             case STATUS -> statusPane();
@@ -882,7 +883,11 @@ public class InteractiveApp extends ToolkitApp {
     private int myPluginsMessageWidth() {
         Size size = terminalSize();
         int width = size == null ? MIN_WIDTH : size.width();
-        return Math.max(20, width - 6);
+        return myPluginsMessageWidth(width);
+    }
+
+    static int myPluginsMessageWidth(int terminalWidth) {
+        return Math.max(20, terminalWidth - ACTIONS_WIDTH - 6);
     }
 
     private void openDetails(Task task) {
