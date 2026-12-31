@@ -105,7 +105,7 @@ public class UpdateJenkinsfileForJavaVersion extends Recipe {
             @Override
             public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 if (!method.getSimpleName().equals("buildPlugin")) {
-                    return method;
+                    return super.visitMethodInvocation(method, ctx);
                 }
 
                 JDK jdkVersion = JDK.get(javaVersion);

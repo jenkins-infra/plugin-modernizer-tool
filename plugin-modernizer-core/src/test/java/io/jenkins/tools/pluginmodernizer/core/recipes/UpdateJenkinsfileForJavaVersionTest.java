@@ -16,6 +16,37 @@ import org.openrewrite.test.RewriteTest;
 public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
 
     @Test
+    void shouldUpdateBuildPluginNestedInUnrelatedMethodInvocation() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        timestamps {
+                            buildPlugin(
+                              useContainerAgent: true,
+                              configurations: [
+                                [platform: 'linux', jdk: 21]
+                              ]
+                            )
+                        }
+                        """, """
+                        timestamps {
+                            /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                              useContainerAgent: true,
+                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 21],
+                        ])
+                        }
+                        """, source -> source.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
     void shouldPreserveLinuxWhenLowestJdkAlreadyRunsOnWindows() {
         rewriteRun(
                 spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25, List.of(8, 11, 17))),
