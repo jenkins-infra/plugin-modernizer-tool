@@ -36,6 +36,8 @@ jobs:
           name: next
           tag: next
           version: next
+          # Keeps the previous release as latest until the publish job has attached the files
+          prerelease: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Check interesting categories
@@ -95,13 +97,6 @@ jobs:
           VERSION="$(mvn -q -Dset.changelist -Dignore.dirt -DforceStdout org.apache.maven.plugins:maven-help-plugin:evaluate -Dexpression=project.version)"
           echo "VERSION=$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      # Keeps the previous release as latest until the publish job has attached the files
-      - name: Mark as pre-release
-        run: gh release edit "$VERSION" --prerelease
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.extract-version.outputs.version }}
 
       - name: Upload built jar
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
