@@ -494,4 +494,76 @@ class AddIncrementalsTest implements RewriteTest {
                                 .noTrim()),
                 xml("<extensions></extensions>", spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
+
+    private static final String PARENT_POM = """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>io.jenkins.plugins</groupId>
+                    <artifactId>test-parent</artifactId>
+                    <version>%s</version>
+                    <packaging>pom</packaging>
+                    <modules>
+                        <module>library</module>
+                    </modules>%s
+                </project>
+                """;
+
+    private static final String MODULE_POM = """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent>
+                        <groupId>io.jenkins.plugins</groupId>
+                        <artifactId>%s</artifactId>
+                        <version>%s</version>
+                    </parent>
+                    <artifactId>%s</artifactId>
+                    <packaging>pom</packaging>
+                </project>
+                """;
+
+    @Test
+    void shouldUpdateTheParentVersionOfModules() {
+        String version = "${revision}${changelist}";
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new AddIncrementals()),
+                pomXml(PARENT_POM.formatted("1.0-SNAPSHOT", """
+
+                    <properties>
+                        <jenkins.version>2.452.4</jenkins.version>
+                    </properties>"""), PARENT_POM.formatted(version, """
+
+                    <properties>
+                        <jenkins.version>2.452.4</jenkins.version>
+                        <revision>1.0</revision>
+                        <changelist>-SNAPSHOT</changelist>
+                    </properties>""")),
+                pomXml(
+                        MODULE_POM.formatted("test-parent", "1.0-SNAPSHOT", "library"),
+                        MODULE_POM.formatted("test-parent", version, "library"),
+                        spec -> spec.path("library/pom.xml")),
+                // The parent of this module has no version of its own
+                pomXml(
+                        MODULE_POM.formatted("library", "1.0-SNAPSHOT", "nested"),
+                        MODULE_POM.formatted("library", version, "nested"),
+                        spec -> spec.path("library/nested/pom.xml")),
+                text("-Pconsume-incrementals\n-Pmight-produce-incrementals\n", spec -> spec.path(
+                                ArchetypeCommonFile.MAVEN_CONFIG.getPath())
+                        .noTrim()),
+                xml("<extensions></extensions>", spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
+    }
+
+    @Test
+    void shouldKeepTheParentVersionOfModulesIfTheParentIsNotChanged() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new AddIncrementals()),
+                // Without properties, the version is not changed
+                pomXml(PARENT_POM.formatted("1.0-SNAPSHOT", "")),
+                pomXml(
+                        MODULE_POM.formatted("test-parent", "1.0-SNAPSHOT", "library"),
+                        spec -> spec.path("library/pom.xml")),
+                text("-Pconsume-incrementals\n-Pmight-produce-incrementals\n", spec -> spec.path(
+                                ArchetypeCommonFile.MAVEN_CONFIG.getPath())
+                        .noTrim()),
+                xml("<extensions></extensions>", spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
+    }
 }

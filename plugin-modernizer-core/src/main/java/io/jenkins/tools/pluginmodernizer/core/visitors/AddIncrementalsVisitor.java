@@ -23,6 +23,24 @@ public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
     private static final Pattern GITHUB_PATTERN =
             Pattern.compile("github\\.com[:/]([^/]+/[^/]+?)(?:\\.git)?$", Pattern.CASE_INSENSITIVE);
 
+    /**
+     * The version of a plugin that uses incrementals.
+     */
+    public static final String INCREMENTALS_VERSION = "${revision}${changelist}";
+
+    /**
+     * Check if this visitor changes the version of a POM.
+     * @param project The root tag of the POM
+     * @return true if the POM has a version to change, and properties to store it
+     */
+    public static boolean changesVersion(Xml.Tag project) {
+        String version = project.getChildValue("version").orElse("");
+        return project.getChild("properties").isPresent()
+                && project.getChild("version").isPresent()
+                && !version.contains("${revision}")
+                && !version.contains("${changelist}");
+    }
+
     @Override
     public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
         document = super.visitDocument(document, ctx);
@@ -54,8 +72,8 @@ public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
 
             // Update version to ${revision}${changelist} format
             LOG.debug("Transforming version from {} to ${{revision}}${{changelist}}", currentVersion);
-            document = (Xml.Document) new ChangeTagValueVisitor<>(versionTag.get(), "${revision}${changelist}")
-                    .visitNonNull(document, ctx);
+            document = (Xml.Document)
+                    new ChangeTagValueVisitor<>(versionTag.get(), INCREMENTALS_VERSION).visitNonNull(document, ctx);
 
             // Add properties if they don't exist
             document = (Xml.Document)

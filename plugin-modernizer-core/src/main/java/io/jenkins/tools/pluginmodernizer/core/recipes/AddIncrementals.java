@@ -7,9 +7,14 @@ import io.jenkins.tools.pluginmodernizer.core.visitors.AddIncrementalsVisitor;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.intellij.lang.annotations.Language;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.ScanningRecipe;
@@ -18,6 +23,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.text.PlainTextParser;
+import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.XmlParser;
 import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
@@ -79,6 +85,10 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
                         LOG.debug(".mvn/extensions.xml already exists. Marking as present.");
                         state.setMavenExtensionsExists(true);
                     }
+                    if (sourceFile instanceof Xml.Document pom
+                            && sourceFile.getSourcePath().endsWith("pom.xml")) {
+                        state.addProject(pom.getRoot());
+                    }
                     if (ArchetypeCommonFile.POM.same(sourceFile.getSourcePath())) {
                         LOG.debug("POM file found. Will be processed by visitor.");
                         state.setPomExists(true);
@@ -106,11 +116,43 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
                     return state.isPomUsesIncrementals() ? mavenConfig : updateMavenConfig(mavenConfig);
                 }
                 if (tree instanceof SourceFile sourceFile && pomVisitor.isAcceptable(sourceFile, ctx)) {
-                    return pomVisitor.visit(tree, ctx);
+                    return updateParentVersion(pomVisitor.visit(tree, ctx), state, ctx);
                 }
                 return tree;
             }
         };
+    }
+
+    /**
+     * Update the parent version of a module if this recipe changes the version of the parent. Maven can't find the
+     * parent otherwise.
+     */
+    private static Tree updateParentVersion(Tree tree, ConfigState state, ExecutionContext ctx) {
+        if (!(tree instanceof Xml.Document pom)) {
+            return tree;
+        }
+        Xml.Tag parent = pom.getRoot().getChild("parent").orElse(null);
+        if (parent == null || !state.isVersionChanged(coordinates(parent, null))) {
+            return tree;
+        }
+        LOG.debug("Updating the parent version of {}", pom.getSourcePath());
+        return new ChangeTagValueVisitor<>(
+                        parent.getChild("version").orElseThrow(), AddIncrementalsVisitor.INCREMENTALS_VERSION)
+                .visitNonNull(pom, ctx);
+    }
+
+    /**
+     * Get the coordinates of a project or parent tag
+     * @param tag The tag
+     * @param parent The parent tag that has the values missing from the tag, or null
+     * @return The group ID, artifact ID and version
+     */
+    private static String coordinates(Xml.Tag tag, Xml.Tag parent) {
+        return Stream.of("groupId", "artifactId", "version")
+                .map(name -> tag.getChildValue(name)
+                        .or(() -> parent == null ? Optional.empty() : parent.getChildValue(name))
+                        .orElse(""))
+                .collect(Collectors.joining(":"));
     }
 
     /**
@@ -176,6 +218,47 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
         private boolean mavenExtensionsExists = false;
         private boolean pomExists = false;
         private boolean pomUsesIncrementals = false;
+
+        /**
+         * The coordinates of the projects whose version is changed
+         */
+        private final Set<String> changedProjects = new HashSet<>();
+
+        /**
+         * The coordinates of the projects that have the version of their parent, with the ones of the parent
+         */
+        private final Map<String, String> inheritedVersions = new HashMap<>();
+
+        /**
+         * Add a project of the plugin
+         * @param project The root tag of its POM
+         */
+        void addProject(Xml.Tag project) {
+            Xml.Tag parent = project.getChild("parent").orElse(null);
+            String coordinates = coordinates(project, parent);
+            if (AddIncrementalsVisitor.changesVersion(project)) {
+                changedProjects.add(coordinates);
+            } else if (parent != null && project.getChild("version").isEmpty()) {
+                inheritedVersions.put(coordinates, coordinates(parent, null));
+            }
+        }
+
+        /**
+         * Check if the version of a project is changed, by itself or through its parents
+         * @param coordinates The coordinates of the project
+         * @return true if the version is changed
+         */
+        boolean isVersionChanged(String coordinates) {
+            Set<String> visited = new HashSet<>();
+            String current = coordinates;
+            while (current != null && visited.add(current)) {
+                if (changedProjects.contains(current)) {
+                    return true;
+                }
+                current = inheritedVersions.get(current);
+            }
+            return false;
+        }
 
         public boolean isMavenConfigExists() {
             return mavenConfigExists;
