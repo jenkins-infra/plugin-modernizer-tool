@@ -86,6 +86,8 @@ public class MavenInvokerTest {
         when(config.getConfiguredMavenHome()).thenReturn(tempDir.resolve("maven"));
         lenient().when(config.getMavenLocalRepo()).thenReturn(tempDir.resolve("repo"));
         lenient().when(config.getVersion()).thenReturn("999999-SNAPSHOT");
+        lenient().when(config.getCachePath()).thenReturn(tempDir.resolve("cache"));
+        lenient().when(plugin.getLogFile()).thenReturn(Path.of("badge", "logs", "invoker.logs"));
         when(executorFactory.create(tempDir.resolve("maven"))).thenReturn(executor);
         when(executor.execute(any())).thenReturn(executorResult);
         lenient().when(executorResult.success()).thenReturn(true);
@@ -203,6 +205,27 @@ public class MavenInvokerTest {
         } else {
             assertThat(originalConfig).doesNotExist();
         }
+    }
+
+    @Test
+    void addsFirstMavenErrorAndLogPathWhenBuildFails() throws Exception {
+        when(config.getRecipe())
+                .thenReturn(recipe("io.jenkins.tools.pluginmodernizer.AddCodeOwner", "chore", "skip-verification"));
+        when(plugin.getName()).thenReturn("badge");
+        when(executorResult.success()).thenReturn(false);
+        when(executor.execute(any())).thenAnswer(invocation -> {
+            ExecutorRequest request = invocation.getArgument(0);
+            try (var stdOut = request.stdOut().orElseThrow()) {
+                stdOut.write("[ERROR] COMPILATION ERROR : \n[ERROR] first cause\n[ERROR] second\n"
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+            return executorResult;
+        });
+
+        mavenInvoker.invokeRewrite(plugin);
+
+        Path logFile = tempDir.resolve("cache").resolve(Path.of("badge", "logs", "invoker.logs"));
+        verify(plugin).addError("Build failed: [ERROR] first cause. Check the logs at " + logFile);
     }
 
     private static Path rewriteConfigPath(java.util.List<String> args) {

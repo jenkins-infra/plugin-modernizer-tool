@@ -280,9 +280,18 @@ public class MavenInvoker {
             // Maven and the JVM write warnings to stderr (for example JDK deprecation notices) even when the
             // build succeeds, so a line on stderr is not an error. A failed build is detected from the exit code.
             request.stdErr(new LineOutputStream(message -> LOG.warn(plugin.getMarker(), "Maven stderr: {}", message)));
-            request.stdOut(new LineOutputStream(message -> LOG.info(plugin.getMarker(), message)));
+            AtomicReference<String> firstError = new AtomicReference<>();
+            request.stdOut(new LineOutputStream(message -> {
+                LOG.info(plugin.getMarker(), message);
+                // "COMPILATION ERROR" is only a header, the cause is on a following line
+                if (message.startsWith("[ERROR] ")
+                        && !message.contains("COMPILATION ERROR")
+                        && !message.contains("Some problems were encountered")) {
+                    firstError.compareAndSet(null, message);
+                }
+            }));
             try (Executor executor = executorFactory.create(getEffectiveMavenHome())) {
-                handleExecutorResult(plugin, executor.execute(request.build()));
+                handleExecutorResult(plugin, executor.execute(request.build()), firstError.get());
             }
         } catch (ExecutorException | InterruptedException | IOException e) {
             plugin.addError("Maven invocation failed", e);
@@ -505,12 +514,18 @@ public class MavenInvoker {
      * Handle executor result for the plugin
      * @param plugin The plugin
      * @param result The executor result
+     * @param firstError The first error line printed by Maven, or null if there was none
      */
-    private void handleExecutorResult(Plugin plugin, ExecutorResult result) {
+    private void handleExecutorResult(Plugin plugin, ExecutorResult result, String firstError) {
         if (!result.success()) {
             String exitCode = result.exitCode().map(String::valueOf).orElse("unknown");
             LOG.error(plugin.getMarker(), "Build failed with code: {}", exitCode);
-            plugin.addError(Config.isDebug() ? "Build failed with code: " + exitCode : "Build failed");
+            String message = Config.isDebug() ? "Build failed with code: " + exitCode : "Build failed";
+            if (firstError != null) {
+                message += ": " + firstError;
+            }
+            Path logFile = config.getCachePath().resolve(plugin.getLogFile());
+            plugin.addError(message + ". Check the logs at " + logFile);
         }
     }
 }
