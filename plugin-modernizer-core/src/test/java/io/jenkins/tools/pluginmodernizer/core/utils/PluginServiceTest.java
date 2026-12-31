@@ -185,12 +185,16 @@ class PluginServiceTest {
         Path cacheRoot = Mockito.mock(Path.class);
         Config config = Mockito.mock(Config.class);
         UpdateCenterData data = setup(config, cacheManager, cacheRoot).getLeft();
-        data.getPlugins().put("valid-plugin", new UpdateCenterData.UpdateCenterPlugin(
-                "valid-plugin", "1.0", "https://github.com/jenkinsci/jgit", "main", "gav", null, null));
+        data.getPlugins()
+                .put(
+                        "valid-plugin",
+                        new UpdateCenterData.UpdateCenterPlugin(
+                                "valid-plugin", "1.0", "https://github.com/jenkinsci/jgit", "main", "gav", null, null));
         setupUpdateCenterMocks(data, cacheManager, cacheRoot);
         PluginService service = getService(config, cacheManager);
 
-        assertEquals("jgit", service.extractRepoName(Plugin.build("valid-plugin").withConfig(config)));
+        assertEquals(
+                "jgit", service.extractRepoName(Plugin.build("valid-plugin").withConfig(config)));
     }
 
     @Test
