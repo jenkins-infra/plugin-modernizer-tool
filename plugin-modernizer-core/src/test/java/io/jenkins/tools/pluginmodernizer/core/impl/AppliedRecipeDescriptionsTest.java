@@ -75,6 +75,7 @@ class AppliedRecipeDescriptionsTest {
         when(config.getRecipe()).thenReturn(recipe);
         when(executorFactory.create(tempDir.resolve("maven"))).thenReturn(executor);
         lenient().when(result.success()).thenReturn(true);
+        lenient().when(config.getCachePath()).thenReturn(tempDir.resolve("cache"));
     }
 
     @Test
