@@ -72,24 +72,43 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
             LOG.info("Using bom, but not on the current pom (maybe on parent?)");
             return document;
         }
-        Xml.Tag versionTag = bomTag.getChild("version").orElseThrow();
+        Xml.Tag versionTag = bomTag.getChild("version").orElse(null);
+        Xml.Tag artifactIdTag = bomTag.getChild("artifactId").orElse(null);
+        if (artifactIdTag == null || versionTag == null) {
+            LOG.warn("Cannot resolve BOM coordinates because artifactId or version tag is missing");
+            return document;
+        }
+        String artifactId = artifactIdTag.getValue().orElse(null);
+        String version = versionTag.getValue().orElse(null);
+        if (artifactId == null || artifactId.isBlank() || version == null || version.isBlank()) {
+            LOG.warn("Cannot resolve BOM coordinates because artifactId or version is empty");
+            return document;
+        }
         Xml.Tag properties = document.getRoot().getChild("properties").orElse(null);
 
-        String artifactId =
-                bomTag.getChild("artifactId").orElseThrow().getValue().orElseThrow();
-        String version = bomTag.getChild("version").orElseThrow().getValue().orElseThrow();
         if (properties == null && (artifactId.contains("${") || version.contains("${"))) {
             LOG.warn("Cannot resolve BOM coordinates because the POM has no properties section");
             return document;
         }
         Xml.Tag versionProperty = null;
         if (version.contains("${")) {
+            if (!version.startsWith("${") || !version.endsWith("}")) {
+                LOG.warn("Cannot resolve BOM version {}", version);
+                return document;
+            }
             versionProperty = properties
                     .getChild(version.substring(2, version.length() - 1))
                     .orElse(null);
-            version = versionProperty != null ? versionProperty.getValue().orElseThrow() : null;
+            if (versionProperty == null) {
+                LOG.warn("Cannot resolve BOM version property {}", version);
+                return document;
+            }
+            version = versionProperty.getValue().orElse(null);
+            if (version == null || version.isBlank()) {
+                LOG.warn("Cannot resolve BOM version because property {} is empty", versionProperty.getName());
+                return document;
+            }
         }
-        LOG.debug("Updating bom version from {} to latest.release", version);
         if (artifactId.contains("${")) {
             String resolvedArtifactId = resolveProperties(artifactId, properties);
             if (resolvedArtifactId.contains("${")) {
@@ -98,6 +117,7 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
             }
             artifactId = resolvedArtifactId;
         }
+        LOG.debug("Updating bom version from {} to latest.release", version);
 
         String newBomVersion = getLatestBomVersion(artifactId, version, ctx);
         if (newBomVersion == null) {
