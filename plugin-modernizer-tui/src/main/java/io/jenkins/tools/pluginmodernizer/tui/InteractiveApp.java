@@ -2045,7 +2045,7 @@ public class InteractiveApp extends ToolkitApp {
         }
         if (event.isChar('p')) {
             allPullRequests = !allPullRequests;
-            statusTable.reset();
+            statusTable.selectForRender(0);
             return EventResult.HANDLED;
         }
         if (event.isChar('a')) {
@@ -2317,7 +2317,7 @@ public class InteractiveApp extends ToolkitApp {
         if (statusInfo != null && !statusInfo.name().equals(displayName(plugin))) {
             statusInfo = null;
         }
-        statusTable.reset();
+        statusTable.selectForRender(0);
         Thread.ofPlatform().daemon().name("status").start(TaskQueue.silent(() -> {
             PluginStatusInfo info;
             try {
@@ -2610,7 +2610,7 @@ public class InteractiveApp extends ToolkitApp {
      * Select the first task of a batch: it runs first, so its logs show up while the others wait
      */
     private void selectBatch(Task first) {
-        tasksTable.select(queue.tasks().indexOf(first));
+        tasksTable.selectForRender(queue.tasks().indexOf(first));
     }
 
     private List<RecipeInfo> recipes() {
