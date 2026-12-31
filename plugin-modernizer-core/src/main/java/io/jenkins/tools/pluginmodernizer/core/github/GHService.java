@@ -1273,12 +1273,10 @@ public class GHService {
      * @return DiffStats (no. of additions, deletions and changed files)
      */
     public DiffStats getDiffStats(Plugin plugin, boolean dryRun) {
-        Path gitDirPath = config.getCachePath()
-                .resolve(plugin.getName())
-                .resolve("sources")
-                .resolve(".git")
-                .normalize();
-        File gitDir = gitDirPath.toFile();
+        Path repoPath = plugin.getLocalRepository() != null
+                ? plugin.getLocalRepository()
+                : config.getCachePath().resolve(plugin.getName()).resolve("sources");
+        File gitDir = resolveGitDir(repoPath);
 
         try (Repository repository = new FileRepositoryBuilder()
                         .setGitDir(gitDir)
@@ -1293,33 +1291,12 @@ public class GHService {
             formatter.setDiffComparator(RawTextComparator.DEFAULT);
             formatter.setDetectRenames(true);
 
-            int additions = 0;
-            int deletions = 0;
-            int changedFiles = 0;
             if (dryRun) {
                 // UNSTAGED: Working Directory vs Index
                 DirCacheIterator indexTree = new DirCacheIterator(repository.readDirCache());
                 FileTreeIterator workingTree = new FileTreeIterator(repository);
-
-                List<DiffEntry> unstagedDiffs = git.diff()
-                        .setOldTree(indexTree)
-                        .setNewTree(workingTree)
-                        .setShowNameAndStatusOnly(false)
-                        .call();
-
-                for (DiffEntry diff : unstagedDiffs) {
-                    try {
-                        EditList edits = formatter.toFileHeader(diff).toEditList();
-                        for (Edit edit : edits) {
-                            additions += edit.getEndB() - edit.getBeginB();
-                            deletions += edit.getEndA() - edit.getBeginA();
-                        }
-                        changedFiles++;
-                    } catch (MissingObjectException e) {
-                        LOG.warn("Skipping diff for {}: {}", diff.getNewPath(), e.getMessage());
-                    }
-                }
-                return new DiffStats(additions, deletions, changedFiles);
+                List<DiffEntry> unstagedDiffs = formatter.scan(indexTree, workingTree);
+                return countDiffStats(formatter, unstagedDiffs);
             }
             // COMMITTED: HEAD vs default branch or previous commit
             ObjectId head = repository.resolve("HEAD");
@@ -1340,24 +1317,62 @@ public class GHService {
             List<DiffEntry> committedDiffs = git.diff()
                     .setOldTree(oldTree)
                     .setNewTree(newTree)
-                    .setShowNameAndStatusOnly(false)
+                    .setShowNameAndStatusOnly(true)
                     .call();
 
-            for (DiffEntry diff : committedDiffs) {
-                EditList edits = formatter.toFileHeader(diff).toEditList();
-                for (Edit edit : edits) {
-                    additions += edit.getEndB() - edit.getBeginB();
-                    deletions += edit.getEndA() - edit.getBeginA();
-                }
-                changedFiles++;
-            }
-            return new DiffStats(additions, deletions, changedFiles);
+            return countDiffStats(formatter, committedDiffs);
 
         } catch (IOException | GitAPIException e) {
             plugin.addError("Failed to get diff stats", e);
             plugin.raiseLastError();
         }
         return null;
+    }
+
+    /**
+     * Count additions, deletions, and changed files from diff entries, skipping missing objects (e.g. submodules).
+     *
+     * @param formatter Configured diff formatter
+     * @param diffs List of diff entries
+     * @return Aggregated diff statistics
+     * @throws IOException If formatting a diff entry fails
+     */
+    private DiffStats countDiffStats(DiffFormatter formatter, List<DiffEntry> diffs) throws IOException {
+        int additions = 0;
+        int deletions = 0;
+        int changedFiles = 0;
+        for (DiffEntry diff : diffs) {
+            try {
+                EditList edits = formatter.toFileHeader(diff).toEditList();
+                for (Edit edit : edits) {
+                    additions += edit.getEndB() - edit.getBeginB();
+                    deletions += edit.getEndA() - edit.getBeginA();
+                }
+                changedFiles++;
+            } catch (MissingObjectException e) {
+                LOG.warn("Skipping diff for {}: {}", diff.getNewPath(), e.getMessage());
+            }
+        }
+        return new DiffStats(additions, deletions, changedFiles);
+    }
+
+    /**
+     * Resolve the {@code .git} directory for a repository path, walking up parent directories
+     * to handle local multi-module plugins where {@code getLocalRepository()} points to a submodule.
+     *
+     * @param repoPath Starting repository or module path
+     * @return Resolved {@code .git} file or directory
+     */
+    private File resolveGitDir(Path repoPath) {
+        Path current = repoPath.toAbsolutePath().normalize();
+        while (current != null) {
+            Path candidate = current.resolve(".git");
+            if (Files.exists(candidate)) {
+                return candidate.toFile();
+            }
+            current = current.getParent();
+        }
+        return repoPath.resolve(".git").normalize().toFile();
     }
 
     /**
