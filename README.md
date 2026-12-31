@@ -200,11 +200,15 @@ git config commit.gpgsign true
 
 # Subcommands
 
-- `validate`: Validate the configuration and environment variables (work in progress)
+- `validate / doctor`: Validate the configuration, Java, Maven, GitHub and the cache
+- `status`: Show the health score and the open pull requests of plugins
 - `run`: Run the modernization process
 - `dry-run`: Run the modernization process in dry-run mode without forking or pushing changes
 - `build-metadata / fetch-metadata`: Collect metadata for the given plugin and have them on the local cache
 - `recipes`: List available recipes
+- `cleanup`: Clean up the local cache data
+- `interactive`: Start the interactive terminal UI (experimental)
+- `version`: Display version information
 
 # Auto completion
 
@@ -265,7 +269,7 @@ Picocli's generated script includes the compatibility setup needed to load Bash-
 
 # Run option
 
-- `--plugins`: (optional) Name(s) of plugin directory cloned inside the `test-plugins` directory.
+- `--plugins`: (optional) Comma-separated list of plugin artifact IDs (see [Plugin option](#plugin-option)).
 
 
 - `--plugin-file`: (optional) Path to the text file that contains a list of plugins. (see example [plugin file](docs/example-plugins.txt))
