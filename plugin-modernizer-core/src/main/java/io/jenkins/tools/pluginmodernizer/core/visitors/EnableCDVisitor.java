@@ -12,11 +12,11 @@ import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
-import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.MavenIsoVisitor;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.tree.Xml;
+import org.openrewrite.yaml.YamlIsoVisitor;
 import org.openrewrite.yaml.tree.Yaml;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,7 +77,7 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
             }
             // Handle release-drafter.yml updates
             if (ArchetypeCommonFile.RELEASE_DRAFTER.same(yamlDocs.getSourcePath())) {
-                return updateReleaseDrafter(yamlDocs);
+                return new ReleaseDrafterVisitor().visitNonNull(yamlDocs, ctx);
             }
         }
 
@@ -195,8 +195,9 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
     /**
      * Update release-drafter.yml to remove custom templates (for CD compatibility)
      */
-    private Yaml.Documents updateReleaseDrafter(Yaml.Documents releaseDrafter) {
-        return releaseDrafter.withDocuments(ListUtils.map(releaseDrafter.getDocuments(), document -> {
+    private static class ReleaseDrafterVisitor extends YamlIsoVisitor<ExecutionContext> {
+        @Override
+        public Yaml.Document visitDocument(Yaml.Document document, ExecutionContext ctx) {
             if (!(document.getBlock() instanceof Yaml.Mapping mapping)) {
                 return document;
             }
@@ -222,7 +223,7 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
                 document = document.withEnd(end.withPrefix(prefixAfterRemoval(removed, end)));
             }
             return document.withBlock(mapping.withEntries(entries));
-        }));
+        }
     }
 
     private static String prefixAfterRemoval(Yaml.Mapping.Entry removed, Yaml following) {
