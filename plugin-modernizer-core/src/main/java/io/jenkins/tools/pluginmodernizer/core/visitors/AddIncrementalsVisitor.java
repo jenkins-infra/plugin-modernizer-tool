@@ -6,6 +6,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenIsoVisitor;
+import org.openrewrite.xml.AddToTagVisitor;
 import org.openrewrite.xml.ChangeTagValueVisitor;
 import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
@@ -18,7 +19,13 @@ import org.slf4j.LoggerFactory;
 public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
 
     private static final Logger LOG = LoggerFactory.getLogger(AddIncrementalsVisitor.class);
-    private static final Pattern VERSION_PATTERN = Pattern.compile("^(\\d+(?:\\.\\d+)*)(.*|$)");
+
+    /**
+     * The revision is the whole version without {@code -SNAPSHOT}. Leaving out a qualifier would change the version:
+     * {@code 4.0.13} is older than {@code 4.0.13-9}.
+     */
+    private static final Pattern VERSION_PATTERN = Pattern.compile("(\\d.*?)(?:-SNAPSHOT)?", Pattern.CASE_INSENSITIVE);
+
     private static final Pattern GITHUB_PATTERN =
             Pattern.compile("github\\.com[:/]([^/]+/[^/]+?)(?:\\.git)?$", Pattern.CASE_INSENSITIVE);
 
@@ -45,9 +52,9 @@ public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
             }
 
             // Extract revision from current version
-            Matcher versionMatcher = VERSION_PATTERN.matcher(currentVersion);
+            Matcher versionMatcher = VERSION_PATTERN.matcher(currentVersion.trim());
             String revision = "1";
-            if (versionMatcher.find()) {
+            if (versionMatcher.matches()) {
                 revision = versionMatcher.group(1);
             }
 
@@ -85,11 +92,14 @@ public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
                 root = document.getRoot();
                 scmTag = root.getChild("scm");
 
-                // Update SCM tag to use ${scmTag}
+                // Update or add SCM tag to use ${scmTag}
                 Optional<Xml.Tag> tagTag = scmTag.isPresent() ? scmTag.get().getChild("tag") : Optional.empty();
                 if (tagTag.isPresent()) {
                     document = (Xml.Document)
                             new ChangeTagValueVisitor<>(tagTag.get(), "${scmTag}").visitNonNull(document, ctx);
+                } else if (scmTag.isPresent()) {
+                    document = (Xml.Document) new AddToTagVisitor<>(scmTag.get(), Xml.Tag.build("<tag>${scmTag}</tag>"))
+                            .visitNonNull(document, ctx);
                 }
             }
 

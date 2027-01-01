@@ -56,11 +56,7 @@ public class CacheManager {
     public void init() {
         if (!Files.exists(location)) {
             try {
-                Path parent = location.getParent();
-                if (parent != null && !Files.exists(parent)) {
-                    Files.createDirectory(parent);
-                }
-                Files.createDirectory(location);
+                Files.createDirectories(location);
                 LOG.debug("Creating cache at {}", location);
             } catch (IOException e) {
                 throw new ModernizerException("Unable to create cache", e);
@@ -123,6 +119,10 @@ public class CacheManager {
             }
             LOG.debug("Cache entry found for cache {} at path {} and key {}", location, path, cacheKey);
             T entry = JsonUtils.fromJson(cachedPath, clazz);
+            if (entry == null) {
+                LOG.debug("Cache entry was empty for cache {} at path {} and key {}", location, path, cacheKey);
+                return null;
+            }
             entry.setCacheManager(this);
             return entry;
         } catch (NoSuchFileException e) {

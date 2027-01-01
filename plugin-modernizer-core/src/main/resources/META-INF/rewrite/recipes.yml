@@ -202,6 +202,7 @@ recipeList:
       groupId: io.jenkins.plugins
       artifactId: commons-lang3-api
       version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
       onlyIfUsing: org.apache.commons.lang.*
   - org.openrewrite.java.ChangePackage:
       oldPackageName: org.apache.commons.lang
@@ -218,13 +219,33 @@ recipeList:
         groupId: io.jenkins.plugins
         artifactId: commons-text-api
         version: latest.release
+        versionPattern: "-\\d+\\.v[a-f0-9_]+"
         onlyIfUsing: org.apache.commons.lang.StringEscapeUtils
+  - org.openrewrite.maven.AddDependency:
+      groupId: io.jenkins.plugins
+      artifactId: commons-text-api
+      version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
+      onlyIfUsing: org.apache.commons.lang.WordUtils
   # migrate WordUtils to Commons Text
   - org.openrewrite.maven.AddDependency:
       groupId: io.jenkins.plugins
       artifactId: commons-text-api
       version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
       onlyIfUsing: org.apache.commons.text.WordUtils
+  - org.openrewrite.maven.AddDependency:
+      groupId: io.jenkins.plugins
+      artifactId: commons-text-api
+      version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
+      onlyIfUsing: org.apache.commons.lang3.WordUtils
+  - org.openrewrite.maven.AddDependency:
+      groupId: io.jenkins.plugins
+      artifactId: commons-text-api
+      version: latest.release
+      versionPattern: "-\\d+\\.v[a-f0-9_]+"
+      onlyIfUsing: org.apache.commons.lang3.StringEscapeUtils
   - org.openrewrite.java.ChangeType:
       oldFullyQualifiedTypeName: org.apache.commons.lang3.StringEscapeUtils
       newFullyQualifiedTypeName: org.apache.commons.text.StringEscapeUtils
@@ -234,6 +255,12 @@ recipeList:
   - org.openrewrite.java.ChangeMethodName:
       methodPattern: "*..StringEscapeUtils escapeJavaScript(java.lang.String)"
       newMethodName: escapeEcmaScript
+  - org.openrewrite.java.ChangeMethodName:
+      methodPattern: "*..StringEscapeUtils unescapeHtml(java.lang.String)"
+      newMethodName: unescapeHtml4
+  - org.openrewrite.java.ChangeMethodName:
+      methodPattern: "*..StringEscapeUtils unescapeJavaScript(java.lang.String)"
+      newMethodName: unescapeEcmaScript
   - org.openrewrite.java.ChangeType:
       oldFullyQualifiedTypeName: org.apache.commons.lang3.WordUtils
       newFullyQualifiedTypeName: org.apache.commons.text.WordUtils
@@ -346,6 +373,7 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.MigrateStaplerAndJavaxToJakarta
   - io.jenkins.tools.pluginmodernizer.core.recipes.MigrateAcegiSecurityToSpringSecurity
   - io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText
+  - io.jenkins.tools.pluginmodernizer.JavaxAnnotationsToSpotbugs
   - io.jenkins.tools.pluginmodernizer.core.recipes.MigrateTomakehurstToWiremock
   - io.jenkins.tools.pluginmodernizer.ReplaceIOException2WithIOException
   - io.jenkins.tools.pluginmodernizer.RemoveDevelopersTag
@@ -353,6 +381,9 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.RemoveExtraMavenProperties
   - io.jenkins.tools.pluginmodernizer.MigrateToJenkinsBaseLineProperty
   - io.jenkins.tools.pluginmodernizer.SetupJenkinsfile
+  - io.jenkins.tools.pluginmodernizer.core.recipes.UpdateJenkinsfileForJavaVersion:
+      javaVersion: 21
+      jdksToRemove: [8, 11, 17]
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.UpgradeBomVersion
@@ -1064,18 +1095,19 @@ recipeList:
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.JavaxAnnotationsToSpotbugs
-displayName: Migrate `javax.annotations` to SpotBugs annotations.
+displayName: Migrate `javax.annotations` to SpotBugs annotations
 description: SpotBugs is the [preferred replacement](https://www.jenkins.io/doc/developer/tutorial-improve/replace-jsr-305-annotations/) of JSR-305 annotations for Jenkins plugins.
 tags: ['chore']
 recipeList:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.MigrateJsr305WhenAnnotations
   - org.openrewrite.java.ChangeType:
-      oldFullyQualifiedTypeName: javax.annotation.Nonnull
-      newFullyQualifiedTypeName: edu.umd.cs.findbugs.annotations.NonNull
+      oldFullyQualifiedTypeName: javax.annotation.CheckForNull
+      newFullyQualifiedTypeName: edu.umd.cs.findbugs.annotations.CheckForNull
       ignoreDefinition: true
-  - org.openrewrite.java.ChangePackage:
-      oldPackageName: javax.annotation
-      newPackageName: edu.umd.cs.findbugs.annotations
-      recursive: false
+  - org.openrewrite.java.ChangeType:
+      oldFullyQualifiedTypeName: javax.annotation.Nullable
+      newFullyQualifiedTypeName: edu.umd.cs.findbugs.annotations.Nullable
+      ignoreDefinition: true
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.AutoMergeWorkflows

@@ -29,6 +29,7 @@ import org.openrewrite.java.JavaParser;
 import org.openrewrite.maven.MavenParser;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.SourceSpecs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -720,7 +721,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                 import java.io.File;
                                 import java.io.IOException;
                                 import javax.annotation.CheckForNull;
+                                import javax.annotation.Generated;
                                 import javax.annotation.Nonnull;
+                                import javax.annotation.PostConstruct;
 
                                 public class Foo {
 
@@ -733,6 +736,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                     public String getOther() {
                                        return "something";
                                     }
+
+                                    @Generated("example")
+                                    private String generated;
+
+                                    @PostConstruct
+                                    private void initialize() {}
 
                                     public static void main(String[] args) {
                                         try {
@@ -751,10 +760,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                     }
                                 }
                                 """, """
+                                import edu.umd.cs.findbugs.annotations.CheckForNull;
                                 import edu.umd.cs.findbugs.annotations.NonNull;
                                 import java.io.File;
                                 import java.io.IOException;
-                                import edu.umd.cs.findbugs.annotations.CheckForNull;
+                                import javax.annotation.Generated;
+                                import javax.annotation.PostConstruct;
 
                                 public class Foo {
 
@@ -767,6 +778,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                     public String getOther() {
                                        return "something";
                                     }
+
+                                    @Generated("example")
+                                    private String generated;
+
+                                    @PostConstruct
+                                    private void initialize() {}
 
                                     public static void main(String[] args) {
                                         try {
@@ -2079,8 +2096,21 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                 import hudson.util.IOException2;
                                 import java.io.File;
                                 import java.io.IOException;
+                                import javax.annotation.CheckForNull;
+                                import javax.annotation.Nonnull;
+                                import javax.annotation.PostConstruct;
 
                                 public class Foo extends SecurityRealm {
+                                    @CheckForNull
+                                    public String getSomething() {
+                                       return "something";
+                                    }
+                                    @Nonnull
+                                    public String getOther() {
+                                       return "something";
+                                    }
+                                    @PostConstruct
+                                    private void initialize() {}
                                     @Override
                                     public UserDetails loadUserByUsername(String username) {
                                        return null;
@@ -2128,9 +2158,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                 import org.springframework.security.core.userdetails.UsernameNotFoundException;
                                 import jenkins.model.Jenkins;
                                 import jenkins.security.SecurityListener;
+                                import edu.umd.cs.findbugs.annotations.CheckForNull;
+                                import edu.umd.cs.findbugs.annotations.NonNull;
                                 import hudson.security.SecurityRealm;
                                 import java.io.File;
                                 import java.io.IOException;
+                                import javax.annotation.PostConstruct;
                                 import org.springframework.security.core.authority.SimpleGrantedAuthority;
                                 import org.springframework.security.authentication.AbstractAuthenticationToken;
                                 import java.util.List;
@@ -2139,6 +2172,16 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                 import org.springframework.security.authentication.BadCredentialsException;
 
                                 public class Foo extends SecurityRealm {
+                                    @CheckForNull
+                                    public String getSomething() {
+                                       return "something";
+                                    }
+                                    @NonNull
+                                    public String getOther() {
+                                       return "something";
+                                    }
+                                    @PostConstruct
+                                    private void initialize() {}
                                     @Override
                                     public UserDetails loadUserByUsername2(String username) {
                                        return null;
@@ -2586,6 +2629,100 @@ public class DeclarativeRecipesTest implements RewriteTest {
                     }
                 }
                 """));
+    }
+
+    @Test
+    void upgradeNextMajorParentVersionTestWithExistingJenkinsfile() {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.UpgradeNextMajorParentVersion"),
+                // language=xml
+                srcMainResources(text(
+                        null,
+                        EXPECTED_JELLY,
+                        s -> s.path(ArchetypeCommonFile.INDEX_JELLY.getPath().getFileName()))),
+                // language=groovy
+                groovy(
+                        JAVA_8_JENKINS_FILE,
+                        """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                            forkCount: '1C', // Run a JVM per core in tests
+                            useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 21],
+                        ])
+                        """,
+                        s -> s.path(ArchetypeCommonFile.JENKINSFILE.getPath().getFileName())),
+                // language=xml
+                pomXml("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>4.87</version>
+                    <relativePath />
+                  </parent>
+                  <groupId>io.jenkins.plugins</groupId>
+                  <artifactId>empty</artifactId>
+                  <version>1.0.0-SNAPSHOT</version>
+                  <packaging>hpi</packaging>
+                  <name>Empty Plugin</name>
+                  <properties>
+                    <jenkins.version>2.440.3</jenkins.version>
+                  </properties>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                  <pluginRepositories>
+                    <pluginRepository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </pluginRepository>
+                  </pluginRepositories>
+                </project>
+                """, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>%s</version>
+                    <relativePath />
+                  </parent>
+                  <groupId>io.jenkins.plugins</groupId>
+                  <artifactId>empty</artifactId>
+                  <version>1.0.0-SNAPSHOT</version>
+                  <packaging>hpi</packaging>
+                  <name>Empty Plugin</name>
+                  <properties>
+                    <jenkins.version>%s</jenkins.version>
+                    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+                  </properties>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                  <pluginRepositories>
+                    <pluginRepository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </pluginRepository>
+                  </pluginRepositories>
+                </project>
+                """.formatted(Settings.getJenkinsParentVersion(), Settings.getJenkinsMinimumVersion())));
     }
 
     @Test
@@ -3321,9 +3458,10 @@ public class DeclarativeRecipesTest implements RewriteTest {
     @Test
     void migrateCommonsLang2ToLang3AndCommonText() {
         rewriteRun(
-                spec -> spec.recipeFromResource(
-                        "/META-INF/rewrite/recipes.yml",
-                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipeFromResource(
+                                "/META-INF/rewrite/recipes.yml",
+                                "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
                 // language=xml
                 pomXml("""
                 <?xml version="1.0" encoding="UTF-8"?>
@@ -3385,6 +3523,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                     public static String escapeJavaScript(String input) {
                         return input;
                     }
+                    public static String unescapeHtml(String input) {
+                        return input;
+                    }
+                    public static String unescapeJavaScript(String input) {
+                        return input;
+                    }
                 }
                 """, """
                 package org.apache.commons.text;
@@ -3393,6 +3537,12 @@ public class DeclarativeRecipesTest implements RewriteTest {
                         return input;
                     }
                     public static String escapeEcmaScript(String input) {
+                        return input;
+                    }
+                    public static String unescapeHtml4(String input) {
+                        return input;
+                    }
+                    public static String unescapeEcmaScript(String input) {
                         return input;
                     }
                 }
@@ -3431,6 +3581,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                         String unsafeInput = "<script>alert('xss')</script>";
                         return StringEscapeUtils.escapeHtml(unsafeInput);
                     }
+                    public String getText(String html, String script) {
+                        return StringEscapeUtils.unescapeHtml(html) + StringEscapeUtils.unescapeJavaScript(script);
+                    }
                 }
                 """, """
                 import org.apache.commons.lang3.StringUtils;
@@ -3441,8 +3594,206 @@ public class DeclarativeRecipesTest implements RewriteTest {
                         String unsafeInput = "<script>alert('xss')</script>";
                         return StringEscapeUtils.escapeHtml4(unsafeInput);
                     }
+                    public String getText(String html, String script) {
+                        return StringEscapeUtils.unescapeHtml4(html) + StringEscapeUtils.unescapeEcmaScript(script);
+                    }
                 }
                 """));
+    }
+
+    @Test
+    void addsCommonsTextDependencyForOldWordUtils() throws IOException {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                mavenProject(
+                        "old-word-utils",
+                        commonsTextPom("""
+                                <dependency>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>commons-lang3-api</artifactId>
+                                  <version>%s</version>
+                                </dependency>
+                                """.formatted(getApiPluginVersion("commons-lang3-api"))),
+                        srcMainJava(java("""
+                                        package org.apache.commons.lang;
+                                        public class WordUtils {
+                                            public static String capitalize(String value) { return value; }
+                                        }
+                                        """, """
+                                        package org.apache.commons.text;
+                                        public class WordUtils {
+                                            public static String capitalize(String value) { return value; }
+                                        }
+                                        """), java("""
+                                        import org.apache.commons.lang.WordUtils;
+                                        class Example {
+                                            String transform(String value) { return WordUtils.capitalize(value); }
+                                        }
+                                        """, """
+                                        import org.apache.commons.text.WordUtils;
+
+                                        class Example {
+                                            String transform(String value) { return WordUtils.capitalize(value); }
+                                        }
+                                        """))));
+    }
+
+    @Test
+    void addsCommonsTextDependencyForLang3WordUtils() throws IOException {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                mavenProject("lang3-word-utils", commonsTextPom(""), srcMainJava(java("""
+                                        package org.apache.commons.lang3;
+                                        public class WordUtils {
+                                            public static String capitalize(String value) { return value; }
+                                        }
+                                        """, """
+                                        package org.apache.commons.text;
+                                        public class WordUtils {
+                                            public static String capitalize(String value) { return value; }
+                                        }
+                                        """), java("""
+                                        import org.apache.commons.lang3.WordUtils;
+                                        class Example {
+                                            String transform(String value) { return WordUtils.capitalize(value); }
+                                        }
+                                        """, """
+                                        import org.apache.commons.text.WordUtils;
+
+                                        class Example {
+                                            String transform(String value) { return WordUtils.capitalize(value); }
+                                        }
+                                        """))));
+    }
+
+    @Test
+    void addsCommonsTextDependencyForLang3StringEscapeUtils() throws IOException {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                mavenProject(
+                        "lang3-string-escape-utils", commonsTextPom(""), srcMainJava(java("""
+                                        package org.apache.commons.lang3;
+                                        public class StringEscapeUtils {
+                                            public static String escapeHtml4(String value) { return value; }
+                                        }
+                                        """, """
+                                        package org.apache.commons.text;
+                                        public class StringEscapeUtils {
+                                            public static String escapeHtml4(String value) { return value; }
+                                        }
+                                        """), java("""
+                                        import org.apache.commons.lang3.StringEscapeUtils;
+                                        class Example {
+                                            String transform(String value) {
+                                                return StringEscapeUtils.escapeHtml4(value);
+                                            }
+                                        }
+                                        """, """
+                                        import org.apache.commons.text.StringEscapeUtils;
+
+                                        class Example {
+                                            String transform(String value) {
+                                                return StringEscapeUtils.escapeHtml4(value);
+                                            }
+                                        }
+                                        """))));
+    }
+
+    @Test
+    void keepsBomManagedCommonsTextApiWithoutVersion() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipeFromResource(
+                                "/META-INF/rewrite/recipes.yml",
+                                "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                mavenProject(
+                        "bom-managed-commons-text",
+                        // language=xml
+                        pomXml("""
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>bom-managed-commons-text</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.baseline>2.504</jenkins.baseline>
+                                  </properties>
+                                  <dependencyManagement>
+                                    <dependencies>
+                                      <dependency>
+                                        <groupId>io.jenkins.tools.bom</groupId>
+                                        <artifactId>bom-${jenkins.baseline}.x</artifactId>
+                                        <version>5983.v443959746f1f</version>
+                                        <type>pom</type>
+                                        <scope>import</scope>
+                                      </dependency>
+                                    </dependencies>
+                                  </dependencyManagement>
+                                  <dependencies>
+                                    <dependency>
+                                      <groupId>io.jenkins.plugins</groupId>
+                                      <artifactId>commons-text-api</artifactId>
+                                    </dependency>
+                                  </dependencies>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """, """
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>bom-managed-commons-text</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.baseline>2.504</jenkins.baseline>
+                                    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+                                  </properties>
+                                  <dependencyManagement>
+                                    <dependencies>
+                                      <dependency>
+                                        <groupId>io.jenkins.tools.bom</groupId>
+                                        <artifactId>bom-${jenkins.baseline}.x</artifactId>
+                                        <version>5983.v443959746f1f</version>
+                                        <type>pom</type>
+                                        <scope>import</scope>
+                                      </dependency>
+                                    </dependencies>
+                                  </dependencyManagement>
+                                  <dependencies>
+                                    <dependency>
+                                      <groupId>io.jenkins.plugins</groupId>
+                                      <artifactId>commons-text-api</artifactId>
+                                    </dependency>
+                                  </dependencies>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """),
+                        srcMainJava(java("""
+                                        package org.apache.commons.text;
+                                        public class WordUtils {
+                                            public static String capitalize(String value) { return value; }
+                                        }
+                                        """), java("""
+                                        import org.apache.commons.text.WordUtils;
+                                        class Example {
+                                            String transform(String value) { return WordUtils.capitalize(value); }
+                                        }
+                                        """))));
     }
 
     @Test
@@ -4676,6 +5027,58 @@ public class DeclarativeRecipesTest implements RewriteTest {
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    private SourceSpecs commonsTextPom(String additionalDependencies) throws IOException {
+        String dependencyBlock = additionalDependencies.isBlank()
+                ? ""
+                : "\n"
+                        + additionalDependencies
+                                .stripIndent()
+                                .stripTrailing()
+                                .indent(4)
+                                .stripTrailing();
+        return pomXml("""
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>io.jenkins.plugins</groupId>
+                  <artifactId>commons-text-test</artifactId>
+                  <version>1.0.0-SNAPSHOT</version>
+                  <properties>
+                    <jenkins.version>2.492.1</jenkins.version>
+                  </properties>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                </project>
+                """, """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>io.jenkins.plugins</groupId>
+                  <artifactId>commons-text-test</artifactId>
+                  <version>1.0.0-SNAPSHOT</version>
+                  <properties>
+                    <jenkins.version>2.492.1</jenkins.version>
+                    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+                  </properties>
+                  <dependencies>%s
+                    <dependency>
+                      <groupId>io.jenkins.plugins</groupId>
+                      <artifactId>commons-text-api</artifactId>
+                      <version>%s</version>
+                    </dependency>
+                  </dependencies>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                </project>
+                """.formatted(dependencyBlock, getApiPluginVersion("commons-text-api")));
     }
 
     private String getApiPluginVersion(String apiPlugin) throws IOException {

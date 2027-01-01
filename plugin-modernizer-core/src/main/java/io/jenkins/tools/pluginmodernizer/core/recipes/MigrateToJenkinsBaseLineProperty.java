@@ -91,6 +91,20 @@ public class MigrateToJenkinsBaseLineProperty extends Recipe {
             String jenkinsBaseline = jenkinsVersion;
             String jenkinsPatch = null;
 
+            // A weekly version on an older BOM line has no matching BOM line, so leave it unchanged
+            Xml.Tag currentBom = UpdateBomVersionVisitor.getBomTag(document);
+            if (currentBom != null && jenkinsVersion.matches("\\d+\\.\\d+")) {
+                String currentArtifactId =
+                        currentBom.getChildValue("artifactId").orElse("");
+                String resolvedArtifactId = UpdateBomVersionVisitor.resolveProperties(
+                        currentArtifactId,
+                        document.getRoot().getChild("properties").orElseThrow());
+                if (resolvedArtifactId.matches("bom-\\d+\\.\\d+\\.x")
+                        && !resolvedArtifactId.equals("bom-" + jenkinsVersion + ".x")) {
+                    return;
+                }
+            }
+
             // It's a LTS, extract patch
             if (jenkinsVersion.matches("\\d+\\.\\d+\\.\\d+")
                     || jenkinsVersion.matches("\\$\\{jenkins.baseline}\\.\\d+")) {
@@ -99,6 +113,22 @@ public class MigrateToJenkinsBaseLineProperty extends Recipe {
             }
             LOG.debug("Jenkins baseline version is {}", jenkinsBaseline);
             LOG.debug("Jenkins patch version is {}", jenkinsPatch);
+
+            // An existing jenkins.baseline is kept, so jenkins.version can only refer to it
+            // if it is on that baseline. A weekly jenkins.version above the baseline stays as it is.
+            String existingBaseline = document.getRoot()
+                    .getChild("properties")
+                    .flatMap(props -> props.getChildValue("jenkins.baseline"))
+                    .orElse(null);
+            if (existingBaseline != null
+                    && !existingBaseline.equals(jenkinsBaseline)
+                    && !jenkinsVersion.startsWith("${jenkins.baseline}")) {
+                LOG.debug(
+                        "Jenkins version {} is not on the existing baseline {}, skipping",
+                        jenkinsVersion,
+                        existingBaseline);
+                return;
+            }
 
             String expectedVersion =
                     jenkinsPatch != null ? "${jenkins.baseline}." + jenkinsPatch : "${jenkins.baseline}";

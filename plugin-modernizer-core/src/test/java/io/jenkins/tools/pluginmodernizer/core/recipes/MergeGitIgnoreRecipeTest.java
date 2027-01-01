@@ -191,4 +191,90 @@ public class MergeGitIgnoreRecipeTest implements RewriteTest {
                     .project
                     """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.GITIGNORE.getPath())));
     }
+
+    @Test
+    void shouldKeepFinalNewlineWhenNoChangesNeeded() {
+        rewriteRun(
+                spec -> spec.recipe(new MergeGitIgnoreRecipe()),
+                text(""), // Need one minimum file to trigger the recipe
+                text("""
+                    target
+
+                    # mvn hpi:run
+                    work
+
+                    # IntelliJ IDEA project files
+                    *.iml
+                    *.iws
+                    *.ipr
+                    .idea
+
+                    # Eclipse project files
+                    .settings
+                    .classpath
+                    .project
+                    """, sourceSpecs -> sourceSpecs
+                        .path(ArchetypeCommonFile.GITIGNORE.getPath())
+                        .noTrim()));
+    }
+
+    @Test
+    void shouldKeepFinalNewlineWhenAddingEntries() {
+        rewriteRun(
+                spec -> spec.recipe(new MergeGitIgnoreRecipe()),
+                text(""), // Need one minimum file to trigger the recipe
+                text("""
+                    target
+                    work
+                    *.iml
+                    *.iws
+                    *.ipr
+                    .idea
+                    .settings
+                    .classpath
+                    """, """
+                    target
+                    work
+                    *.iml
+                    *.iws
+                    *.ipr
+                    .idea
+                    .settings
+                    .classpath
+                    # Added from archetype
+                    # mvn hpi:run
+
+                    # IntelliJ IDEA project files
+
+                    # Eclipse project files
+                    .project
+                    """, sourceSpecs -> sourceSpecs
+                        .path(ArchetypeCommonFile.GITIGNORE.getPath())
+                        .noTrim()));
+    }
+
+    @Test
+    void shouldNotAddOnlyComments() {
+        rewriteRun(
+                spec -> spec.recipe(new MergeGitIgnoreRecipe()),
+                text(""), // Need one minimum file to trigger the recipe
+                text("""
+                    # Maven build files
+                    target/
+
+                    # Jenkins plugin development
+                    work/
+
+                    # IntelliJ project files
+                    *.iml
+                    *.ipr
+                    *.iws
+                    .idea/
+
+                    # Eclipse files
+                    .settings/
+                    .classpath
+                    .project
+                    """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.GITIGNORE.getPath())));
+    }
 }

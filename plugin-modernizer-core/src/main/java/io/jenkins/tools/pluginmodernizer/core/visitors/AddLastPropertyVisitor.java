@@ -6,13 +6,19 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.maven.MavenIsoVisitor;
+import org.openrewrite.xml.XPathMatcher;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
 /**
- * A visitor that add a maven property at the end of the properties section
+ * A visitor that add a maven property at the end of the project properties section
  */
 public class AddLastPropertyVisitor extends MavenIsoVisitor<ExecutionContext> {
+
+    /**
+     * Matches the project properties only, not the ones of a profile.
+     */
+    private static final XPathMatcher PROJECT_PROPERTIES = new XPathMatcher("/project/properties");
 
     /**
      * The property name to add.
@@ -37,7 +43,7 @@ public class AddLastPropertyVisitor extends MavenIsoVisitor<ExecutionContext> {
     @Override
     public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext executionContext) {
         tag = super.visitTag(tag, executionContext);
-        if (tag.getName().equals("properties")) {
+        if (PROJECT_PROPERTIES.matches(getCursor())) {
 
             // Ensure value if exists
             Xml.Tag existingPropertyTag = tag.getChild(propertyName).orElse(null);

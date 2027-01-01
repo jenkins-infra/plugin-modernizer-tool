@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.internal.StringUtils;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenIsoVisitor;
 import org.openrewrite.maven.internal.MavenPomDownloader;
@@ -83,9 +84,19 @@ public class UpdateParentVersionVisitor extends MavenIsoVisitor<ExecutionContext
             LOG.info("No parent found");
             return document;
         }
+        if (!isJenkinsPluginParent(parentTag)) {
+            LOG.debug("Parent is not the Jenkins plugin parent, skipping update");
+            return document;
+        }
 
         Xml.Tag versionTag = parentTag.getChild("version").orElseThrow();
         String version = versionTag.getValue().orElseThrow();
+
+        String major = Semver.majorVersion(version);
+        if (majorVersion != null && StringUtils.isNumeric(major) && Integer.parseInt(major) > majorVersion) {
+            LOG.debug("Parent version {} is already above major version {}, skipping update", version, majorVersion);
+            return document;
+        }
 
         LOG.debug("Updating parent version from {} to latest.release", version);
 
@@ -130,6 +141,19 @@ public class UpdateParentVersionVisitor extends MavenIsoVisitor<ExecutionContext
      */
     public static Xml.Tag getParentTag(Xml.Document document) {
         return document.getRoot().getChild("parent").orElse(null);
+    }
+
+    /**
+     * Check whether the parent is the Jenkins plugin parent targeted by this visitor.
+     * @param parentTag The parent tag
+     * @return Whether the parent is the Jenkins plugin parent
+     */
+    private static boolean isJenkinsPluginParent(Xml.Tag parentTag) {
+        String groupId =
+                parentTag.getChild("groupId").flatMap(Xml.Tag::getValue).orElse(null);
+        String artifactId =
+                parentTag.getChild("artifactId").flatMap(Xml.Tag::getValue).orElse(null);
+        return RecipesConsts.PLUGIN_POM_GROUP_ID.equals(groupId) && "plugin".equals(artifactId);
     }
 
     /**

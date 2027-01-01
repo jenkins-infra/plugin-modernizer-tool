@@ -3,7 +3,10 @@ package io.jenkins.tools.pluginmodernizer.core.visitors;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty;
 import io.jenkins.tools.pluginmodernizer.core.recipes.EnableCD;
+import java.util.Iterator;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
@@ -22,6 +25,20 @@ import org.slf4j.LoggerFactory;
 public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
 
     private static final Logger LOG = LoggerFactory.getLogger(EnableCDVisitor.class);
+
+    /**
+     * An entry of a YAML list, with its indentation.
+     */
+    private static final Pattern LIST_ENTRY = Pattern.compile("(?m)^( *)- ");
+
+    private static final Pattern UPDATES_SECTION = Pattern.compile("(?m)^updates:[ \\t]*(?:#.*)?\\r?$");
+    private static final Pattern TOP_LEVEL_KEY = Pattern.compile("(?m)^[^\\s#-][^\\r\\n:]*:");
+
+    /**
+     * Active (uncommented) Dependabot {@code github-actions} ecosystem entry, unquoted or quoted.
+     */
+    private static final Pattern GITHUB_ACTIONS_ECOSYSTEM =
+            Pattern.compile("(?m)^\\s*(?:-\\s*)?package-ecosystem\\s*:\\s*(['\"]?)github-actions\\1\\s*(?:#.*)?$");
 
     private final EnableCD.ConfigState state;
 
@@ -78,8 +95,7 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
     private PlainText updateMavenConfig(PlainText mavenConfig) {
         String content = mavenConfig.getText();
 
-        // Check if changelist.format is already present
-        if (content.contains("-Dchangelist.format")) {
+        if (hasChangelistFormat(content)) {
             LOG.debug("maven.config already contains changelist.format, skipping update");
             return mavenConfig;
         }
@@ -88,12 +104,6 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
         // This means the plugin is already fully configured for CD
         if (state.isPomAlreadyUsesCDFormat() && state.isCdWorkflowExists()) {
             LOG.debug("POM already uses CD format and workflow exists. Skipping maven.config update.");
-            return mavenConfig;
-        }
-
-        // Check again if changelist.format is already present (defensive)
-        if (content.contains("-Dchangelist.format")) {
-            LOG.debug("maven.config already contains changelist.format, skipping update");
             return mavenConfig;
         }
 
@@ -110,6 +120,34 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
         return mavenConfig.withText(updatedContent);
     }
 
+    private static boolean hasChangelistFormat(String content) {
+        // Maven configuration contains one argument per line and supports comments and separate option values.
+        Iterator<String> arguments = content.lines()
+                .map(String::trim)
+                .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                .iterator();
+        while (arguments.hasNext()) {
+            String argument = arguments.next();
+            String property;
+            if (argument.equals("-D") || argument.equals("--define")) {
+                if (!arguments.hasNext()) {
+                    continue;
+                }
+                property = arguments.next();
+            } else if (argument.startsWith("-D")) {
+                property = argument.substring(2);
+            } else if (argument.startsWith("--define=")) {
+                property = argument.substring("--define=".length());
+            } else {
+                continue;
+            }
+            if (property.equals("changelist.format") || property.startsWith("changelist.format=")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Update dependabot.yml to add github-actions ecosystem if not present
      */
@@ -117,20 +155,33 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
         String content = dependabot.printAll();
 
         // Check if github-actions is already configured
-        if (content.contains("package-ecosystem: github-actions")
-                || content.contains("package-ecosystem: \"github-actions\"")) {
+        if (GITHUB_ACTIONS_ECOSYSTEM.matcher(content).find()) {
             LOG.debug("dependabot.yml already contains github-actions, skipping update");
             return dependabot;
         }
 
         LOG.debug("Adding github-actions section to dependabot.yml");
 
-        // Append the github-actions template to the content
-        // Note: Keep template formatting intact (don't trim) to preserve YAML indentation
-        String updatedContent = content.trim() + "\n" + EnableCD.DEPENDABOT_UPDATE_TEMPLATE;
+        // Insert inside updates, before any following top-level section such as registries.
+        Matcher updates = UPDATES_SECTION.matcher(content);
+        if (!updates.find()) {
+            LOG.warn("Cannot locate the updates section in dependabot.yml, skipping update");
+            return dependabot;
+        }
+        Matcher nextSection = TOP_LEVEL_KEY.matcher(content);
+        int end = nextSection.find(updates.end()) ? nextSection.start() : content.length();
+
+        // Indent the new entry like the existing entries of updates, which can start at column 0.
+        String template = EnableCD.DEPENDABOT_UPDATE_TEMPLATE;
+        Matcher entry = LIST_ENTRY.matcher(content);
+        if (entry.find(updates.end()) && entry.start() < end) {
+            template = template.indent(entry.group(1).length() - template.indexOf('-'));
+        }
+        String updatedContent = content.substring(0, end).stripTrailing() + "\n" + template + content.substring(end);
 
         // Return as PlainText to ensure the change is recognized by OpenRewrite
         return PlainText.builder()
+                .id(dependabot.getId())
                 .sourcePath(dependabot.getSourcePath())
                 .text(updatedContent)
                 .build();
@@ -142,23 +193,21 @@ public class EnableCDVisitor extends TreeVisitor<Tree, ExecutionContext> {
     private Tree updateReleaseDrafter(Yaml.Documents releaseDrafter, ExecutionContext ctx) {
         String content = releaseDrafter.printAll();
 
-        // Check if templates are present
-        if (!content.contains("name-template:")
-                && !content.contains("tag-template:")
-                && !content.contains("version-template:")) {
+        // Remove the template lines - handle both Unix (\n) and Windows (\r\n) line endings
+        String updatedContent = content.replaceAll("(?m)^\\s*name-template:.*\\R?", "")
+                .replaceAll("(?m)^\\s*tag-template:.*\\R?", "")
+                .replaceAll("(?m)^\\s*version-template:.*\\R?", "");
+
+        if (updatedContent.equals(content)) {
             LOG.debug("release-drafter.yml already cleaned, skipping update");
             return releaseDrafter;
         }
 
         LOG.debug("Removing custom templates from release-drafter.yml for CD compatibility");
 
-        // Remove the template lines - handle both Unix (\n) and Windows (\r\n) line endings
-        String updatedContent = content.replaceAll("(?m)^\\s*name-template:.*\\R?", "")
-                .replaceAll("(?m)^\\s*tag-template:.*\\R?", "")
-                .replaceAll("(?m)^\\s*version-template:.*\\R?", "");
-
         // Return as PlainText to ensure the change is recognized by OpenRewrite
         return PlainText.builder()
+                .id(releaseDrafter.getId())
                 .sourcePath(releaseDrafter.getSourcePath())
                 .text(updatedContent)
                 .build();

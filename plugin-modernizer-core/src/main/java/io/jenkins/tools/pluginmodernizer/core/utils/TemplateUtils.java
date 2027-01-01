@@ -24,8 +24,19 @@ public class TemplateUtils {
      */
     private TemplateUtils() {}
 
+    /**
+     * Remove the built-in recipe package prefix when present.
+     *
+     * @param name fully qualified recipe name
+     * @return the name without the built-in package prefix
+     */
+    public static String shortRecipeName(String name) {
+        String prefix = Settings.RECIPE_FQDN_PREFIX + ".";
+        return name.startsWith(prefix) ? name.substring(prefix.length()) : name;
+    }
+
     private static String getTemplateNameForRecipe(String prefix, Recipe recipe) {
-        String shortName = recipe.getName().replaceAll(Settings.RECIPE_FQDN_PREFIX + ".", "");
+        String shortName = shortRecipeName(recipe.getName());
         return "%s-%s.jte".formatted(prefix, shortName);
     }
 
@@ -115,7 +126,7 @@ public class TemplateUtils {
      * @return True if a title template exists
      */
     private static boolean hasTitleTemplate(Recipe recipe) {
-        String shortName = recipe.getName().replaceAll(Settings.RECIPE_FQDN_PREFIX + ".", "");
+        String shortName = shortRecipeName(recipe.getName());
         TemplateEngine templateEngine = TemplateEngine.createPrecompiled(ContentType.Html);
         return templateEngine.hasTemplate("pr-title-%s.jte".formatted(shortName));
     }
@@ -127,7 +138,7 @@ public class TemplateUtils {
      * @return True if a commit template exists
      */
     private static boolean hasCommitTemplate(Recipe recipe) {
-        String shortName = recipe.getName().replaceAll(Settings.RECIPE_FQDN_PREFIX + ".", "");
+        String shortName = shortRecipeName(recipe.getName());
         TemplateEngine templateEngine = TemplateEngine.createPrecompiled(ContentType.Html);
         return templateEngine.hasTemplate("commit-%s.jte".formatted(shortName));
     }

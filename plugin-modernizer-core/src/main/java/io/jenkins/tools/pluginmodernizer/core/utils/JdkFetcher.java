@@ -28,6 +28,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.compress.archivers.tar.TarConstants;
 import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -130,18 +131,26 @@ public class JdkFetcher {
         LOG.info("Download successful");
 
         LOG.info("Extracting...");
-        Files.createDirectories(extractionDir);
-        String os = getOSName();
-        if (os.contains("windows")) {
-            extractZip(downloadedFile, extractionDir);
-        } else if (os.contains("linux") || os.contains("mac")) {
-            extractTarGz(downloadedFile, extractionDir);
-            LOG.info("Setting executable permissions for files in bin directory");
-            setJavaBinariesPermissions(extractionDir);
-        }
-        if (resolveJdkHome(extractionDir) == null) {
-            FileUtils.deleteDirectory(extractionDir.toFile());
-            throw new IOException("JDK archive extraction did not produce a bin directory under " + extractionDir);
+        // Extract next to the JDK directory and move it into place only once the JDK is complete. A download or
+        // extraction that stops half way must not leave a directory with bin that later runs reuse as a JDK.
+        Path partialDir = extractionDir.resolveSibling(extractionDir.getFileName() + ".partial");
+        FileUtils.deleteDirectory(partialDir.toFile());
+        Files.createDirectories(partialDir);
+        try {
+            String os = getOSName();
+            if (os.contains("windows")) {
+                extractZip(downloadedFile, partialDir);
+            } else if (os.contains("linux") || os.contains("mac")) {
+                extractTarGz(downloadedFile, partialDir);
+                LOG.info("Setting executable permissions for files in bin directory");
+                setJavaBinariesPermissions(partialDir);
+            }
+            if (resolveJdkHome(partialDir) == null) {
+                throw new IOException("JDK archive extraction did not produce a bin directory under " + extractionDir);
+            }
+            Files.move(partialDir, extractionDir);
+        } finally {
+            FileUtils.deleteDirectory(partialDir.toFile());
         }
         LOG.info("Extraction successful");
     }
@@ -378,12 +387,27 @@ public class JdkFetcher {
 
             TarArchiveEntry entry;
             while ((entry = tarStream.getNextEntry()) != null) {
-                if (!entry.isDirectory()) {
-                    extractFile(entry.getName(), tarStream, extractionDir, entry.getMode());
+                if (entry.isDirectory()) {
+                    continue;
                 }
+                if (!isRegularFile(entry)) {
+                    LOG.debug("Skipping non-regular entry in JDK archive: {}", entry.getName());
+                    continue;
+                }
+                extractFile(entry.getName(), tarStream, extractionDir, entry.getMode());
             }
         }
         Files.delete(tarGzFile);
+    }
+
+    /**
+     * Checks whether a tar entry is a regular file.
+     * Unlike {@link TarArchiveEntry#isFile()}, which in Commons Compress also returns {@code true}
+     * for non-directory entries such as symlinks, hard links, and FIFOs, this checks the tar link flag directly.
+     */
+    private static boolean isRegularFile(TarArchiveEntry entry) {
+        byte linkFlag = entry.getLinkFlag();
+        return linkFlag == TarConstants.LF_NORMAL || linkFlag == TarConstants.LF_OLDNORM;
     }
 
     /**
@@ -412,9 +436,16 @@ public class JdkFetcher {
     private void extractFile(String entryName, InputStream inputStream, Path extractionDir, Integer unixMode)
             throws IOException {
         Path entryPath = Paths.get(entryName);
+        if (entryPath.getNameCount() < 2) {
+            throw new IOException("Invalid JDK archive entry path: " + entryName);
+        }
         Path strippedPath = entryPath.subpath(1, entryPath.getNameCount());
 
-        Path filePath = extractionDir.resolve(strippedPath);
+        Path normalizedExtractionDir = extractionDir.toAbsolutePath().normalize();
+        Path filePath = normalizedExtractionDir.resolve(strippedPath).normalize();
+        if (!filePath.startsWith(normalizedExtractionDir) || filePath.equals(normalizedExtractionDir)) {
+            throw new IOException("JDK archive entry escapes target directory: " + entryName);
+        }
         Path parentPath = filePath.getParent();
         if (parentPath != null) {
             Files.createDirectories(parentPath);

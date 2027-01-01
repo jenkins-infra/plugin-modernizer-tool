@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -20,13 +21,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Arrays;
 import java.util.Optional;
+import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
+import org.apache.commons.compress.archivers.tar.TarConstants;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
@@ -37,6 +44,7 @@ public class JdkFetcherTest {
 
     private static final int MODE_FILE_644 = 0100644;
     private static final int MODE_FILE_755 = 0100755;
+    private static final int LARGE_MODULES_SIZE = 512 * 1024;
 
     @TempDir
     private Path tempDir;
@@ -102,6 +110,33 @@ public class JdkFetcherTest {
                 assertThrows(IOException.class, () -> invokeDownloadAndSetupJdk(fetcher, 17, extractionDir));
         assertTrue(error.getMessage().contains("No downloadable JDK release found"), error.getMessage());
         assertFalse(Files.isDirectory(extractionDir), "extraction dir should not be created");
+    }
+
+    @Test
+    void interruptedExtractionIsNotReusedAsJdk() throws Exception {
+        assumePosix();
+        byte[] archive = jdkTarGzWithLargeModules();
+        // Keep bin/java and only part of lib/modules, as when the download is cut off
+        byte[] truncated = Arrays.copyOf(archive, archive.length / 2);
+        Path archives = Files.createDirectories(tempDir.resolve("archives"));
+        AtomicInteger downloads = new AtomicInteger();
+        JdkFetcher fetcher = new JdkFetcher(tempDir) {
+            @Override
+            Path downloadJdk(int jdkVersion) throws IOException {
+                int attempt = downloads.incrementAndGet();
+                Path file = archives.resolve("jdk" + attempt + ".tar.gz");
+                Files.write(file, attempt == 1 ? truncated : archive);
+                return file;
+            }
+        };
+
+        assertThrows(IOException.class, () -> fetcher.getJdkPath(21));
+        assertTrue(fetcher.findCachedJdk(21).isEmpty(), "an incomplete JDK must not be cached");
+        assertFalse(Files.exists(tempDir.resolve(".jdks").resolve("plugin-modernizer-jdk-21.partial")));
+
+        Path jdkHome = fetcher.getJdkPath(21);
+        assertEquals(2, downloads.get());
+        assertEquals(LARGE_MODULES_SIZE, Files.size(jdkHome.resolve("lib").resolve("modules")));
     }
 
     @Test
@@ -199,6 +234,24 @@ public class JdkFetcherTest {
         }
     }
 
+    private static byte[] jdkTarGzWithLargeModules() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(bytes);
+                TarArchiveOutputStream tar = new TarArchiveOutputStream(gzip)) {
+            putFile(tar, "jdk-21/bin/java", "#!/bin/sh", MODE_FILE_755);
+            // Random data does not compress, so lib/modules is most of the archive
+            byte[] modules = new byte[LARGE_MODULES_SIZE];
+            new Random(1).nextBytes(modules);
+            TarArchiveEntry entry = new TarArchiveEntry("jdk-21/lib/modules");
+            entry.setSize(modules.length);
+            entry.setMode(MODE_FILE_644);
+            tar.putArchiveEntry(entry);
+            tar.write(modules);
+            tar.closeArchiveEntry();
+        }
+        return bytes.toByteArray();
+    }
+
     private static void putFile(TarArchiveOutputStream tar, String name, String content, int mode) throws IOException {
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
         TarArchiveEntry entry = new TarArchiveEntry(name);
@@ -224,6 +277,97 @@ public class JdkFetcherTest {
 
     private void invokeExtractTarGz(Path tarGz, Path extractionDir) throws Exception {
         invokePrivate("extractTarGz", tarGz, extractionDir);
+    }
+
+    private void invokeExtractZip(Path zipFile, Path extractionDir) throws Exception {
+        invokePrivate("extractZip", zipFile, extractionDir);
+    }
+
+    @Test
+    void extractTarGzRejectsPathTraversalEntry() throws Exception {
+        Path tarGz = tempDir.resolve("traversal.tar.gz");
+        try (OutputStream fos = Files.newOutputStream(tarGz);
+                GZIPOutputStream gzip = new GZIPOutputStream(fos);
+                TarArchiveOutputStream tar = new TarArchiveOutputStream(gzip)) {
+            putFile(tar, "jdk-17/../../escaped.txt", "bad", MODE_FILE_644);
+        }
+
+        Path extractionDir = tempDir.resolve("extracted-tar");
+        Files.createDirectories(extractionDir);
+
+        IOException error = assertThrows(IOException.class, () -> invokeExtractTarGz(tarGz, extractionDir));
+        assertTrue(error.getMessage().contains("escapes target directory"), error.getMessage());
+        assertFalse(Files.exists(tempDir.resolve("escaped.txt")));
+    }
+
+    @Test
+    void extractZipRejectsPathTraversalEntry() throws Exception {
+        Path zipFile = tempDir.resolve("traversal.zip");
+        try (OutputStream fos = Files.newOutputStream(zipFile);
+                ZipOutputStream zip = new ZipOutputStream(fos)) {
+            zip.putNextEntry(new ZipEntry("jdk-17/../../escaped.txt"));
+            zip.write("bad".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+
+        Path extractionDir = tempDir.resolve("extracted-zip");
+        Files.createDirectories(extractionDir);
+
+        IOException error = assertThrows(IOException.class, () -> invokeExtractZip(zipFile, extractionDir));
+        assertTrue(error.getMessage().contains("escapes target directory"), error.getMessage());
+        assertFalse(Files.exists(tempDir.resolve("escaped.txt")));
+    }
+
+    @Test
+    void extractTarGzRejectsSingleSegmentEntry() throws Exception {
+        Path tarGz = tempDir.resolve("single-segment.tar.gz");
+        try (OutputStream fos = Files.newOutputStream(tarGz);
+                GZIPOutputStream gzip = new GZIPOutputStream(fos);
+                TarArchiveOutputStream tar = new TarArchiveOutputStream(gzip)) {
+            putFile(tar, "README.txt", "top-level", MODE_FILE_644);
+        }
+
+        Path extractionDir = tempDir.resolve("extracted-single");
+        Files.createDirectories(extractionDir);
+
+        IOException error = assertThrows(IOException.class, () -> invokeExtractTarGz(tarGz, extractionDir));
+        assertTrue(error.getMessage().contains("Invalid JDK archive entry path"), error.getMessage());
+    }
+
+    @Test
+    void extractTarGzSkipsNonRegularEntries() throws Exception {
+        Path tarGz = tempDir.resolve("non-regular.tar.gz");
+        try (OutputStream fos = Files.newOutputStream(tarGz);
+                GZIPOutputStream gzip = new GZIPOutputStream(fos);
+                TarArchiveOutputStream tar = new TarArchiveOutputStream(gzip)) {
+            putFile(tar, "jdk-17/legal/java.base/LICENSE", "license text", MODE_FILE_644);
+
+            TarArchiveEntry symlink = new TarArchiveEntry("jdk-17/legal/java.xml/LICENSE", TarConstants.LF_SYMLINK);
+            symlink.setLinkName("../java.base/LICENSE");
+            tar.putArchiveEntry(symlink);
+            tar.closeArchiveEntry();
+
+            TarArchiveEntry hardlink = new TarArchiveEntry("jdk-17/legal/java.sql/LICENSE", TarConstants.LF_LINK);
+            hardlink.setLinkName("jdk-17/legal/java.base/LICENSE");
+            tar.putArchiveEntry(hardlink);
+            tar.closeArchiveEntry();
+
+            TarArchiveEntry fifo = new TarArchiveEntry("jdk-17/tmp/pipe", TarConstants.LF_FIFO);
+            tar.putArchiveEntry(fifo);
+            tar.closeArchiveEntry();
+        }
+
+        Path extractionDir = tempDir.resolve("extracted-non-regular");
+        Files.createDirectories(extractionDir);
+
+        invokeExtractTarGz(tarGz, extractionDir);
+
+        Path realFile = extractionDir.resolve("legal/java.base/LICENSE");
+        assertTrue(Files.exists(realFile));
+        assertEquals("license text", Files.readString(realFile, StandardCharsets.UTF_8));
+        assertFalse(Files.exists(extractionDir.resolve("legal/java.xml/LICENSE")));
+        assertFalse(Files.exists(extractionDir.resolve("legal/java.sql/LICENSE")));
+        assertFalse(Files.exists(extractionDir.resolve("tmp/pipe")));
     }
 
     private void invokeSetJavaBinariesPermissions(Path jdkPath) throws Exception {

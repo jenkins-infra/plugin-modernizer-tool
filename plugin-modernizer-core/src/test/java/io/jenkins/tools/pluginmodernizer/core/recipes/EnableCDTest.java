@@ -9,6 +9,8 @@ import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.test.RewriteTest;
 
 /**
@@ -16,6 +18,38 @@ import org.openrewrite.test.RewriteTest;
  */
 @Execution(ExecutionMode.CONCURRENT)
 class EnableCDTest implements RewriteTest {
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "# Example: -Dchangelist.format=%d.v%s",
+                "-Dchangelist.format.backup=previous",
+                "-Dexample=-Dchangelist.format"
+            })
+    void shouldAddChangelistFormatWhenOnlyMentioned(String config) {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                text(
+                        config,
+                        config + "\n-Dchangelist.format=%d.v%s",
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "-Dchangelist.format=%d.v%s",
+                "-Dchangelist.format=%d.custom.%s",
+                "--define=changelist.format=%d.custom.%s",
+                "-D\nchangelist.format=%d.custom.%s",
+                "--define\nchangelist.format=%d.custom.%s",
+                "# Example\n-Dchangelist.format=%d.v%s\n-Dexample=retained"
+            })
+    void shouldPreserveActiveChangelistFormat(String config) {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                text(config, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())));
+    }
 
     private static final String EXPECTED_CD_WORKFLOW = """
         # Note: additional setup is required, see https://www.jenkins.io/redirect/continuous-delivery-of-plugins
@@ -545,6 +579,96 @@ class EnableCDTest implements RewriteTest {
     }
 
     @Test
+    void shouldAddGithubActionsBeforeTopLevelRegistries() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        registries: [internal]
+                        schedule:
+                          interval: weekly
+                    registries:
+                      internal:
+                        type: maven-repository
+                        url: https://example.org/maven
+                    """, """
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        registries: [internal]
+                        schedule:
+                          interval: weekly
+                      - package-ecosystem: github-actions
+                        directory: /
+                        schedule:
+                          interval: monthly
+                    registries:
+                      internal:
+                        type: maven-repository
+                        url: https://example.org/maven
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
+    }
+
+    @Test
+    void shouldAddGithubActionsToDependabotEntriesAtColumnZero() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                    - package-ecosystem: maven
+                      directory: /
+                      schedule:
+                        interval: monthly
+                    """, """
+                    version: 2
+                    updates:
+                    - package-ecosystem: maven
+                      directory: /
+                      schedule:
+                        interval: monthly
+                    - package-ecosystem: github-actions
+                      directory: /
+                      schedule:
+                        interval: monthly
+
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
+    }
+
+    @Test
+    void shouldAddGithubActionsToIndentedDependabotEntries() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        schedule:
+                          interval: monthly
+                    """, """
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        schedule:
+                          interval: monthly
+                      - package-ecosystem: github-actions
+                        directory: /
+                        schedule:
+                          interval: monthly
+
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
+    }
+
+    @Test
     void shouldConvertRevisionChangelistToChangelist() {
         rewriteRun(
                 spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
@@ -707,5 +831,89 @@ class EnableCDTest implements RewriteTest {
                     """),
                 text(null, "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
                 yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+    }
+
+    @Test
+    void shouldRemoveTemplatesFromReleaseDrafterPreservingFileIdentity() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    name-template: '$RESOLVED_VERSION'
+                    tag-template: '$RESOLVED_VERSION'
+                    version-template: '$MAJOR.$MINOR.$PATCH'
+                    categories:
+                      - title: '🚀 New features and improvements'
+                        labels:
+                          - 'enhancement'
+                    """, """
+                    categories:
+                      - title: '🚀 New features and improvements'
+                        labels:
+                          - 'enhancement'
+                    """, spec -> spec.path(ArchetypeCommonFile.RELEASE_DRAFTER.getPath())));
+    }
+
+    @Test
+    void shouldNotModifyReleaseDrafterWhenTemplatesAreOnlyInComments() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    # name-template: '$RESOLVED_VERSION'
+                    # tag-template: '$RESOLVED_VERSION'
+                    categories:
+                      - title: 'Bug fixes'
+                        labels:
+                          - 'bug'
+                    """, spec -> spec.path(ArchetypeCommonFile.RELEASE_DRAFTER.getPath())));
+    }
+
+    @Test
+    void shouldNotDuplicateSingleQuotedGithubActionsInDependabot() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                      - package-ecosystem: 'maven'
+                        directory: '/'
+                        schedule:
+                          interval: 'monthly'
+                      - package-ecosystem: 'github-actions'
+                        directory: '/'
+                        schedule:
+                          interval: 'monthly'
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
+    }
+
+    @Test
+    void shouldAddGithubActionsWhenOnlyCommentedOutInDependabot() {
+        rewriteRun(
+                spec -> spec.recipe(new EnableCD()),
+                // language=yaml
+                yaml("""
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        schedule:
+                          interval: monthly
+                      # - package-ecosystem: github-actions
+                    """, """
+                    version: 2
+                    updates:
+                      - package-ecosystem: maven
+                        directory: /
+                        schedule:
+                          interval: monthly
+                      # - package-ecosystem: github-actions
+                      - package-ecosystem: github-actions
+                        directory: /
+                        schedule:
+                          interval: monthly
+
+                    """, spec -> spec.path(ArchetypeCommonFile.DEPENDABOT.getPath())));
     }
 }

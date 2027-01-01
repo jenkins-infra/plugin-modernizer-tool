@@ -1,16 +1,23 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.java.Assertions.srcMainJava;
 import static org.openrewrite.java.Assertions.srcTestJava;
 import static org.openrewrite.maven.Assertions.pomXml;
 
+import io.jenkins.tools.pluginmodernizer.core.model.DetachedPlugins;
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -24,13 +31,30 @@ import org.slf4j.LoggerFactory;
 /**
  * Test for {@link AddDetachedPluginDependency}.
  */
-@Execution(ExecutionMode.CONCURRENT)
+@Isolated
+@Execution(ExecutionMode.SAME_THREAD)
 public class AddDetachedPluginDependencyTest implements RewriteTest {
 
     /**
      * LOGGER.
      */
     private static final Logger LOG = LoggerFactory.getLogger(AddDetachedPluginDependencyTest.class);
+
+    @Test
+    void resolvesPluginIdsInTurkishLocale() {
+        Locale original = Locale.getDefault();
+        Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+        Locale format = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertEquals(DetachedPlugins.JUNIT, AddDetachedPluginDependency.detachedPlugin("junit"));
+            assertEquals(DetachedPlugins.MATRIX_AUTH, AddDetachedPluginDependency.detachedPlugin("matrix-auth"));
+        } finally {
+            Locale.setDefault(original);
+            Locale.setDefault(Locale.Category.DISPLAY, display);
+            Locale.setDefault(Locale.Category.FORMAT, format);
+        }
+    }
 
     @ParameterizedTest
     @CsvSource({
@@ -86,12 +110,14 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
     private static Set<String> detect(String importedClass) {
         ExecutionContext ctx = new InMemoryExecutionContext();
         AddDetachedPluginDependency recipe = new AddDetachedPluginDependency("2.440.3");
-        Set<String> detected = recipe.getInitialValue(ctx);
+        Map<Path, Set<String>> detected = recipe.getInitialValue(ctx);
         JavaParser.fromJavaVersion()
                 .build()
                 .parse(ctx, "import " + importedClass + ";\nclass Usage {}")
                 .forEach(source -> recipe.getScanner(detected).visit(source, ctx));
-        return detected;
+        Set<String> result = new HashSet<>();
+        detected.values().forEach(result::addAll);
+        return result;
     }
 
     @Test
@@ -825,5 +851,77 @@ public class AddDetachedPluginDependencyTest implements RewriteTest {
                     }
                 }
                 """)));
+    }
+
+    @Test
+    void addsDependencyOnlyToUsingModuleAndNotAggregator() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new AddDetachedPluginDependency("2.440.3")),
+                pomXml("""
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>parent</artifactId>
+                          <version>1.0.0</version>
+                          <packaging>pom</packaging>
+                        </project>
+                        """, spec -> spec.path("pom.xml")),
+                pomXml("""
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>plugin</artifactId>
+                          <version>1.0.0</version>
+                          <repositories>
+                            <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </repository>
+                          </repositories>
+                          <pluginRepositories>
+                            <pluginRepository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </pluginRepository>
+                          </pluginRepositories>
+                        </project>
+                        """, """
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>example</groupId>
+                          <artifactId>plugin</artifactId>
+                          <version>1.0.0</version>
+                          <dependencies>
+                            <dependency>
+                              <groupId>org.jenkins-ci.plugins</groupId>
+                              <artifactId>mailer</artifactId>
+                              <version>RELEASE</version>
+                            </dependency>
+                          </dependencies>
+                          <repositories>
+                            <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </repository>
+                          </repositories>
+                          <pluginRepositories>
+                            <pluginRepository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </pluginRepository>
+                          </pluginRepositories>
+                        </project>
+                        """, spec -> spec.path("src/plugin/pom.xml")),
+                java("""
+                        package example;
+
+                        import hudson.tasks.Mailer;
+
+                        class UsesMailer {
+                            Mailer mailer;
+                        }
+                        """, spec -> spec.path("src/plugin/src/main/java/example/UsesMailer.java")),
+                srcTestJava(java("package hudson.tasks; public class Mailer {}")));
     }
 }

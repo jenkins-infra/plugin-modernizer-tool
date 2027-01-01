@@ -1,7 +1,9 @@
 package io.jenkins.tools.pluginmodernizer.core.github;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,6 +13,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -22,6 +25,7 @@ import com.google.inject.Guice;
 import io.jenkins.tools.pluginmodernizer.core.GuiceModule;
 import io.jenkins.tools.pluginmodernizer.core.config.Config;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
+import io.jenkins.tools.pluginmodernizer.core.model.DiffStats;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
@@ -31,12 +35,22 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import org.eclipse.jgit.api.CloneCommand;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.ResetCommand;
+import org.eclipse.jgit.dircache.DirCache;
+import org.eclipse.jgit.dircache.DirCacheEditor;
+import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.lib.FileMode;
+import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.StoredConfig;
 import org.eclipse.jgit.transport.CredentialsProvider;
+import org.eclipse.jgit.transport.RefSpec;
+import org.eclipse.jgit.transport.URIish;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -79,6 +93,9 @@ public class GHServiceTest {
 
     @TempDir
     private Path sshDir;
+
+    @TempDir
+    private Path remoteDir;
 
     /**
      * Tested instance
@@ -806,6 +823,37 @@ public class GHServiceTest {
     }
 
     @Test
+    public void shouldNotDeleteForkWhenPullRequestCheckFails() throws Exception {
+
+        // Mock
+        doReturn("fake-owner").when(config).getGithubOwner();
+        GHRepository repository = Mockito.mock(GHRepository.class);
+        GHRepository fork = Mockito.mock(GHRepository.class);
+        GHMyself myself = Mockito.mock(GHMyself.class);
+        GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
+
+        // Only reached if the fork is about to be deleted
+        lenient().doReturn(true).when(fork).isFork();
+        lenient().doReturn("fake-owner").when(fork).getOwnerName();
+        lenient().doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
+        doReturn("fake-repo").when(plugin).getRepositoryName();
+        doReturn(myself).when(github).getMyself();
+        doReturn(fork).when(myself).getRepository(eq("fake-repo"));
+        doReturn(repository).when(plugin).getRemoteRepository(eq(service));
+        doReturn(fork).when(plugin).getRemoteForkRepository(eq(service));
+        doReturn(prQuery).when(repository).queryPullRequests();
+        doReturn(prQuery).when(prQuery).state(eq(GHIssueState.OPEN));
+        doReturn(prQueryList).when(prQuery).list();
+        doThrow(new IOException("timeout")).when(prQueryList).toList();
+
+        // Test
+        service.deleteFork(plugin);
+        verify(fork, never()).delete();
+        verify(plugin).raiseLastError();
+    }
+
+    @Test
     public void shouldNotDeleteRepoIfNotAFork() throws Exception {
 
         // Mock
@@ -1257,6 +1305,54 @@ public class GHServiceTest {
     }
 
     @Test
+    public void shouldFailWhenPushIsRejected() throws Exception {
+        // The remote refuses the update, like GitHub does for a workflow file without the workflow scope
+        try (Git remote =
+                Git.init().setBare(true).setDirectory(remoteDir.toFile()).call()) {
+            StoredConfig remoteConfig = remote.getRepository().getConfig();
+            remoteConfig.setBoolean("receive", null, "denynonfastforwards", true);
+            remoteConfig.save();
+        }
+        String branch = "plugin-modernizer/recipe1";
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            git.remoteAdd()
+                    .setName("origin")
+                    .setUri(new URIish(remoteDir.toUri().toString()))
+                    .call();
+            Files.writeString(pluginDir.resolve("a.txt"), "a");
+            git.add().addFilepattern(".").call();
+            git.commit().setMessage("initial").setSign(false).call();
+            // Branch of an earlier run is on the remote
+            git.checkout().setCreateBranch(true).setName(branch).call();
+            Files.writeString(pluginDir.resolve("a.txt"), "old");
+            git.commit().setAll(true).setMessage("old run").setSign(false).call();
+            git.push()
+                    .setRemote("origin")
+                    .setRefSpecs(new RefSpec(branch + ":" + branch))
+                    .call();
+            // The new run starts again from main
+            git.reset().setMode(ResetCommand.ResetType.HARD).setRef("main").call();
+            Files.writeString(pluginDir.resolve("a.txt"), "new");
+            git.commit().setAll(true).setMessage("new run").setSign(false).call();
+        }
+
+        Recipe recipe = Mockito.mock(Recipe.class);
+        doReturn(recipe).when(config).getRecipe();
+        doReturn("recipe1").when(recipe).getName();
+        doReturn(true).when(plugin).hasCommits();
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+        doThrow(new PluginProcessingException("rejected", plugin)).when(plugin).raiseLastError();
+
+        assertThrows(PluginProcessingException.class, () -> service.pushChanges(plugin, RepoType.PLUGIN));
+
+        verify(plugin).addError(anyString());
+        verify(plugin, never()).withChangesPushed();
+    }
+
+    @Test
     public void testCreatePullRequest_SkippedIfDuplicateExists() throws Exception {
         // Mocks
         Recipe recipe = Mockito.mock(Recipe.class);
@@ -1291,6 +1387,75 @@ public class GHServiceTest {
         // Verify createPullRequest is NOT called
         verify(repository, never())
                 .createPullRequest(anyString(), anyString(), anyString(), anyString(), anyBoolean(), anyBoolean());
+    }
+
+    @Test
+    public void shouldNotPushOverOpenPullRequestWithSkipStrategy() throws Exception {
+        // Mocks
+        Recipe recipe = Mockito.mock(Recipe.class);
+        GHRepository repository = Mockito.mock(GHRepository.class);
+        GHPullRequest existingPr = Mockito.mock(GHPullRequest.class);
+        GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
+
+        doReturn(recipe).when(config).getRecipe();
+        doReturn("recipe1").when(recipe).getName();
+        doReturn("test").when(config).getGithubOwner();
+        doReturn("main").when(repository).getDefaultBranch();
+        doReturn(true).when(plugin).hasCommits();
+        doReturn(repository).when(plugin).getRemoteRepository(eq(service));
+        doReturn(Config.DuplicatePrStrategy.SKIP).when(config).getDuplicatePrStrategy();
+
+        // An open PR already uses the branch
+        doReturn(prQuery).when(repository).queryPullRequests();
+        doReturn(prQuery).when(prQuery).state(eq(GHIssueState.OPEN));
+        doReturn(prQuery).when(prQuery).head(any());
+        doReturn(prQuery).when(prQuery).base(any());
+        doReturn(prQueryList).when(prQuery).list();
+        doReturn(List.of(existingPr)).when(prQueryList).toList();
+        doReturn(URI.create("https://github.com/owner/repo/pull/123").toURL())
+                .when(existingPr)
+                .getHtmlUrl();
+
+        // Test
+        service.pushChanges(plugin, RepoType.PLUGIN);
+
+        // The branch is not pushed, so the PR keeps its commits
+        verify(prQuery).head(eq("test:plugin-modernizer/recipe1"));
+        verify(plugin, never()).addError(anyString(), any(Exception.class));
+        verify(plugin, never()).withChangesPushed();
+    }
+
+    @Test
+    public void shouldNotPushWhenOpenPullRequestCheckFailsWithSkipStrategy() throws Exception {
+        // Mocks
+        Recipe recipe = Mockito.mock(Recipe.class);
+        GHRepository repository = Mockito.mock(GHRepository.class);
+        GHPullRequestQueryBuilder prQuery = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
+
+        doReturn(recipe).when(config).getRecipe();
+        doReturn("recipe1").when(recipe).getName();
+        doReturn("test").when(config).getGithubOwner();
+        doReturn("main").when(repository).getDefaultBranch();
+        doReturn(true).when(plugin).hasCommits();
+        doReturn(repository).when(plugin).getRemoteRepository(eq(service));
+        doReturn(Config.DuplicatePrStrategy.SKIP).when(config).getDuplicatePrStrategy();
+
+        // GitHub cannot be queried for open PRs
+        doReturn(prQuery).when(repository).queryPullRequests();
+        doReturn(prQuery).when(prQuery).state(eq(GHIssueState.OPEN));
+        doReturn(prQuery).when(prQuery).head(any());
+        doReturn(prQuery).when(prQuery).base(any());
+        doReturn(prQueryList).when(prQuery).list();
+        doThrow(new IOException("GitHub unavailable")).when(prQueryList).toList();
+
+        // Test
+        service.pushChanges(plugin, RepoType.PLUGIN);
+
+        // The push is not attempted, since an open PR could be overwritten
+        verify(plugin).addError(eq("Failed to check for an open pull request before pushing"), any(IOException.class));
+        verify(plugin, never()).withChangesPushed();
     }
 
     @Test
@@ -1355,5 +1520,206 @@ public class GHServiceTest {
         service.sync(plugin, RepoType.PLUGIN);
 
         verify(plugin, never()).addError(anyString(), any(Exception.class));
+    }
+
+    @Test
+    public void shouldGetDiffStatsInDryRunWithUntrackedFilesUsingLocalRepository() throws Exception {
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Path pom = pluginDir.resolve("pom.xml");
+            Files.writeString(pom, "<project>\n  <name>test</name>\n</project>\n");
+            git.add().addFilepattern("pom.xml").call();
+            git.commit()
+                    .setMessage("Initial commit")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+
+            // Modify tracked file (+1 addition, -1 deletion)
+            Files.writeString(pom, "<project>\n  <name>updated</name>\n</project>\n");
+            // Create untracked files (+3 and +2 additions)
+            Files.writeString(pluginDir.resolve("Jenkinsfile"), "buildPlugin(\n  useContainerAgent: true\n)\n");
+            Path githubDir = pluginDir.resolve(".github");
+            Files.createDirectories(githubDir);
+            Files.writeString(githubDir.resolve("CODEOWNERS"), "* @org/team\n# comment\n");
+        }
+
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+
+        DiffStats stats = service.getDiffStats(plugin, true);
+
+        assertNotNull(stats);
+        assertEquals(6, stats.additions());
+        assertEquals(1, stats.deletions());
+        assertEquals(3, stats.changedFiles());
+    }
+
+    @Test
+    public void shouldGetDiffStatsFallbackToCachePathWhenLocalRepositoryIsNull() throws Exception {
+        Path cacheSources = pluginDir.resolve("test-plugin").resolve("sources");
+        Files.createDirectories(cacheSources);
+        try (Git git = Git.init()
+                .setDirectory(cacheSources.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Path readme = cacheSources.resolve("README.md");
+            Files.writeString(readme, "line1\n");
+            git.add().addFilepattern("README.md").call();
+            git.commit()
+                    .setMessage("Initial commit")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+
+            Files.writeString(readme, "line1\nline2\n");
+        }
+
+        doReturn(null).when(plugin).getLocalRepository();
+        doReturn("test-plugin").when(plugin).getName();
+        doReturn(pluginDir).when(config).getCachePath();
+
+        DiffStats stats = service.getDiffStats(plugin, true);
+
+        assertNotNull(stats);
+        assertEquals(1, stats.additions());
+        assertEquals(0, stats.deletions());
+        assertEquals(1, stats.changedFiles());
+    }
+
+    @Test
+    public void shouldGetDiffStatsNonDryRunWithSubmodule() throws Exception {
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Path readme = pluginDir.resolve("README.md");
+            Files.writeString(readme, "hello\n");
+            git.add().addFilepattern("README.md").call();
+            git.commit()
+                    .setMessage("Initial commit")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+
+            git.checkout().setCreateBranch(true).setName("modernize").call();
+            Files.writeString(readme, "hello\nworld\n");
+            git.add().addFilepattern("README.md").call();
+
+            // Add a gitlink (submodule) entry pointing to an external commit not in this repo's object db
+            DirCache dirCache = git.getRepository().lockDirCache();
+            DirCacheEditor editor = dirCache.editor();
+            editor.add(new DirCacheEditor.PathEdit("submodule-dir") {
+                @Override
+                public void apply(DirCacheEntry ent) {
+                    ent.setFileMode(FileMode.GITLINK);
+                    ent.setObjectId(ObjectId.fromString("1234567890abcdef1234567890abcdef12345678"));
+                }
+            });
+            editor.commit();
+
+            git.commit()
+                    .setMessage("Update readme and submodule")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+        }
+
+        GHRepository remoteRepo = Mockito.mock(GHRepository.class);
+        doReturn("main").when(remoteRepo).getDefaultBranch();
+        doReturn(remoteRepo).when(plugin).getRemoteRepository(service);
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+
+        DiffStats stats = service.getDiffStats(plugin, false);
+
+        assertNotNull(stats);
+        assertEquals(2, stats.additions());
+        assertEquals(0, stats.deletions());
+        assertEquals(2, stats.changedFiles());
+    }
+
+    @Test
+    public void shouldSkipMissingObjectInNonDryRunDiffStats() throws Exception {
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Path readme = pluginDir.resolve("README.md");
+            Files.writeString(readme, "hello\n");
+            git.add().addFilepattern("README.md").call();
+            git.commit()
+                    .setMessage("Initial commit")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+
+            git.checkout().setCreateBranch(true).setName("modernize").call();
+            Files.writeString(readme, "hello\nworld\n");
+            git.add().addFilepattern("README.md").call();
+
+            // Add an entry pointing to a missing object not in this repo's object db
+            DirCache dirCache = git.getRepository().lockDirCache();
+            DirCacheEditor editor = dirCache.editor();
+            editor.add(new DirCacheEditor.PathEdit("missing-object-file") {
+                @Override
+                public void apply(DirCacheEntry ent) {
+                    ent.setFileMode(FileMode.REGULAR_FILE);
+                    ent.setObjectId(ObjectId.fromString("1234567890abcdef1234567890abcdef12345678"));
+                }
+            });
+            editor.commit();
+
+            git.commit()
+                    .setMessage("Update readme with missing object")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+        }
+
+        GHRepository remoteRepo = Mockito.mock(GHRepository.class);
+        doReturn("main").when(remoteRepo).getDefaultBranch();
+        doReturn(remoteRepo).when(plugin).getRemoteRepository(service);
+        doReturn(pluginDir).when(plugin).getLocalRepository();
+
+        DiffStats stats = service.getDiffStats(plugin, false);
+
+        assertNotNull(stats);
+        assertEquals(1, stats.additions());
+        assertEquals(0, stats.deletions());
+        assertEquals(1, stats.changedFiles());
+    }
+
+    @Test
+    public void shouldGetDiffStatsForLocalMultiModulePlugin() throws Exception {
+        Path hpiModule = pluginDir.resolve("my-plugin-hpi");
+        Files.createDirectories(hpiModule);
+        try (Git git = Git.init()
+                .setDirectory(pluginDir.toFile())
+                .setInitialBranch("main")
+                .call()) {
+            Path rootPom = pluginDir.resolve("pom.xml");
+            Files.writeString(rootPom, "<project><packaging>pom</packaging></project>\n");
+            Path modulePom = hpiModule.resolve("pom.xml");
+            Files.writeString(modulePom, "<project><packaging>hpi</packaging></project>\n");
+            git.add().addFilepattern(".").call();
+            git.commit()
+                    .setMessage("Initial commit")
+                    .setAuthor("Test", "test@example.com")
+                    .setSign(false)
+                    .call();
+
+            Files.writeString(modulePom, "<project><packaging>hpi</packaging><version>1.0</version></project>\n");
+        }
+
+        // Simulate Plugin.adjustForMultiModule() rewriting localRepository to the hpi submodule
+        doReturn(hpiModule).when(plugin).getLocalRepository();
+
+        DiffStats stats = service.getDiffStats(plugin, true);
+
+        assertNotNull(stats);
+        assertEquals(1, stats.additions());
+        assertEquals(1, stats.deletions());
+        assertEquals(1, stats.changedFiles());
     }
 }

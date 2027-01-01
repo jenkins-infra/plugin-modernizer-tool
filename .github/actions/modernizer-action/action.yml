@@ -25,7 +25,7 @@ runs:
   using: "composite"
   steps:
     - name: Setup Maven Action
-      uses: s4u/setup-maven-action@fe9761bbfce7135fe7120515f2cf1d98b8dc668a # v1.23.0
+      uses: s4u/setup-maven-action@29e36362a78c7b97abb9aa8ee8f0d04a00c3d931 # v1.24.0
       with:
         java-distribution: 'temurin'
         java-version: 25
@@ -42,7 +42,11 @@ runs:
         else
           API_URL="https://api.github.com/repos/jenkins-infra/plugin-modernizer-tool/releases/tags/${{ inputs.version }}"
         fi
-        JAR_URL=$(curl -s $API_URL | grep "browser_download_url" | grep ".jar" | head -n 1 | cut -d '"' -f 4)
+        JAR_URL=$(curl -fsSL $API_URL | grep "browser_download_url" | grep ".jar" | head -n 1 | cut -d '"' -f 4 || true)
+        if [ -z "$JAR_URL" ]; then
+          echo "::error::No jar found in the release at $API_URL"
+          exit 1
+        fi
         curl -L -o plugin-modernizer.jar $JAR_URL
 
     - name: Setting Maven Repository

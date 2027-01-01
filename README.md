@@ -200,11 +200,15 @@ git config commit.gpgsign true
 
 # Subcommands
 
-- `validate`: Validate the configuration and environment variables (work in progress)
+- `validate / doctor`: Validate the configuration, Java, Maven, GitHub and the cache
+- `status`: Show the health score and the open pull requests of plugins
 - `run`: Run the modernization process
 - `dry-run`: Run the modernization process in dry-run mode without forking or pushing changes
 - `build-metadata / fetch-metadata`: Collect metadata for the given plugin and have them on the local cache
 - `recipes`: List available recipes
+- `cleanup`: Clean up the local cache data
+- `interactive`: Start the interactive terminal UI (experimental)
+- `version`: Display version information
 
 # Auto completion
 
@@ -265,7 +269,7 @@ Picocli's generated script includes the compatibility setup needed to load Bash-
 
 # Run option
 
-- `--plugins`: (optional) Name(s) of plugin directory cloned inside the `test-plugins` directory.
+- `--plugins`: (optional) Comma-separated list of plugin artifact IDs (see [Plugin option](#plugin-option)).
 
 
 - `--plugin-file`: (optional) Path to the text file that contains a list of plugins. (see example [plugin file](docs/example-plugins.txt))
@@ -293,7 +297,7 @@ Picocli's generated script includes the compatibility setup needed to load Bash-
 - `--jenkins-plugins-stats-installations-url` (optional) Set the URL for the Jenkins Plugins Stats installations API. If not set via CLI option or environment variable, will default to url in [properties file](plugin-modernizer-core/src/main/resources/urls.properties)
 
 
-- `--plugin-health-score-url` (optional) Set the URL for the Plugin Health Score API. If not set via CLI option or environment variable, will default to https://plugin-health.jenkins.io/api/scores
+- `--plugin-health-score` (optional) Set the URL for the Plugin Health Score API. If not set via CLI option or environment variable, will default to https://plugin-health.jenkins.io/api/scores
 
 
 - `--github-api-url` (optional) Set the URL for the GitHub API. If not set via CLI option or environment variable, will default to `https://api.github.com`. Automatically set if `GH_HOST` environment variable is set.
@@ -308,10 +312,10 @@ Plugins can be passed to the CLI tool in two ways:
 
 ### Plugin option
 
-Pass the plugin names directly using the `-p` or `--plugins option`. The expected input format for plugins is `artifact ID`.
+Pass the plugin names directly using the `--plugins` option. The expected input format for plugins is `artifact ID`.
 
 ```shell
-plugin-modernizer --plugins git,git-client,jobcacher --recipe AddPluginsBom
+plugin-modernizer run --plugins git,git-client,jobcacher --recipe AddPluginsBom
 ```
 Here, `git`, `git-client`, and `jobcacher` are plugin artifact IDs (also known as plugin names), while `AddPluginsBom` is a recipe name. For more details about available recipes, refer to the [recipes.yml](plugin-modernizer-core/src/main/resources/META-INF/rewrite/recipes.yml) file or run `plugin-modernizer recipes`.
 
@@ -364,7 +368,9 @@ This command will allow modernization and metadata collection for the deprecated
 plugin-modernizer dry-run --plugins git,git-client,jobcacher --recipe AddPluginsBom
 ```
 
-The above command generates patch files instead of applying changes directly. These patch files are saved in `/target/rewrite/rewrite.patch` inside each plugin directory. No pull requests will be created.
+The above command applies the changes to the local clone of each plugin, in `<cache-path>/<plugin>/sources`, without committing them. No pull requests will be created.
+
+With `--plugin-path`, the changes are made directly in that directory.
 
 > [!Note]
 > Enable dry-run to avoid opening pull requests in the remote repositories.
@@ -390,7 +396,7 @@ docker run \
   -e GH_OWNER=${GH_OWNER} \
   -v $(pwd)/plugins.txt:/plugins.txt \
   ghcr.io/jenkins-infra/plugin-modernizer-tool:main \
-  --plugin-file /plugins.txt --recipe AddCodeOwner
+  run --plugin-file /plugins.txt --recipe AddCodeOwner
 ```
 
 ### Explanation
@@ -399,8 +405,9 @@ docker run \
 - `-e GH_OWNER=${GH_OWNER}`: Passes the GitHub owner as an environment variable.
 - `-v $(pwd)/plugins.txt:/plugins.txt`: Mounts the plugins.txt file from the current directory to the Docker container.
 - `ghcr.io/jenkins-infra/plugin-modernizer-tool:main`: Specifies the Docker image to use.
+- `run`: Runs the modernization process.
 - `--plugin-file /plugins.txt`: Specifies the path to the plugin file inside the Docker container.
-- `--recipe AddPluginsBom,`: Specifies the recipe to apply.
+- `--recipe AddCodeOwner`: Specifies the recipe to apply.
 
 This command will run the Plugin Modernizer Tool inside the Docker container using the specified environment variables and plugin file.
 

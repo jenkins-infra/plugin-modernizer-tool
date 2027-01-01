@@ -13,8 +13,11 @@ import io.jenkins.tools.pluginmodernizer.core.extractor.PluginMetadata;
 import io.jenkins.tools.pluginmodernizer.core.impl.CacheManager;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.utils.JsonUtils;
+import io.jenkins.tools.pluginmodernizer.core.utils.LineOutputStream;
 import java.io.File;
 import java.io.FileWriter;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -23,14 +26,12 @@ import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.Security;
 import java.util.List;
-import java.util.Properties;
 import java.util.stream.Stream;
 import org.apache.commons.io.FileUtils;
-import org.apache.maven.shared.invoker.DefaultInvocationRequest;
-import org.apache.maven.shared.invoker.DefaultInvoker;
-import org.apache.maven.shared.invoker.InvocationRequest;
-import org.apache.maven.shared.invoker.InvocationResult;
-import org.apache.maven.shared.invoker.Invoker;
+import org.apache.maven.executor.Executor;
+import org.apache.maven.executor.ExecutorRequest;
+import org.apache.maven.executor.ExecutorResult;
+import org.apache.maven.executor.forked.ForkedMavenExecutor;
 import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
 import org.eclipse.jgit.api.Git;
 import org.junit.jupiter.api.Tag;
@@ -139,21 +140,21 @@ public class CommandLineITCase {
     @Execution(ExecutionMode.CONCURRENT)
     public void testVersion() throws Exception {
         Path logFile = setupLogs("testVersion");
-        Invoker invoker = buildInvoker();
-        InvocationResult result1 = invoker.execute(buildRequest("--version", logFile));
+        Executor executor = buildExecutor();
+        ExecutorResult result1 = executor.execute(buildRequest("--version", logFile));
         assertAll(
-                () -> assertEquals(0, result1.getExitCode()),
+                () -> assertEquals(0, result1.exitCode().orElseThrow()),
                 () -> assertTrue(Files.readAllLines(logFile).stream()
                         .anyMatch(line -> line.matches("plugin modernizer ([a-zA-Z0-9.\\-_]+) (.*)"))));
 
-        InvocationResult result2 = invoker.execute(buildRequest("version", logFile));
+        ExecutorResult result2 = executor.execute(buildRequest("version", logFile));
         assertAll(
-                () -> assertEquals(0, result2.getExitCode()),
+                () -> assertEquals(0, result2.exitCode().orElseThrow()),
                 () -> assertTrue(Files.readAllLines(logFile).stream()
                         .anyMatch(line -> line.matches("plugin modernizer ([a-zA-Z0-9.\\-_]+) (.*)"))));
-        InvocationResult result3 = invoker.execute(buildRequest("version --short", logFile));
+        ExecutorResult result3 = executor.execute(buildRequest("version --short", logFile));
         assertAll(
-                () -> assertEquals(0, result3.getExitCode()),
+                () -> assertEquals(0, result3.exitCode().orElseThrow()),
                 () -> assertTrue(Files.readAllLines(logFile).stream()
                         .anyMatch(line -> line.matches("(.*)\\s*[a-zA-Z0-9.\\-_]+\\s*"))));
     }
@@ -163,11 +164,11 @@ public class CommandLineITCase {
     @Execution(ExecutionMode.CONCURRENT)
     public void testHelp() throws Exception {
         Path logFile = setupLogs("testHelp");
-        Invoker invoker = buildInvoker();
-        InvocationRequest request = buildRequest("--help", logFile);
-        InvocationResult result = invoker.execute(request);
+        Executor executor = buildExecutor();
+        ExecutorRequest request = buildRequest("--help", logFile);
+        ExecutorResult result = executor.execute(request);
         assertAll(
-                () -> assertEquals(0, result.getExitCode()),
+                () -> assertEquals(0, result.exitCode().orElseThrow()),
                 () -> assertTrue(Files.readAllLines(logFile).stream()
                         .anyMatch(
                                 line -> line.matches("Usage:") || line.matches("plugin-modernizer (.*) COMMAND(.*)"))));
@@ -177,15 +178,15 @@ public class CommandLineITCase {
     @Tag("Slow")
     @Execution(ExecutionMode.CONCURRENT)
     public void testSubcommandHelp() throws Exception {
-        Invoker invoker = buildInvoker();
+        Executor executor = buildExecutor();
 
         // Test --help on all subcommands
         for (String subcommand :
                 List.of("validate", "run", "dry-run", "cleanup", "recipes", "build-metadata", "version")) {
             Path logFile = setupLogs("testSubcommandHelp-" + subcommand);
-            InvocationResult result = invoker.execute(buildRequest(subcommand + " --help", logFile));
+            ExecutorResult result = executor.execute(buildRequest(subcommand + " --help", logFile));
             assertAll(
-                    () -> assertEquals(0, result.getExitCode(), subcommand + " --help should exit 0"),
+                    () -> assertEquals(0, result.exitCode().orElseThrow(), subcommand + " --help should exit 0"),
                     () -> assertTrue(
                             Files.readAllLines(logFile).stream()
                                     .anyMatch(line -> line.contains("Usage:")
@@ -195,8 +196,8 @@ public class CommandLineITCase {
 
         // Test -h on validate
         Path logFileShort = setupLogs("testSubcommandHelp-validate-h");
-        InvocationResult resultShort = invoker.execute(buildRequest("validate -h", logFileShort));
-        assertEquals(0, resultShort.getExitCode(), "validate -h should exit 0");
+        ExecutorResult resultShort = executor.execute(buildRequest("validate -h", logFileShort));
+        assertEquals(0, resultShort.exitCode().orElseThrow(), "validate -h should exit 0");
     }
 
     @Test
@@ -204,11 +205,11 @@ public class CommandLineITCase {
     @Execution(ExecutionMode.CONCURRENT)
     public void testCleanupWithDryRun() throws Exception {
         Path logFile = setupLogs("testCleanupWithDryRun");
-        Invoker invoker = buildInvoker();
-        InvocationRequest request = buildRequest("cleanup --cache-path %s --dry-run".formatted(cachePath), logFile);
-        InvocationResult result = invoker.execute(request);
+        Executor executor = buildExecutor();
+        ExecutorRequest request = buildRequest("cleanup --cache-path %s --dry-run".formatted(cachePath), logFile);
+        ExecutorResult result = executor.execute(request);
         assertAll(
-                () -> assertEquals(0, result.getExitCode()),
+                () -> assertEquals(0, result.exitCode().orElseThrow()),
                 () -> assertTrue(Files.readAllLines(logFile).stream()
                         .anyMatch(line -> line.matches("(.*)Would remove path: (.*)"))));
     }
@@ -217,11 +218,11 @@ public class CommandLineITCase {
     @Tag("Slow")
     public void testCleanup() throws Exception {
         Path logFile = setupLogs("testCleanup");
-        Invoker invoker = buildInvoker();
-        InvocationRequest request = buildRequest("cleanup --cache-path %s".formatted(cachePath), logFile);
-        InvocationResult result = invoker.execute(request);
+        Executor executor = buildExecutor();
+        ExecutorRequest request = buildRequest("cleanup --cache-path %s".formatted(cachePath), logFile);
+        ExecutorResult result = executor.execute(request);
         assertAll(
-                () -> assertEquals(0, result.getExitCode()),
+                () -> assertEquals(0, result.exitCode().orElseThrow()),
                 () -> assertTrue(
                         Files.readAllLines(logFile).stream().anyMatch(line -> line.matches("(.*)Removed path: (.*)"))));
     }
@@ -239,17 +240,17 @@ public class CommandLineITCase {
                 .willReturn(
                         WireMock.jsonResponse(new GitHubServerContainer.UserApiResponse("fake-owner", "User"), 200)));
 
-        Invoker invoker = buildInvoker();
-        InvocationRequest request = buildRequest(
+        Executor executor = buildExecutor();
+        ExecutorRequest request = buildRequest(
                 "validate --maven-home %s --ssh-private-key %s --debug --github-api-url %s/api"
                         .formatted(
                                 getModernizerMavenHome(),
                                 generatePrivateKey("testValidateWithSshKey"),
                                 wmRuntimeInfo.getHttpBaseUrl()),
                 logFile);
-        InvocationResult result = invoker.execute(request);
+        ExecutorResult result = executor.execute(request);
         assertAll(
-                () -> assertEquals(0, result.getExitCode()),
+                () -> assertEquals(0, result.exitCode().orElseThrow()),
                 () -> assertTrue(Files.readAllLines(logFile).stream()
                         .anyMatch(line -> line.matches("(.*)GitHub owner: fake-owner(.*)"))),
                 () -> assertTrue(Files.readAllLines(logFile).stream()
@@ -269,12 +270,12 @@ public class CommandLineITCase {
                 .willReturn(
                         WireMock.jsonResponse(new GitHubServerContainer.UserApiResponse("fake-owner", "User"), 200)));
 
-        Invoker invoker = buildInvoker();
-        InvocationRequest request = buildRequest(
+        Executor executor = buildExecutor();
+        ExecutorRequest request = buildRequest(
                 "validate --debug --github-api-url %s/api".formatted(wmRuntimeInfo.getHttpBaseUrl()), logFile);
-        InvocationResult result = invoker.execute(request);
+        ExecutorResult result = executor.execute(request);
         assertAll(
-                () -> assertEquals(0, result.getExitCode()),
+                () -> assertEquals(0, result.exitCode().orElseThrow()),
                 () -> assertTrue(Files.readAllLines(logFile).stream()
                         .anyMatch(line -> line.matches("(.*)GitHub owner: fake-owner(.*)"))),
                 () -> assertTrue(Files.readAllLines(logFile).stream()
@@ -286,11 +287,11 @@ public class CommandLineITCase {
     @Execution(ExecutionMode.CONCURRENT)
     public void testListRecipes() throws Exception {
         Path logFile = setupLogs("testListRecipes");
-        Invoker invoker = buildInvoker();
-        InvocationRequest request = buildRequest("recipes", logFile);
-        InvocationResult result = invoker.execute(request);
+        Executor executor = buildExecutor();
+        ExecutorRequest request = buildRequest("recipes", logFile);
+        ExecutorResult result = executor.execute(request);
         assertAll(
-                () -> assertEquals(0, result.getExitCode()),
+                () -> assertEquals(0, result.exitCode().orElseThrow()),
                 () -> assertTrue(
                         Files.readAllLines(logFile).stream().noneMatch(line -> line.matches("conditions\\..*"))),
                 // Until https://github.com/jenkins-infra/plugin-modernizer-tool/issues/614
@@ -319,14 +320,14 @@ public class CommandLineITCase {
 
             gitRemote.start();
 
-            Invoker invoker = buildInvoker();
-            InvocationRequest request = buildRequest(
+            Executor executor = buildExecutor();
+            ExecutorRequest request = buildRequest(
                     "build-metadata %s".formatted(getRunArgs(wmRuntimeInfo, Plugin.build(plugin))), logFile);
-            InvocationResult result = invoker.execute(request);
+            ExecutorResult result = executor.execute(request);
 
             // Assert output
             assertAll(
-                    () -> assertEquals(0, result.getExitCode()),
+                    () -> assertEquals(0, result.exitCode().orElseThrow()),
                     () -> assertTrue(Files.readAllLines(logFile).stream()
                             .anyMatch(line -> line.matches("(.*)GitHub owner: fake-owner(.*)"))),
                     () -> assertTrue(Files.readAllLines(logFile).stream()
@@ -374,15 +375,15 @@ public class CommandLineITCase {
 
             gitRemote.start();
 
-            Invoker invoker = buildInvoker();
-            InvocationRequest request = buildRequest(
+            Executor executor = buildExecutor();
+            ExecutorRequest request = buildRequest(
                     "dry-run --recipe %s %s".formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin))),
                     logFile1);
-            InvocationResult result = invoker.execute(request);
+            ExecutorResult result = executor.execute(request);
 
             // Assert output
             assertAll(
-                    () -> assertEquals(0, result.getExitCode()),
+                    () -> assertEquals(0, result.exitCode().orElseThrow()),
                     () -> assertTrue(
                             Files.readAllLines(logFile1).stream()
                                     .anyMatch(line -> line.matches("(.*)Modified file: pom.xml(.*)")),
@@ -406,12 +407,12 @@ public class CommandLineITCase {
                     .resolve(CacheManager.PLUGIN_METADATA_CACHE_KEY)));
 
             // Ensure it still works after running again (with caching)
-            InvocationRequest request2 = buildRequest(
+            ExecutorRequest request2 = buildRequest(
                     "dry-run --recipe %s %s".formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin))),
                     logFile2);
-            InvocationResult result2 = invoker.execute(request2);
+            ExecutorResult result2 = executor.execute(request2);
             assertAll(
-                    () -> assertEquals(0, result2.getExitCode()),
+                    () -> assertEquals(0, result2.exitCode().orElseThrow()),
                     () -> assertTrue(Files.readAllLines(logFile2).stream()
                             .anyMatch(line -> line.matches("(.*)Dry run mode. Changes were made on (.*)"))));
         }
@@ -434,14 +435,14 @@ public class CommandLineITCase {
 
             gitRemote.start();
 
-            Invoker invoker = buildInvoker();
-            InvocationRequest request = buildRequest(
+            Executor executor = buildExecutor();
+            ExecutorRequest request = buildRequest(
                     "run --recipe %s %s".formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin))), logFile);
-            InvocationResult result = invoker.execute(request);
+            ExecutorResult result = executor.execute(request);
 
             // Assert output
             assertAll(
-                    () -> assertEquals(0, result.getExitCode()),
+                    () -> assertEquals(0, result.exitCode().orElseThrow()),
                     () -> assertTrue(Files.readAllLines(logFile).stream()
                             .anyMatch(line -> line.matches("(.*)Skipping verification (.*)"))),
                     () -> assertTrue(Files.readAllLines(logFile).stream()
@@ -460,13 +461,13 @@ public class CommandLineITCase {
                     "Dependabot file was not created");
 
             // Ensure we reapply the changes when running again
-            InvocationRequest request2 = buildRequest(
+            ExecutorRequest request2 = buildRequest(
                     "run --recipe %s %s".formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin))), logFile);
-            InvocationResult result2 = invoker.execute(request);
+            ExecutorResult result2 = executor.execute(request);
 
             // Assert output
             assertAll(
-                    () -> assertEquals(0, result.getExitCode()),
+                    () -> assertEquals(0, result.exitCode().orElseThrow()),
                     () -> assertTrue(Files.readAllLines(logFile).stream()
                             .anyMatch(line -> line.matches("(.*)Branch already exists. Checking out the branch(.*)"))),
                     () -> assertTrue(
@@ -491,6 +492,35 @@ public class CommandLineITCase {
     }
 
     @Test
+    @Tag("CI")
+    public void testRunFailsWhenMetadataPushFails(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+
+        Path logFile = setupLogs("testRunFailsWhenMetadataPushFails");
+        final String plugin = "empty";
+        System.out.printf("[[ATTACHMENT|%s]]%n", getMavenInvokerLog(plugin));
+
+        try (GitHubServerContainer gitRemote = new GitHubServerContainer(wmRuntimeInfo, keysPath, plugin, "main")) {
+
+            gitRemote.start();
+            gitRemote.breakMetadataFork();
+
+            ExecutorResult result = buildExecutor()
+                    .execute(buildRequest(
+                            "run --recipe SetupDependabot %s"
+                                    .formatted(getRunArgs(wmRuntimeInfo, Plugin.build(plugin))),
+                            logFile));
+
+            // The plugin pull request is opened, only the push of the metadata fails
+            String log = Files.readString(logFile);
+            assertAll(
+                    () -> assertEquals(1, result.exitCode().orElseThrow()),
+                    () -> assertTrue(log.contains("Pull request created: https://github.com/fake/pull/1"), log),
+                    () -> assertTrue(log.contains("Failed to pushmetadatachanges"), log),
+                    () -> assertFalse(log.contains("Unexpected processing error"), log));
+        }
+    }
+
+    @Test
     @Tag("Slow")
     public void testDryRunAddDependabot(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
 
@@ -507,15 +537,15 @@ public class CommandLineITCase {
 
             gitRemote.start();
 
-            Invoker invoker = buildInvoker();
-            InvocationRequest request = buildRequest(
+            Executor executor = buildExecutor();
+            ExecutorRequest request = buildRequest(
                     "dry-run --recipe %s %s".formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin))),
                     logFile);
-            InvocationResult result = invoker.execute(request);
+            ExecutorResult result = executor.execute(request);
 
             // Assert output
             assertAll(
-                    () -> assertEquals(0, result.getExitCode()),
+                    () -> assertEquals(0, result.exitCode().orElseThrow()),
                     () -> assertTrue(Files.readAllLines(logFile).stream()
                             .anyMatch(line -> line.matches("(.*)Modified file: .github/dependabot.yml(.*)"))),
                     () -> assertTrue(Files.readAllLines(logFile).stream()
@@ -559,16 +589,16 @@ public class CommandLineITCase {
             System.out.printf("[[ATTACHMENT|%s]]%n", getMavenInvokerLog(plugin));
             System.out.printf("[[ATTACHMENT|%s]]%n", logFile.toAbsolutePath());
 
-            Invoker invoker = buildInvoker();
-            InvocationRequest request = buildRequest(
+            Executor executor = buildExecutor();
+            ExecutorRequest request = buildRequest(
                     "dry-run --recipe %s %s"
                             .formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin, targetPath))),
                     logFile);
-            InvocationResult result = invoker.execute(request);
+            ExecutorResult result = executor.execute(request);
 
             // Assert output
             assertAll(
-                    () -> assertEquals(0, result.getExitCode()),
+                    () -> assertEquals(0, result.exitCode().orElseThrow()),
                     () -> assertTrue(Files.readAllLines(logFile).stream()
                             .anyMatch(line -> line.matches(
                                     "(.*)Modified file: .github/workflows/jenkins-security-scan.yml (.*)"))),
@@ -608,16 +638,16 @@ public class CommandLineITCase {
             System.out.printf("[[ATTACHMENT|%s]]%n", getMavenInvokerLog(plugin));
             System.out.printf("[[ATTACHMENT|%s]]%n", logFile.toAbsolutePath());
 
-            Invoker invoker = buildInvoker();
-            InvocationRequest request = buildRequest(
+            Executor executor = buildExecutor();
+            ExecutorRequest request = buildRequest(
                     "dry-run --recipe %s %s"
                             .formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin, targetPath))),
                     logFile);
-            InvocationResult result = invoker.execute(request);
+            ExecutorResult result = executor.execute(request);
 
             // Assert output
             assertAll(
-                    () -> assertEquals(0, result.getExitCode()),
+                    () -> assertEquals(0, result.exitCode().orElseThrow()),
                     () -> assertTrue(Files.readAllLines(logFile).stream()
                             .anyMatch(line -> line.matches("(.*)Dry run mode. Changes were made on (.*)"))));
         }
@@ -649,15 +679,15 @@ public class CommandLineITCase {
             System.out.printf("[[ATTACHMENT|%s]]%n", getMavenInvokerLog(plugin));
             System.out.printf("[[ATTACHMENT|%s]]%n", logFile.toAbsolutePath());
 
-            Invoker invoker = buildInvoker();
-            InvocationRequest request = buildRequest(
+            Executor executor = buildExecutor();
+            ExecutorRequest request = buildRequest(
                     "run --recipe %s %s".formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin, targetPath))),
                     logFile);
-            InvocationResult result = invoker.execute(request);
+            ExecutorResult result = executor.execute(request);
 
             // Assert output
             assertAll(
-                    () -> assertEquals(0, result.getExitCode()),
+                    () -> assertEquals(0, result.exitCode().orElseThrow()),
                     () -> assertTrue(
                             Files.readAllLines(logFile).stream()
                                     .anyMatch(line -> line.matches("(.*)Modified file: .github/CODEOWNERS(.*)")),
@@ -698,15 +728,15 @@ public class CommandLineITCase {
             System.out.printf("[[ATTACHMENT|%s]]%n", getMavenInvokerLog(plugin));
             System.out.printf("[[ATTACHMENT|%s]]%n", logFile.toAbsolutePath());
 
-            Invoker invoker = buildInvoker();
-            InvocationRequest request = buildRequest(
+            Executor executor = buildExecutor();
+            ExecutorRequest request = buildRequest(
                     "run --recipe %s %s".formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin, targetPath))),
                     logFile);
-            InvocationResult result = invoker.execute(request);
+            ExecutorResult result = executor.execute(request);
 
             // Assert output
             assertAll(
-                    () -> assertEquals(0, result.getExitCode()),
+                    () -> assertEquals(0, result.exitCode().orElseThrow()),
                     () -> assertTrue(
                             Files.readAllLines(logFile).stream()
                                     .anyMatch(line -> line.matches("(.*)Modified file: .github/CODEOWNERS(.*)")),
@@ -760,15 +790,16 @@ public class CommandLineITCase {
             System.out.printf("[[ATTACHMENT|%s]]%n", getMavenInvokerLog(plugin));
             System.out.printf("[[ATTACHMENT|%s]]%n", logFile.toAbsolutePath());
 
-            Invoker invoker = buildInvoker();
-            InvocationRequest request = buildRequest(
+            Executor executor = buildExecutor();
+            ExecutorRequest request = buildRequest(
                     "run --recipe %s %s".formatted(recipe, getRunArgs(wmRuntimeInfo, Plugin.build(plugin, targetPath))),
                     logFile);
-            InvocationResult result = invoker.execute(request);
+            ExecutorResult result = executor.execute(request);
 
             // Assert output - FetchMetadata requires compilation so it should complete successfully
             assertAll(
-                    () -> assertEquals(0, result.getExitCode(), "Build should succeed for multi-module plugin"),
+                    () -> assertEquals(
+                            0, result.exitCode().orElseThrow(), "Build should succeed for multi-module plugin"),
                     () -> assertTrue(
                             Files.readAllLines(logFile).stream()
                                     .anyMatch(
@@ -854,70 +885,66 @@ public class CommandLineITCase {
         try (GitHubServerContainer remote = new GitHubServerContainer(wm, keysPath, plugin, "main")) {
             remote.start();
             String args = command + " " + getRunArgs(wm, Plugin.build(plugin, sources));
-            assertEquals(0, buildInvoker().execute(buildRequest(args, log)).getExitCode(), log.toString());
+            assertEquals(
+                    0,
+                    buildExecutor().execute(buildRequest(args, log)).exitCode().orElseThrow(),
+                    log.toString());
         }
         return log;
     }
 
     /**
-     * Build the invoker
-     * @return the invoker
+     * Build the executor
+     * @return the executor
      */
-    private Invoker buildInvoker() {
-        Invoker invoker = new DefaultInvoker();
-        invoker.setMavenHome(getModernizerMavenHome().toFile());
-        return invoker;
+    private Executor buildExecutor() {
+        return new ForkedMavenExecutor(getModernizerMavenHome());
     }
 
     /**
      * Build the request
      * @return the request
      */
-    private InvocationRequest buildRequest(String args, Path logFile) {
+    private ExecutorRequest buildRequest(String args, Path logFile) {
         String javaHomeEnv = System.getenv("JAVA_HOME");
         assertNotNull(javaHomeEnv, "JAVA_HOME is not set");
         Path javaHome = Path.of(javaHomeEnv);
         assertTrue(Files.exists(javaHome), "JAVA_HOME does not exist");
 
-        InvocationRequest request = new DefaultInvocationRequest();
-        request.setPomFile(new File("pom-it.xml"));
-        request.addArg("verify");
-
-        // Add properties
-        Properties properties = new Properties();
-        String changeList = System.getProperty("set.changelist");
-        if (changeList != null) {
-            properties.put("set.changelist", "true");
+        Path pom = Path.of("pom-it.xml").toAbsolutePath();
+        Path javaExecutable = javaHome.resolve("bin/java");
+        LOG.debug("Using java executable: {}", javaExecutable);
+        ExecutorRequest.Builder request = ExecutorRequest.mavenBuilder()
+                .cwd(pom.getParent())
+                .argument("-B")
+                .argument("-ntp")
+                .argument("-f")
+                .argument(pom.toString())
+                .argument("-Dexec.executable=" + javaExecutable)
+                .argument("-Dtest.cliArgs=" + args)
+                .argument("-Dtest.argLine=" + System.getProperty("test.argLine", ""));
+        if (System.getProperty("set.changelist") != null) {
+            request.argument("-Dset.changelist=true");
         }
-        properties.put("exec.executable", javaHome.resolve("bin/java").toString());
-        LOG.debug("Using java executable: {}", properties.get("exec.executable"));
-        properties.put("test.cliArgs", args);
-        properties.put("test.argLine", System.getProperty("test.argLine", ""));
-        request.setProperties(properties);
+        return request.argument("verify")
+                .environmentVariable("JAVA_HOME", javaHome.toString())
+                .stdOut(new LineOutputStream(line -> {
+                    appendLine(logFile, line);
+                    LOG.info(line);
+                }))
+                .stdErr(new LineOutputStream(line -> {
+                    appendLine(logFile, line);
+                    LOG.error(line);
+                }))
+                .build();
+    }
 
-        // Other options
-        request.setBatchMode(true);
-        request.setNoTransferProgress(true);
-        request.setJavaHome(javaHome.toFile());
-        request.setOutputHandler(line -> {
-            try {
-                Files.write(logFile, (line + System.lineSeparator()).getBytes(), StandardOpenOption.APPEND);
-            } catch (Exception e) {
-                LOG.error("Error writing to stdout", e);
-                throw new RuntimeException(e);
-            }
-            LOG.info(line);
-        });
-        request.setErrorHandler(line -> {
-            try {
-                Files.write(logFile, (line + System.lineSeparator()).getBytes(), StandardOpenOption.APPEND);
-            } catch (Exception e) {
-                LOG.error("Error writing to stderr", e);
-                throw new RuntimeException(e);
-            }
-            LOG.error(line);
-        });
-        return request;
+    private static void appendLine(Path logFile, String line) {
+        try {
+            Files.writeString(logFile, line + System.lineSeparator(), StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /**
@@ -1001,6 +1028,7 @@ public class CommandLineITCase {
         --jenkins-plugin-info %s
         --plugin-health-score %s
         --jenkins-plugins-stats-installations-url %s
+        --opt-out-plugins-url %s
         """.formatted(
                         getModernizerMavenHome(),
                         keysPath.resolve(plugin.getName()),
@@ -1009,7 +1037,8 @@ public class CommandLineITCase {
                         wmRuntimeInfo.getHttpBaseUrl() + "/update-center.json",
                         wmRuntimeInfo.getHttpBaseUrl() + "/plugin-versions.json",
                         wmRuntimeInfo.getHttpBaseUrl() + "/scores",
-                        wmRuntimeInfo.getHttpBaseUrl() + "/jenkins-stats/svg/202406-plugins.csv")
+                        wmRuntimeInfo.getHttpBaseUrl() + "/jenkins-stats/svg/202406-plugins.csv",
+                        wmRuntimeInfo.getHttpBaseUrl() + "/opt-out-plugins.json")
                 .replaceAll("\\s+", " ");
         LOG.debug("Run args: {}", args);
         return args;

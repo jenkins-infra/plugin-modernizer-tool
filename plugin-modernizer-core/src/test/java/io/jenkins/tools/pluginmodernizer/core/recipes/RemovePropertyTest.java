@@ -6,6 +6,8 @@ import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.test.RewriteTest;
 
 /**
@@ -13,6 +15,87 @@ import org.openrewrite.test.RewriteTest;
  */
 @Execution(ExecutionMode.CONCURRENT)
 public class RemovePropertyTest implements RewriteTest {
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<echo message=\"${configuration-as-code.version}\"/>",
+                "<sequential description=\"${configuration-as-code.version}\"><echo message=\"hello\"/></sequential>"
+            })
+    void shouldPreservePropertyReferencedInXmlAttribute(String configuration) {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new RemoveProperty("configuration-as-code.version")),
+                pomXml("""
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>example</groupId>
+                  <artifactId>attribute-reference</artifactId>
+                  <version>1.0</version>
+                  <properties>
+                    <configuration-as-code.version>1.2.3</configuration-as-code.version>
+                  </properties>
+                  <build>
+                    <plugins>
+                      <plugin>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <version>3.2.0</version>
+                        <configuration>
+                          <target>%s</target>
+                        </configuration>
+                      </plugin>
+                    </plugins>
+                  </build>
+                </project>
+                """.formatted(configuration)));
+    }
+
+    @Test
+    void shouldRemovePropertyWhenAttributeReferencesADifferentProperty() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new RemoveProperty("configuration-as-code.version")),
+                pomXml("""
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>example</groupId>
+                  <artifactId>attribute-reference</artifactId>
+                  <version>1.0</version>
+                  <properties>
+                    <configuration-as-code.version>1.2.3</configuration-as-code.version>
+                  </properties>
+                  <build>
+                    <plugins>
+                      <plugin>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <version>3.2.0</version>
+                        <configuration>
+                          <target><echo message="${project.version}"/></target>
+                        </configuration>
+                      </plugin>
+                    </plugins>
+                  </build>
+                </project>
+                """, """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>example</groupId>
+                  <artifactId>attribute-reference</artifactId>
+                  <version>1.0</version>
+                  <build>
+                    <plugins>
+                      <plugin>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <version>3.2.0</version>
+                        <configuration>
+                          <target><echo message="${project.version}"/></target>
+                        </configuration>
+                      </plugin>
+                    </plugins>
+                  </build>
+                </project>
+                """));
+    }
 
     @Test
     void shouldRemoveProperty() {

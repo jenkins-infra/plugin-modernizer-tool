@@ -83,7 +83,6 @@ public class BuildMetadataCommand implements ICommand {
             LOG.error(e.getMessage());
             return 1;
         }
-        modernizer.start();
-        return 0;
+        return modernizer.startWithResult() ? 0 : 1;
     }
 }

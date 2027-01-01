@@ -20,6 +20,17 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 public class TemplateUtilsTest {
 
     @Test
+    void shortRecipeNameOnlyRemovesTheLiteralLeadingPackage() {
+        assertEquals("Example", TemplateUtils.shortRecipeName("io.jenkins.tools.pluginmodernizer.Example"));
+        assertEquals(
+                "ioXjenkinsXtoolsXpluginmodernizer.Example",
+                TemplateUtils.shortRecipeName("ioXjenkinsXtoolsXpluginmodernizer.Example"));
+        assertEquals(
+                "other.io.jenkins.tools.pluginmodernizer.Example",
+                TemplateUtils.shortRecipeName("other.io.jenkins.tools.pluginmodernizer.Example"));
+    }
+
+    @Test
     public void testDefaultPrTitle() {
 
         // Mocks
@@ -71,6 +82,24 @@ public class TemplateUtilsTest {
 
         // Assert
         assertEquals("plugin-modernizer/fakerecipe", result);
+    }
+
+    @Test
+    public void testBranchNameForPluginOfSharedRepository() {
+
+        // Mocks
+        Plugin plugin = mock(Plugin.class);
+        Recipe recipe = mock(Recipe.class);
+
+        doReturn(true).when(plugin).isSharedRepository();
+        doReturn("pipeline-model-api").when(plugin).getName();
+        doReturn("io.jenkins.tools.pluginmodernizer.FakeRecipe").when(recipe).getName();
+
+        // Test
+        String result = TemplateUtils.renderBranchName(plugin, recipe);
+
+        // Assert
+        assertEquals("plugin-modernizer/fakerecipe-pipeline-model-api", result);
     }
 
     @Test
