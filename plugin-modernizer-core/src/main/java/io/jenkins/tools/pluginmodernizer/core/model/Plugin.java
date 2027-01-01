@@ -825,9 +825,9 @@ public class Plugin {
     /**
      * Collect plugin metadata, optionally reusing classes from a successful quick build.
      * @param maven The maven invoker instance
-     * @param skipCompilation Whether to skip compiling main and test sources
+     * @param runNoFork Whether to run OpenRewrite without forking the Maven lifecycle
      */
-    public void collectMetadata(MavenInvoker maven, boolean skipCompilation) {
+    public void collectMetadata(MavenInvoker maven, boolean runNoFork) {
 
         if (!getMavenPomDirectory().resolve("target").toFile().mkdir()) {
             LOG.trace("Failed to create target directory for plugin {}", name);
@@ -845,7 +845,7 @@ public class Plugin {
         }
 
         // Collect using OpenRewrite
-        maven.collectMetadata(this, skipCompilation);
+        maven.collectMetadata(this, runNoFork);
     }
 
     /**

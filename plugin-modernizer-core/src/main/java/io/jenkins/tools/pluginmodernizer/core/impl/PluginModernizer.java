@@ -707,9 +707,9 @@ public class PluginModernizer {
             plugin.raiseLastError();
 
             // Preserve the Java 8 retry. For newer plugins, avoid running incompatible annotation processors again.
-            boolean reuseClasses = plugin.getJDK() != JDK.JAVA_8;
+            boolean runNoFork = plugin.getJDK() != JDK.JAVA_8;
             plugin.withJDK(JDK.JAVA_25);
-            plugin.collectMetadata(mavenInvoker, reuseClasses);
+            plugin.collectMetadata(mavenInvoker, runNoFork);
             plugin.raiseLastError();
         }
         plugin.copyMetadata(cacheManager);

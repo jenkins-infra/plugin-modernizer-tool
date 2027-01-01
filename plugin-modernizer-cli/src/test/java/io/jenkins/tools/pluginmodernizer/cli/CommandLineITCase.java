@@ -868,6 +868,30 @@ public class CommandLineITCase {
         assertTrue(Files.exists(sources.resolve("target/test-classes-1.8/Legacy.class")), Files.readString(log));
     }
 
+    @Test
+    @Tag("CI")
+    public void testBuildMetadataWithLegacyLombok(WireMockRuntimeInfo wm) throws Exception {
+        // Like jira-steps at fd1092d, this plugin needs a newer JDK than 8 but its Lombok fails on JDK 25.
+        String plugin = "legacy-lombok";
+        Path sources = copyLocalPlugin(plugin);
+        runLegacyCommand(wm, plugin, sources, "build-metadata");
+
+        Path log = getMavenInvokerLog(plugin);
+        assertTrue(Files.readString(log).contains("com.sun.tools.javac.code.TypeTag :: UNKNOWN"), log.toString());
+        assertTrue(
+                Files.isRegularFile(sources.resolve("target/classes/io/jenkins/plugins/legacylombok/Example.class")));
+
+        PluginMetadata metadata = JsonUtils.fromJson(
+                cachePath
+                        .resolve(Settings.CACHE_SUBDIR)
+                        .resolve(plugin)
+                        .resolve(CacheManager.PLUGIN_METADATA_CACHE_KEY),
+                PluginMetadata.class);
+        assertEquals("Legacy Lombok Plugin", metadata.getPluginName());
+        assertEquals("2.479.3", metadata.getJenkinsVersion());
+        assertTrue(metadata.getErrors().isEmpty());
+    }
+
     private Path copyLocalPlugin(String plugin) throws Exception {
         Path sources = cachePath
                 .resolve("jenkins-plugin-modernizer-cli")
@@ -1011,18 +1035,18 @@ public class CommandLineITCase {
         String args = "";
         String mavenLocalRepo = System.getProperty("maven.repo.local");
         if (mavenLocalRepo != null) {
-            args += "--maven-local-repo %s ".formatted(mavenLocalRepo);
+            args += "--maven-local-repo '%s' ".formatted(mavenLocalRepo);
         }
         if (plugin.isLocal()) {
-            args += "--plugin-path %s ".formatted(plugin.getLocalRepository().toAbsolutePath());
+            args += "--plugin-path '%s' ".formatted(plugin.getLocalRepository().toAbsolutePath());
         } else {
             args += "--plugins %s ".formatted(plugin.getName());
         }
         args += """
         --debug
-        --maven-home %s
-        --ssh-private-key %s
-        --cache-path %s
+        --maven-home '%s'
+        --ssh-private-key '%s'
+        --cache-path '%s'
         --github-api-url %s
         --jenkins-update-center %s
         --jenkins-plugin-info %s
