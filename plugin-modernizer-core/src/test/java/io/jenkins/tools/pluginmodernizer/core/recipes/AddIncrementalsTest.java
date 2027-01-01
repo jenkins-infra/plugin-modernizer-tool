@@ -10,6 +10,8 @@ import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.test.RewriteTest;
 
 /**
@@ -492,6 +494,41 @@ class AddIncrementalsTest implements RewriteTest {
                         "-Pexisting\n-Pconsume-incrementals\n-Pmight-produce-incrementals\n",
                         spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())
                                 .noTrim()),
+                xml("<extensions></extensions>", spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "1.0-SNAPSHOT, 1.0",
+        "1.0, 1.0",
+        "4.0.13-9-SNAPSHOT, 4.0.13-9",
+        "1.2.1-beta-2-SNAPSHOT, 1.2.1-beta-2",
+        "1.0-rc-4-SNAPSHOT, 1.0-rc-4",
+        "1.4.5b-SNAPSHOT, 1.4.5b",
+        "2.0.11-snapshot, 2.0.11"
+    })
+    void shouldKeepTheWholeVersionInRevision(String version, String revision) {
+        String before = """
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>io.jenkins.plugins</groupId>
+                    <artifactId>test-plugin</artifactId>
+                    <version>%s</version>
+                    <properties>
+                        <java.level>8</java.level>
+                    </properties>
+                </project>
+                """;
+        String after = before.replace("</java.level>", """
+                </java.level>
+                        <revision>%s</revision>
+                        <changelist>-SNAPSHOT</changelist>""");
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new AddIncrementals()),
+                pomXml(before.formatted(version), after.formatted("${revision}${changelist}", revision)),
+                text("-Pconsume-incrementals\n-Pmight-produce-incrementals\n", spec -> spec.path(
+                                ArchetypeCommonFile.MAVEN_CONFIG.getPath())
+                        .noTrim()),
                 xml("<extensions></extensions>", spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 }
