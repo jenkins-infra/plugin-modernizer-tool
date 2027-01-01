@@ -99,6 +99,9 @@ name: io.jenkins.tools.pluginmodernizer.AddPluginsBom
 displayName: Add plugins BOM
 description: Add the Jenkins BOM to the dependencyManagement section of the pom.xml.
 tags: ['chore', 'dependencies']
+preconditions:
+  - org.openrewrite.xml.search.FindTags:
+      xPath: /project/properties/jenkins.version
 recipeList:
   - org.openrewrite.jenkins.AddPluginsBom
   - io.jenkins.tools.pluginmodernizer.MigrateToJenkinsBaseLineProperty
