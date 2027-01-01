@@ -1041,7 +1041,7 @@ displayName: Add XML declaration to Jelly files and create index.jelly if it doe
 description: Ensure the XML declaration `<?jelly escape-by-default='true'?>` is present in all `.jelly` files and create index.jelly if it doesn't exist.
 tags: ['chore', 'skip-verification']
 recipeList:
-  - org.openrewrite.jenkins.CreateIndexJelly
+  - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureIndexJelly
   - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureJellyEscapeByDefault
   - org.openrewrite.text.EndOfLineAtEndOfFile
 ---
