@@ -3,6 +3,7 @@ package io.jenkins.tools.pluginmodernizer.core.recipes;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
+import io.jenkins.tools.pluginmodernizer.core.visitors.AddIncrementalsVisitor;
 import io.jenkins.tools.pluginmodernizer.core.visitors.EnableCDVisitor;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -128,6 +129,7 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
                     if (ArchetypeCommonFile.MAVEN_EXTENSIONS.same(sourceFile.getSourcePath())) {
                         LOG.debug(".mvn/extensions.xml already exists. Keeping it.");
                         state.setMavenExtensionsExists(true);
+                        state.setChangelistExtensionDeclared(declaresChangelistExtension(sourceFile));
                     }
                     if (ArchetypeCommonFile.DEPENDABOT.same(sourceFile.getSourcePath())) {
                         LOG.debug(".github/dependabot.yml already exists. Will be updated.");
@@ -202,9 +204,27 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
                         && ArchetypeCommonFile.MAVEN_CONFIG.same(mavenConfig.getSourcePath())) {
                     tree = AddIncrementals.updateMavenConfig(mavenConfig);
                 }
-                return cdVisitor.visit(tree, ctx);
+                Tree visited = cdVisitor.visit(tree, ctx);
+                // The incrementals publisher and the released POM need the commit hash in the SCM tag
+                if (state.needsIncrementalsSetup()
+                        && visited instanceof Xml.Document pom
+                        && ArchetypeCommonFile.POM.same(pom.getSourcePath())) {
+                    visited = AddIncrementalsVisitor.useScmTagProperty(pom, ctx);
+                }
+                return visited;
             }
         };
+    }
+
+    /**
+     * Whether an existing .mvn/extensions.xml declares the git-changelist extension
+     */
+    private static boolean declaresChangelistExtension(SourceFile extensions) {
+        return extensions instanceof Xml.Document document
+                && document.getRoot().getChildren("extension").stream().anyMatch(extension -> extension
+                        .getChildValue("artifactId")
+                        .filter("git-changelist-maven-extension"::equals)
+                        .isPresent());
     }
 
     @Override
@@ -218,6 +238,11 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
         if (!state.isPomHasProperties()) {
             LOG.warn("POM lacks a properties section. Cannot generate CD workflow files.");
             return Collections.emptyList();
+        }
+
+        if (state.isMavenExtensionsExists() && !state.isChangelistExtensionDeclared()) {
+            LOG.warn(
+                    ".mvn/extensions.xml does not declare git-changelist-maven-extension. Add it, or CD releases will be built as 999999-SNAPSHOT.");
         }
 
         Collection<SourceFile> generatedFiles = new ArrayList<>();
@@ -270,6 +295,7 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
         private boolean cdWorkflowExists = false;
         private boolean mavenConfigExists = false;
         private boolean mavenExtensionsExists = false;
+        private boolean changelistExtensionDeclared = false;
         private boolean dependabotExists = false;
         private boolean releaseDrafterWorkflowExists = false;
         private boolean pomExists = false;
@@ -298,6 +324,14 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
 
         public void setMavenExtensionsExists(boolean value) {
             mavenExtensionsExists = value;
+        }
+
+        public boolean isChangelistExtensionDeclared() {
+            return changelistExtensionDeclared;
+        }
+
+        public void setChangelistExtensionDeclared(boolean value) {
+            changelistExtensionDeclared = value;
         }
 
         /**

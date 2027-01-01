@@ -78,23 +78,10 @@ public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
                     document = updateScmUrls(document, gitHubRepo, ctx);
                 }
 
-                // Add scmTag property
-                document = (Xml.Document)
-                        new AddProperty("scmTag", "HEAD").getVisitor().visitNonNull(document, ctx);
+                document = useScmTagProperty(document, ctx);
 
                 // Refresh root tag reference to avoid stale references after document transformations
                 root = document.getRoot();
-                scmTag = root.getChild("scm");
-
-                // Update or add SCM tag to use ${scmTag}
-                Optional<Xml.Tag> tagTag = scmTag.isPresent() ? scmTag.get().getChild("tag") : Optional.empty();
-                if (tagTag.isPresent()) {
-                    document = (Xml.Document)
-                            new ChangeTagValueVisitor<>(tagTag.get(), "${scmTag}").visitNonNull(document, ctx);
-                } else if (scmTag.isPresent()) {
-                    document = (Xml.Document) new AddToTagVisitor<>(scmTag.get(), Xml.Tag.build("<tag>${scmTag}</tag>"))
-                            .visitNonNull(document, ctx);
-                }
             }
 
             // Only rewrite the URL if the gitHubRepo property was successfully added
@@ -112,6 +99,32 @@ public class AddIncrementalsVisitor extends MavenIsoVisitor<ExecutionContext> {
             }
         }
 
+        return document;
+    }
+
+    /**
+     * Add the scmTag property and point the SCM tag of the POM to it, so the git-changelist extension
+     * can set it to the commit hash. A POM without an scm section is returned unchanged.
+     * @param document The POM
+     * @param ctx The execution context
+     * @return The updated POM
+     */
+    public static Xml.Document useScmTagProperty(Xml.Document document, ExecutionContext ctx) {
+        if (document.getRoot().getChild("scm").isEmpty()) {
+            return document;
+        }
+        document = (Xml.Document) new AddProperty("scmTag", "HEAD").getVisitor().visitNonNull(document, ctx);
+
+        // Update or add SCM tag to use ${scmTag}
+        Optional<Xml.Tag> scmTag = document.getRoot().getChild("scm");
+        Optional<Xml.Tag> tagTag = scmTag.isPresent() ? scmTag.get().getChild("tag") : Optional.empty();
+        if (tagTag.isPresent()) {
+            document =
+                    (Xml.Document) new ChangeTagValueVisitor<>(tagTag.get(), "${scmTag}").visitNonNull(document, ctx);
+        } else if (scmTag.isPresent()) {
+            document = (Xml.Document) new AddToTagVisitor<>(scmTag.get(), Xml.Tag.build("<tag>${scmTag}</tag>"))
+                    .visitNonNull(document, ctx);
+        }
         return document;
     }
 

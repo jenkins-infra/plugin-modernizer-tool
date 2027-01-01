@@ -1,10 +1,14 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.test.SourceSpecs.text;
 import static org.openrewrite.xml.Assertions.xml;
 import static org.openrewrite.yaml.Assertions.yaml;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.test.RewriteTest;
+import org.slf4j.LoggerFactory;
 
 /**
  * Test for {@link EnableCD}
@@ -186,12 +191,13 @@ class EnableCDTest implements RewriteTest {
                       <scm>
                         <connection>scm:git:https://github.com/jenkinsci/test-plugin.git</connection>
                         <developerConnection>scm:git:git@github.com:jenkinsci/test-plugin.git</developerConnection>
-                        <tag>HEAD</tag>
+                        <tag>${scmTag}</tag>
                         <url>https://github.com/jenkinsci/test-plugin</url>
                       </scm>
                       <properties>
                         <jenkins.version>2.452.4</jenkins.version>
                         <changelist>999999-SNAPSHOT</changelist>
+                        <scmTag>HEAD</scmTag>
                       </properties>
                       <repositories>
                         <repository>
@@ -489,6 +495,19 @@ class EnableCDTest implements RewriteTest {
                         spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
+    private static final String SCM_WITHOUT_TAG = """
+          <scm>
+            <connection>scm:git:https://github.com/jenkinsci/test-plugin.git</connection>
+          </scm>
+        """;
+
+    private static final String SCM_WITH_TAG_PROPERTY = """
+          <scm>
+            <connection>scm:git:https://github.com/jenkinsci/test-plugin.git</connection>
+            <tag>${scmTag}</tag>
+          </scm>
+        """;
+
     private static final String PLAIN_PLUGIN_POM = """
         <?xml version="1.0" encoding="UTF-8"?>
         <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -593,6 +612,62 @@ class EnableCDTest implements RewriteTest {
                         null,
                         EXPECTED_MAVEN_EXTENSIONS,
                         spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
+    }
+
+    @Test
+    void shouldAddScmTagWhenScmSectionHasNoTag() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
+                pomXml(
+                        PLAIN_PLUGIN_POM.replace("<properties>", SCM_WITHOUT_TAG + "<properties>"),
+                        PLAIN_PLUGIN_POM_WITH_CD
+                                .replace("<properties>", SCM_WITH_TAG_PROPERTY + "<properties>")
+                                .replace(
+                                        "<changelist>999999-SNAPSHOT</changelist>\n",
+                                        "<changelist>999999-SNAPSHOT</changelist>\n    <scmTag>HEAD</scmTag>\n")),
+                text(null, EXPECTED_MAVEN_CONFIG, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
+    }
+
+    @Test
+    void shouldWarnWhenExistingMavenExtensionsLackChangelistExtension() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(EnableCD.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            rewriteRun(
+                    spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                            .recipe(new EnableCD()),
+                    pomXml(PLAIN_PLUGIN_POM, PLAIN_PLUGIN_POM_WITH_CD),
+                    // language=xml
+                    xml("""
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <extensions>
+                          <extension>
+                            <groupId>com.gradle</groupId>
+                            <artifactId>develocity-maven-extension</artifactId>
+                            <version>2.0</version>
+                          </extension>
+                        </extensions>
+                        """, spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())),
+                    text(
+                            null,
+                            "-Dchangelist.format=%d.v%s",
+                            spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                    yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+            assertTrue(appender.list.stream()
+                    .anyMatch(event -> event.getLevel() == Level.WARN
+                            && event.getFormattedMessage()
+                                    .contains("does not declare git-changelist-maven-extension")));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test
