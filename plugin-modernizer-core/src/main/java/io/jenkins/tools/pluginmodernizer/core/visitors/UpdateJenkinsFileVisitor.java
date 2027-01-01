@@ -12,6 +12,7 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.groovy.GroovyIsoVisitor;
 import org.openrewrite.groovy.tree.G;
+import org.openrewrite.java.tree.Comment;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JRightPadded;
@@ -116,12 +117,20 @@ public class UpdateJenkinsFileVisitor extends GroovyIsoVisitor<ExecutionContext>
                             && "useContainerAgent".equals(key.getValue()))) {
                 index++;
             }
+            if (shouldReplaceUseContainerAgent(arguments)) {
+                index = arguments.size();
+            }
             if (index < arguments.size()) {
                 Expression containerAgent = arguments.get(index);
-                if (!containerAgent.getPrefix().getWhitespace().contains("\n")) {
-                    arguments.set(
-                            index,
-                            containerAgent.withPrefix(containerAgent.getPrefix().withWhitespace("\n  ")));
+                Space prefix = containerAgent.getPrefix();
+                if (!prefix.getWhitespace().contains("\n")) {
+                    List<Comment> comments = prefix.getComments();
+                    if (!comments.isEmpty()) {
+                        forkCountEntry = forkCountEntry.withPrefix(
+                                Space.build(prefix.getWhitespace(), List.of(comments.get(0))));
+                        comments = comments.subList(1, comments.size());
+                    }
+                    arguments.set(index, containerAgent.withPrefix(Space.build("\n  ", comments)));
                 }
             }
             arguments.add(index, forkCountEntry);
