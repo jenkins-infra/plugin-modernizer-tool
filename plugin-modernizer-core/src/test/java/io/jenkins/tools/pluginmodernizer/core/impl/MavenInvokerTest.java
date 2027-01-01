@@ -327,7 +327,7 @@ public class MavenInvokerTest {
         ArgumentCaptor<ExecutorRequest> captor = ArgumentCaptor.forClass(ExecutorRequest.class);
         verify(executor).execute(captor.capture());
         ExecutorRequest request = captor.getValue();
-        assertThat(request.cwd()).isEqualTo(sources.toRealPath());
+        assertThat(request.cwd().toRealPath()).isEqualTo(sources.toRealPath());
         assertThat(request.arguments())
                 .containsSequence("-f", sources.resolve("pom.xml").toString());
         assertThat(request.environmentVariables().orElseThrow())
