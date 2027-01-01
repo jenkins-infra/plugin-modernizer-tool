@@ -594,7 +594,7 @@ public class PluginModernizer {
             if (!config.isFetchMetadataOnly()) {
                 plugin.withJDK(JDK.JAVA_25);
                 plugin.clean(mavenInvoker);
-                collectMetadata(plugin, false);
+                collectMetadata(plugin, true);
                 LOG.debug(
                         "Plugin {} metadata after modernization: {}",
                         plugin.getName(),

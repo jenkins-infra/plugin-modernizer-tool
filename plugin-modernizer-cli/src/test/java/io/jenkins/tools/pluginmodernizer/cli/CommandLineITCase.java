@@ -874,7 +874,8 @@ public class CommandLineITCase {
         // Like jira-steps at fd1092d, this plugin needs a newer JDK than 8 but its Lombok fails on JDK 25.
         String plugin = "legacy-lombok";
         Path sources = copyLocalPlugin(plugin);
-        runLegacyCommand(wm, plugin, sources, "build-metadata");
+        Path cliLog = runLegacyCommand(wm, plugin, sources, "build-metadata");
+        assertTrue(Files.readString(cliLog).contains("Quick build without tests legacy-lombok using with JDK 21"));
 
         Path log = getMavenInvokerLog(plugin);
         assertTrue(Files.readString(log).contains("com.sun.tools.javac.code.TypeTag :: UNKNOWN"), log.toString());
@@ -892,6 +893,19 @@ public class CommandLineITCase {
         assertTrue(metadata.getErrors().isEmpty());
     }
 
+    @Test
+    @Tag("CI")
+    public void testDryRunWithLegacyLombok(WireMockRuntimeInfo wm) throws Exception {
+        String plugin = "legacy-lombok";
+        Path sources = copyLocalPlugin(plugin);
+
+        runLegacyCommand(wm, plugin, sources, "dry-run --recipe SetupSecurityScan");
+
+        assertTrue(Files.isRegularFile(sources.resolve(ArchetypeCommonFile.WORKFLOW_SECURITY.getPath())));
+        assertTrue(
+                Files.isRegularFile(sources.resolve("target/classes/io/jenkins/plugins/legacylombok/Example.class")));
+    }
+
     private Path copyLocalPlugin(String plugin) throws Exception {
         Path sources = cachePath
                 .resolve("jenkins-plugin-modernizer-cli")
@@ -904,7 +918,7 @@ public class CommandLineITCase {
 
     private Path runLegacyCommand(WireMockRuntimeInfo wm, String plugin, Path sources, String command)
             throws Exception {
-        Path log = setupLogs("legacy-" + plugin);
+        Path log = setupLogs(command.split(" ", 2)[0] + "-" + plugin);
         System.out.printf("[[ATTACHMENT|%s]]%n", getMavenInvokerLog(plugin));
         try (GitHubServerContainer remote = new GitHubServerContainer(wm, keysPath, plugin, "main")) {
             remote.start();
