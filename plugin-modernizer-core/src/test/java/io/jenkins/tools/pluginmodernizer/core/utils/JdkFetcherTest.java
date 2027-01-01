@@ -140,6 +140,54 @@ public class JdkFetcherTest {
     }
 
     @Test
+    void appleSiliconUsesX64BuildOnlyForJdk8() {
+        JdkFetcher fetcher = fetcherOn("Mac OS X", "aarch64", true);
+
+        assertEquals("OpenJDK8U-jdk_x64_mac_hotspot_8", fetcher.buildJDKFileName(8));
+        assertEquals("OpenJDK17U-jdk_aarch64_mac_hotspot_17", fetcher.buildJDKFileName(17));
+    }
+
+    @Test
+    void linuxAarch64KeepsAarch64BuildForJdk8() {
+        JdkFetcher fetcher = fetcherOn("Linux", "aarch64", false);
+
+        assertEquals("OpenJDK8U-jdk_aarch64_linux_hotspot_8", fetcher.buildJDKFileName(8));
+    }
+
+    @Test
+    void jdk8OnAppleSiliconWithoutRosettaFailsBeforeDownloading() {
+        JdkFetcher fetcher = fetcherOn("Mac OS X", "aarch64", false);
+
+        IOException error = assertThrows(IOException.class, () -> fetcher.getJdkPath(8));
+
+        assertTrue(error.getMessage().contains("softwareupdate --install-rosetta"), error.getMessage());
+    }
+
+    private JdkFetcher fetcherOn(String os, String architecture, boolean rosetta) {
+        return new JdkFetcher(tempDir) {
+            @Override
+            String getOSName() {
+                return os.toLowerCase();
+            }
+
+            @Override
+            String getArchitecture() {
+                return architecture;
+            }
+
+            @Override
+            boolean isRosettaInstalled() {
+                return rosetta;
+            }
+
+            @Override
+            Path downloadJdk(int jdkVersion) {
+                throw new AssertionError("no download expected");
+            }
+        };
+    }
+
+    @Test
     void resolveJdkHomeReturnsNullForEmptyDirectory() throws IOException {
         JdkFetcher fetcher = new JdkFetcher(tempDir);
         Path jdkDir = tempDir.resolve("plugin-modernizer-jdk-8");
