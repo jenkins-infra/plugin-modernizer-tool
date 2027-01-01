@@ -1,6 +1,5 @@
 package io.jenkins.tools.pluginmodernizer.core.utils;
 
-import com.google.gson.JsonSyntaxException;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -51,7 +50,7 @@ public class CSVUtils {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ModernizerException("Interrupted while fetching data from " + url, e);
-        } catch (IOException | JsonSyntaxException | URISyntaxException e) {
+        } catch (IOException | URISyntaxException e) {
             throw new ModernizerException("Unable to fetch data from " + url, e);
         }
     }

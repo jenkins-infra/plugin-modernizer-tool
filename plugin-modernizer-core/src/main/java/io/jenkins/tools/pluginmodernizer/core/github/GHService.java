@@ -951,6 +951,26 @@ public class GHService {
             LOG.info("Plugin {} is archived. Not pushing changes for {}", plugin, repoType.getType());
             return;
         }
+        // SKIP leaves an open pull request alone, so its branch must not be pushed over either
+        if (repoType == RepoType.PLUGIN && config.getDuplicatePrStrategy() == Config.DuplicatePrStrategy.SKIP) {
+            GHRepository repository = repoType.getRemoteRepository(plugin, this);
+            String head = getGithubOwner() + ":" + repoType.getBranchName(plugin, config.getRecipe());
+            Optional<GHPullRequest> existingPR;
+            try {
+                existingPR = queryExistingPullRequest(repository, head, repository.getDefaultBranch());
+            } catch (IOException e) {
+                // Without the check the force push could replace the commits of an open pull request
+                plugin.addError("Failed to check for an open pull request before pushing", e);
+                plugin.raiseLastError();
+                return;
+            }
+            if (existingPR.isPresent()) {
+                LOG.info(
+                        "Duplicate PR detected: {}. Not pushing changes to its branch.",
+                        existingPR.get().getHtmlUrl());
+                return;
+            }
+        }
         Path localRepository = repoType.getLocalRepository(plugin);
         try (Git git = Git.open(localRepository.toFile())) {
             String branchName = repoType.getBranchName(plugin, config.getRecipe());
@@ -1147,12 +1167,25 @@ public class GHService {
      */
     private Optional<GHPullRequest> findExistingPullRequest(GHRepository repo, String head, String base) {
         try {
-            return repo.queryPullRequests().state(GHIssueState.OPEN).head(head).base(base).list().toList().stream()
-                    .findFirst();
+            return queryExistingPullRequest(repo, head, base);
         } catch (IOException e) {
             LOG.warn("Failed to find existing pull request", e);
             return Optional.empty();
         }
+    }
+
+    /**
+     * Query the open pull request for the given head and base
+     * @param repo The repository
+     * @param head The head branch
+     * @param base The base branch
+     * @return The pull request if it exists
+     * @throws IOException If GitHub cannot be queried
+     */
+    private Optional<GHPullRequest> queryExistingPullRequest(GHRepository repo, String head, String base)
+            throws IOException {
+        return repo.queryPullRequests().state(GHIssueState.OPEN).head(head).base(base).list().toList().stream()
+                .findFirst();
     }
 
     /**
@@ -1240,12 +1273,10 @@ public class GHService {
      * @return DiffStats (no. of additions, deletions and changed files)
      */
     public DiffStats getDiffStats(Plugin plugin, boolean dryRun) {
-        Path gitDirPath = config.getCachePath()
-                .resolve(plugin.getName())
-                .resolve("sources")
-                .resolve(".git")
-                .normalize();
-        File gitDir = gitDirPath.toFile();
+        Path repoPath = plugin.getLocalRepository() != null
+                ? plugin.getLocalRepository()
+                : config.getCachePath().resolve(plugin.getName()).resolve("sources");
+        File gitDir = resolveGitDir(repoPath);
 
         try (Repository repository = new FileRepositoryBuilder()
                         .setGitDir(gitDir)
@@ -1260,33 +1291,12 @@ public class GHService {
             formatter.setDiffComparator(RawTextComparator.DEFAULT);
             formatter.setDetectRenames(true);
 
-            int additions = 0;
-            int deletions = 0;
-            int changedFiles = 0;
             if (dryRun) {
                 // UNSTAGED: Working Directory vs Index
                 DirCacheIterator indexTree = new DirCacheIterator(repository.readDirCache());
                 FileTreeIterator workingTree = new FileTreeIterator(repository);
-
-                List<DiffEntry> unstagedDiffs = git.diff()
-                        .setOldTree(indexTree)
-                        .setNewTree(workingTree)
-                        .setShowNameAndStatusOnly(false)
-                        .call();
-
-                for (DiffEntry diff : unstagedDiffs) {
-                    try {
-                        EditList edits = formatter.toFileHeader(diff).toEditList();
-                        for (Edit edit : edits) {
-                            additions += edit.getEndB() - edit.getBeginB();
-                            deletions += edit.getEndA() - edit.getBeginA();
-                        }
-                        changedFiles++;
-                    } catch (MissingObjectException e) {
-                        LOG.warn("Skipping diff for {}: {}", diff.getNewPath(), e.getMessage());
-                    }
-                }
-                return new DiffStats(additions, deletions, changedFiles);
+                List<DiffEntry> unstagedDiffs = formatter.scan(indexTree, workingTree);
+                return countDiffStats(formatter, unstagedDiffs);
             }
             // COMMITTED: HEAD vs default branch or previous commit
             ObjectId head = repository.resolve("HEAD");
@@ -1307,24 +1317,62 @@ public class GHService {
             List<DiffEntry> committedDiffs = git.diff()
                     .setOldTree(oldTree)
                     .setNewTree(newTree)
-                    .setShowNameAndStatusOnly(false)
+                    .setShowNameAndStatusOnly(true)
                     .call();
 
-            for (DiffEntry diff : committedDiffs) {
-                EditList edits = formatter.toFileHeader(diff).toEditList();
-                for (Edit edit : edits) {
-                    additions += edit.getEndB() - edit.getBeginB();
-                    deletions += edit.getEndA() - edit.getBeginA();
-                }
-                changedFiles++;
-            }
-            return new DiffStats(additions, deletions, changedFiles);
+            return countDiffStats(formatter, committedDiffs);
 
         } catch (IOException | GitAPIException e) {
             plugin.addError("Failed to get diff stats", e);
             plugin.raiseLastError();
         }
         return null;
+    }
+
+    /**
+     * Count additions, deletions, and changed files from diff entries, skipping missing objects (e.g. submodules).
+     *
+     * @param formatter Configured diff formatter
+     * @param diffs List of diff entries
+     * @return Aggregated diff statistics
+     * @throws IOException If formatting a diff entry fails
+     */
+    private DiffStats countDiffStats(DiffFormatter formatter, List<DiffEntry> diffs) throws IOException {
+        int additions = 0;
+        int deletions = 0;
+        int changedFiles = 0;
+        for (DiffEntry diff : diffs) {
+            try {
+                EditList edits = formatter.toFileHeader(diff).toEditList();
+                for (Edit edit : edits) {
+                    additions += edit.getEndB() - edit.getBeginB();
+                    deletions += edit.getEndA() - edit.getBeginA();
+                }
+                changedFiles++;
+            } catch (MissingObjectException e) {
+                LOG.warn("Skipping diff for {}: {}", diff.getNewPath(), e.getMessage());
+            }
+        }
+        return new DiffStats(additions, deletions, changedFiles);
+    }
+
+    /**
+     * Resolve the {@code .git} directory for a repository path, walking up parent directories
+     * to handle local multi-module plugins where {@code getLocalRepository()} points to a submodule.
+     *
+     * @param repoPath Starting repository or module path
+     * @return Resolved {@code .git} file or directory
+     */
+    private File resolveGitDir(Path repoPath) {
+        Path current = repoPath.toAbsolutePath().normalize();
+        while (current != null) {
+            Path candidate = current.resolve(".git");
+            if (Files.exists(candidate)) {
+                return candidate.toFile();
+            }
+            current = current.getParent();
+        }
+        return repoPath.resolve(".git").normalize().toFile();
     }
 
     /**

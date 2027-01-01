@@ -18,6 +18,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.maven.MavenIsoVisitor;
+import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
@@ -62,11 +63,12 @@ public class EnsureIndexJelly extends ScanningRecipe<EnsureIndexJelly.ShouldCrea
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(ShouldCreate shouldCreate) {
-        PluginMetadata metadata = new PluginMetadata();
         return new TreeVisitor<>() {
             @Override
             public Tree visit(Tree tree, ExecutionContext ctx) {
-                SourceFile sourceFile = (SourceFile) tree;
+                if (!(tree instanceof SourceFile sourceFile)) {
+                    return tree;
+                }
                 // We visit a jelly
                 if (sourceFile.getSourcePath().endsWith(ArchetypeCommonFile.INDEX_JELLY.getPath())) {
                     LOG.info("Found 1 index.jelly a Will not replace it");
@@ -74,8 +76,19 @@ public class EnsureIndexJelly extends ScanningRecipe<EnsureIndexJelly.ShouldCrea
                     return tree;
                 }
                 // We visit a pom
-                if (sourceFile.getSourcePath().endsWith(ArchetypeCommonFile.POM.getPath())) {
-                    new PomResolutionVisitor().reduce(sourceFile, metadata);
+                if (sourceFile instanceof Xml.Document pom
+                        && sourceFile.getSourcePath().endsWith(ArchetypeCommonFile.POM.getPath())) {
+                    String packaging = pom.getMarkers()
+                            .findFirst(MavenResolutionResult.class)
+                            .map(resolution ->
+                                    resolution.getPom().getRequested().getPackaging())
+                            .orElse(null);
+                    if ("pom".equals(packaging)) {
+                        LOG.info("Skipping pom {} as it has pom packaging", sourceFile.getSourcePath());
+                        return tree;
+                    }
+                    PluginMetadata metadata = new PluginMetadata();
+                    new PomResolutionVisitor().reduce(pom, metadata);
                     if (metadata.getJenkinsVersion() == null) {
                         LOG.info("Skipping pom {} as it is not a Jenkins plugin", sourceFile.getSourcePath());
                         return tree;
@@ -85,7 +98,6 @@ public class EnsureIndexJelly extends ScanningRecipe<EnsureIndexJelly.ShouldCrea
                             .resolve("..")
                             .resolve(ArchetypeCommonFile.INDEX_JELLY.getPath())
                             .normalize();
-                    Xml.Document pom = (Xml.Document) sourceFile;
                     DescriptionVisitor descriptionVisitor = new DescriptionVisitor();
                     descriptionVisitor.visitNonNull(pom, ctx);
                     if (!descriptionVisitor.description.isEmpty()) {

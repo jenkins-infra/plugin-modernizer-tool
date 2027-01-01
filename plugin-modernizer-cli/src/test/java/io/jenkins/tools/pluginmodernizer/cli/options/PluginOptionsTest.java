@@ -190,6 +190,15 @@ public class PluginOptionsTest {
                 "--plugin-path description should refer to a local plugin directory");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "# No plugins to process"})
+    void rejectsEmptyPluginFile(String contents, @TempDir Path tempDir) throws Exception {
+        Path file = Files.writeString(tempDir.resolve("plugins.txt"), contents);
+        ModernizerException error =
+                assertThrows(ModernizerException.class, () -> parse("status", "--plugin-file", file.toString()));
+        assertEquals("No plugins specified by --plugins or --plugin-file", error.getMessage());
+    }
+
     @Test
     void ignoresBlankEntriesInPlugins() {
         Config config = parse("run", "--recipe", "AddCodeOwner", "--plugins", "git, ,junit");

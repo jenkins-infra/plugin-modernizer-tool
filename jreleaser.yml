@@ -27,6 +27,9 @@ release:
     update:
       enabled: true
     uploadAssets: RELEASE
+    # The cd workflow marks the release as latest once the files are attached
+    prerelease:
+      enabled: true
 
 distributions:
   plugin-modernizer:

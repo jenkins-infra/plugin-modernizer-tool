@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -20,8 +21,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Arrays;
 import java.util.Optional;
+import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
@@ -40,6 +44,7 @@ public class JdkFetcherTest {
 
     private static final int MODE_FILE_644 = 0100644;
     private static final int MODE_FILE_755 = 0100755;
+    private static final int LARGE_MODULES_SIZE = 512 * 1024;
 
     @TempDir
     private Path tempDir;
@@ -105,6 +110,33 @@ public class JdkFetcherTest {
                 assertThrows(IOException.class, () -> invokeDownloadAndSetupJdk(fetcher, 17, extractionDir));
         assertTrue(error.getMessage().contains("No downloadable JDK release found"), error.getMessage());
         assertFalse(Files.isDirectory(extractionDir), "extraction dir should not be created");
+    }
+
+    @Test
+    void interruptedExtractionIsNotReusedAsJdk() throws Exception {
+        assumePosix();
+        byte[] archive = jdkTarGzWithLargeModules();
+        // Keep bin/java and only part of lib/modules, as when the download is cut off
+        byte[] truncated = Arrays.copyOf(archive, archive.length / 2);
+        Path archives = Files.createDirectories(tempDir.resolve("archives"));
+        AtomicInteger downloads = new AtomicInteger();
+        JdkFetcher fetcher = new JdkFetcher(tempDir) {
+            @Override
+            Path downloadJdk(int jdkVersion) throws IOException {
+                int attempt = downloads.incrementAndGet();
+                Path file = archives.resolve("jdk" + attempt + ".tar.gz");
+                Files.write(file, attempt == 1 ? truncated : archive);
+                return file;
+            }
+        };
+
+        assertThrows(IOException.class, () -> fetcher.getJdkPath(21));
+        assertTrue(fetcher.findCachedJdk(21).isEmpty(), "an incomplete JDK must not be cached");
+        assertFalse(Files.exists(tempDir.resolve(".jdks").resolve("plugin-modernizer-jdk-21.partial")));
+
+        Path jdkHome = fetcher.getJdkPath(21);
+        assertEquals(2, downloads.get());
+        assertEquals(LARGE_MODULES_SIZE, Files.size(jdkHome.resolve("lib").resolve("modules")));
     }
 
     @Test
@@ -200,6 +232,24 @@ public class JdkFetcherTest {
             putFile(tar, "jdk-17/lib/jspawnhelper", "spawn-helper", jspawnhelperMode);
             putFile(tar, "jdk-17/lib/modules", "modules-data", modulesMode);
         }
+    }
+
+    private static byte[] jdkTarGzWithLargeModules() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(bytes);
+                TarArchiveOutputStream tar = new TarArchiveOutputStream(gzip)) {
+            putFile(tar, "jdk-21/bin/java", "#!/bin/sh", MODE_FILE_755);
+            // Random data does not compress, so lib/modules is most of the archive
+            byte[] modules = new byte[LARGE_MODULES_SIZE];
+            new Random(1).nextBytes(modules);
+            TarArchiveEntry entry = new TarArchiveEntry("jdk-21/lib/modules");
+            entry.setSize(modules.length);
+            entry.setMode(MODE_FILE_644);
+            tar.putArchiveEntry(entry);
+            tar.write(modules);
+            tar.closeArchiveEntry();
+        }
+        return bytes.toByteArray();
     }
 
     private static void putFile(TarArchiveOutputStream tar, String name, String content, int mode) throws IOException {

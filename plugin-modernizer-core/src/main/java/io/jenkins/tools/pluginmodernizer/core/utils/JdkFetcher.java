@@ -131,18 +131,26 @@ public class JdkFetcher {
         LOG.info("Download successful");
 
         LOG.info("Extracting...");
-        Files.createDirectories(extractionDir);
-        String os = getOSName();
-        if (os.contains("windows")) {
-            extractZip(downloadedFile, extractionDir);
-        } else if (os.contains("linux") || os.contains("mac")) {
-            extractTarGz(downloadedFile, extractionDir);
-            LOG.info("Setting executable permissions for files in bin directory");
-            setJavaBinariesPermissions(extractionDir);
-        }
-        if (resolveJdkHome(extractionDir) == null) {
-            FileUtils.deleteDirectory(extractionDir.toFile());
-            throw new IOException("JDK archive extraction did not produce a bin directory under " + extractionDir);
+        // Extract next to the JDK directory and move it into place only once the JDK is complete. A download or
+        // extraction that stops half way must not leave a directory with bin that later runs reuse as a JDK.
+        Path partialDir = extractionDir.resolveSibling(extractionDir.getFileName() + ".partial");
+        FileUtils.deleteDirectory(partialDir.toFile());
+        Files.createDirectories(partialDir);
+        try {
+            String os = getOSName();
+            if (os.contains("windows")) {
+                extractZip(downloadedFile, partialDir);
+            } else if (os.contains("linux") || os.contains("mac")) {
+                extractTarGz(downloadedFile, partialDir);
+                LOG.info("Setting executable permissions for files in bin directory");
+                setJavaBinariesPermissions(partialDir);
+            }
+            if (resolveJdkHome(partialDir) == null) {
+                throw new IOException("JDK archive extraction did not produce a bin directory under " + extractionDir);
+            }
+            Files.move(partialDir, extractionDir);
+        } finally {
+            FileUtils.deleteDirectory(partialDir.toFile());
         }
         LOG.info("Extraction successful");
     }

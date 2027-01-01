@@ -42,7 +42,11 @@ runs:
         else
           API_URL="https://api.github.com/repos/jenkins-infra/plugin-modernizer-tool/releases/tags/${{ inputs.version }}"
         fi
-        JAR_URL=$(curl -s $API_URL | grep "browser_download_url" | grep ".jar" | head -n 1 | cut -d '"' -f 4)
+        JAR_URL=$(curl -fsSL $API_URL | grep "browser_download_url" | grep ".jar" | head -n 1 | cut -d '"' -f 4 || true)
+        if [ -z "$JAR_URL" ]; then
+          echo "::error::No jar found in the release at $API_URL"
+          exit 1
+        fi
         curl -L -o plugin-modernizer.jar $JAR_URL
 
     - name: Setting Maven Repository
