@@ -31,8 +31,9 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          See the documentation for more options:
                          https://github.com/jenkins-infra/pipeline-library/
                         */
-                        buildPlugin(useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                        buildPlugin(
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 25],
                             [platform: 'linux', jdk: 21],
@@ -211,8 +212,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 25],
                             [platform: 'linux', jdk: 17],
@@ -240,8 +241,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 21],
                             [platform: 'linux', jdk: 17],
@@ -270,8 +271,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 21],
                             [platform: 'windows', jdk: 11],
@@ -298,8 +299,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 25],
                             [platform: 'windows', jdk: 21],
@@ -645,8 +646,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 25],
                             [platform: 'windows', jdk: 21, jenkins: '2.479.3'],
@@ -674,8 +675,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 21],
                             [platform: 'windows', jdk: 11, jenkins: '2.479.3'],

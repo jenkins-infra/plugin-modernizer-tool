@@ -108,7 +108,23 @@ public class UpdateJenkinsFileVisitor extends GroovyIsoVisitor<ExecutionContext>
         // Fork count
         G.MapEntry forkCountEntry = buildForkCountEntry();
         if (!hasArgument(method, "forkCount")) {
-            arguments.add(forkCountEntry);
+            // Keep forkCount before useContainerAgent, so that trailing comments stay with their argument
+            int index = 0;
+            while (index < arguments.size()
+                    && !(arguments.get(index) instanceof G.MapEntry entry
+                            && entry.getKey() instanceof J.Literal key
+                            && "useContainerAgent".equals(key.getValue()))) {
+                index++;
+            }
+            if (index < arguments.size()) {
+                Expression containerAgent = arguments.get(index);
+                if (!containerAgent.getPrefix().getWhitespace().contains("\n")) {
+                    arguments.set(
+                            index,
+                            containerAgent.withPrefix(containerAgent.getPrefix().withWhitespace("\n  ")));
+                }
+            }
+            arguments.add(index, forkCountEntry);
             method = method.withArguments(arguments);
         }
         // Perform the update if the value is different
