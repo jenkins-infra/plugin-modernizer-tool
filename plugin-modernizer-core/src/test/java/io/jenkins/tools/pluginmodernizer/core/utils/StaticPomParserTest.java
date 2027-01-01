@@ -88,6 +88,79 @@ public class StaticPomParserTest {
         assertEquals("jenkinsci/my-plugin", parser.getGithubRepoProperty());
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {
+                "<jenkins.version>2.479.1</jenkins.version>, 2.479.1",
+                "<jenkins.baseline>2.568</jenkins.baseline><jenkins.version>${jenkins.baseline}.3</jenkins.version>, 2.568.3",
+                "<jenkins.version>${jenkins.baseline}.3</jenkins.version>, ${jenkins.baseline}.3",
+                "<jenkins.baseline>2.568</jenkins.baseline>, null",
+            })
+    void shouldResolveJenkinsBaseline(String properties, String expected) throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, "<project><properties>" + properties + "</properties></project>");
+        assertEquals(expected, new StaticPomParser(pom.toString()).getResolvedJenkinsVersion());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {
+                "<artifactId>root</artifactId>, pom.xml",
+                "<artifactId>root</artifactId><relativePath>..</relativePath>, pom.xml",
+                "<artifactId>bom</artifactId><relativePath>../bom/pom.xml</relativePath>, bom/pom.xml",
+                "<artifactId>root</artifactId><relativePath/>, null",
+                "<artifactId>plugin</artifactId>, null",
+                "<artifactId>root</artifactId><relativePath>../missing</relativePath>, null",
+                "<artifactId>broken</artifactId><relativePath>../broken</relativePath>, null",
+            })
+    void shouldFindLocalParentPom(String parent, String expected) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), "<project><artifactId>root</artifactId></project>");
+        Files.writeString(
+                Files.createDirectory(tempDir.resolve("bom")).resolve("pom.xml"),
+                "<project><artifactId>bom</artifactId></project>");
+        Files.writeString(Files.createDirectory(tempDir.resolve("broken")).resolve("pom.xml"), "<project>");
+        Path pom = Files.createDirectory(tempDir.resolve("module")).resolve("pom.xml");
+        Files.writeString(pom, "<project><parent>" + parent + "</parent></project>");
+
+        assertEquals(
+                expected == null ? null : tempDir.resolve(expected).toAbsolutePath(),
+                new StaticPomParser(pom.toString()).getLocalParentPom());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "g, 1.0, <groupId>g</groupId><version>1.0</version>, true",
+        "g, 1.0, <groupId>other</groupId><version>1.0</version>, false",
+        "g, 1.0, <groupId>g</groupId><version>2.0</version>, false",
+        "g, 1.0, <groupId>g</groupId><version>${revision}</version>, false",
+        "g, ${revision}, <groupId>g</groupId><version>${revision}</version>, true",
+        "g, ${revision}${changelist}, <groupId>g</groupId><version>${revision}${changelist}</version>, true",
+        "g, 1.0, <parent><groupId>g</groupId><version>1.0</version></parent>, true",
+        "g, 1.0, <parent><groupId>g</groupId><version>3.0</version></parent><version>1.0</version>, true",
+        "g, 1.0, <parent><groupId>other</groupId><version>1.0</version></parent>, false",
+    })
+    void shouldCheckCoordinatesOfLocalParentPom(String groupId, String version, String root, boolean found)
+            throws Exception {
+        Path rootPom = tempDir.resolve("pom.xml");
+        Files.writeString(rootPom, "<project>" + root + "<artifactId>root</artifactId></project>");
+        Path pom = Files.createDirectory(tempDir.resolve("module")).resolve("pom.xml");
+        Files.writeString(
+                pom,
+                "<project><parent><groupId>" + groupId + "</groupId><artifactId>root</artifactId><version>" + version
+                        + "</version></parent></project>");
+
+        assertEquals(found ? rootPom.toAbsolutePath() : null, new StaticPomParser(pom.toString()).getLocalParentPom());
+    }
+
+    @Test
+    void shouldNotFindLocalParentPomWithoutParent() throws Exception {
+        Path pom = tempDir.resolve("pom.xml");
+        Files.writeString(pom, "<project/>");
+        assertNull(new StaticPomParser(pom.toString()).getLocalParentPom());
+    }
+
     @Test
     void shouldNotMatchScmConnectionUnderProperties() throws Exception {
         // language=xml
