@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.*;
 
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -24,6 +25,7 @@ import io.jenkins.tools.pluginmodernizer.core.model.JDK;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.OptOutPluginsData;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
+import io.jenkins.tools.pluginmodernizer.core.model.PluginProcessingException;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginVersionData;
 import io.jenkins.tools.pluginmodernizer.core.model.PreconditionError;
 import io.jenkins.tools.pluginmodernizer.core.model.Recipe;
@@ -263,6 +265,78 @@ class PluginModernizerTest {
                 "<project><parent><artifactId>root</artifactId></parent><artifactId>"
                         + (directory.endsWith("module") ? "module" : "root") + "</artifactId><properties>" + properties
                         + "</properties></project>");
+    }
+
+    @Test
+    void testDryRunReportsFailedVerification() throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        PluginMetadata metadata = mock(PluginMetadata.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.isLocal()).thenReturn(true);
+        when(plugin.hasMetadata()).thenReturn(true);
+        when(plugin.getMetadata()).thenReturn(metadata);
+        // No pom, so the Jenkins version of the metadata is used for verification
+        when(plugin.getMavenPomDirectory()).thenReturn(Files.createTempDirectory(tempDir, "plugin"));
+        when(plugin.getModifiedFiles()).thenReturn(Set.of());
+        when(metadata.getJdks()).thenReturn(Set.of(JDK.JAVA_21));
+        when(metadata.getJenkinsVersion()).thenReturn("2.479.3");
+        when(metadata.getProperties()).thenReturn(Map.of());
+        when(config.isDryRun()).thenReturn(true);
+        when(config.isSkipMetadata()).thenReturn(true);
+        // The build of the modernized plugin fails
+        doAnswer(invocation -> {
+                    when(plugin.hasErrors()).thenReturn(true);
+                    return null;
+                })
+                .when(plugin)
+                .verify(mavenInvoker);
+        doAnswer(invocation -> {
+                    when(plugin.hasErrors()).thenReturn(false);
+                    return plugin;
+                })
+                .when(plugin)
+                .withoutErrors();
+        doAnswer(invocation -> {
+                    when(plugin.getModifiedFiles()).thenReturn(Set.of("pom.xml"));
+                    return null;
+                })
+                .when(plugin)
+                .commit(ghService);
+        doAnswer(invocation -> {
+                    when(plugin.hasErrors()).thenReturn(true);
+                    return null;
+                })
+                .when(plugin)
+                .addError(any(String.class));
+
+        java.lang.reflect.Method process = PluginModernizer.class.getDeclaredMethod("process", Plugin.class);
+        process.setAccessible(true);
+        boolean success = (boolean) process.invoke(pluginModernizer, plugin);
+
+        // The changes are still collected so the dry run can show them
+        verify(plugin).commit(ghService);
+        verify(plugin).addError(startsWith("Plugin failed verification after modernization"));
+        assertFalse(success);
+    }
+
+    @Test
+    void testPrintResultsListsModifiedFilesOfFailedDryRun() throws Exception {
+        Plugin plugin = mock(Plugin.class);
+        when(plugin.getName()).thenReturn("test-plugin");
+        when(plugin.hasErrors()).thenReturn(true);
+        when(plugin.getErrors())
+                .thenReturn(List.of(
+                        new PluginProcessingException("Plugin failed verification after modernization", plugin)));
+        when(plugin.getMetadata()).thenReturn(mock(PluginMetadata.class));
+        when(plugin.getModifiedFiles()).thenReturn(Set.of("pom.xml"));
+        when(plugin.getLocalRepository()).thenReturn(Paths.get("test-plugin"));
+        when(config.isDryRun()).thenReturn(true);
+
+        List<String> messages = invokePrintResults(plugin);
+
+        assertTrue(messages.contains("Error: Plugin failed verification after modernization"));
+        assertTrue(messages.stream().anyMatch(message -> message.startsWith("Dry run mode.")));
+        assertTrue(messages.contains("Modified file: pom.xml"));
     }
 
     @ParameterizedTest
