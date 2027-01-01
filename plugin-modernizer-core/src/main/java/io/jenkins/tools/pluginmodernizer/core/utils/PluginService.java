@@ -90,7 +90,9 @@ public class PluginService {
                         localRepo);
                 return localRepo.toString();
             }
-            return githubRepo.replaceAll(Settings.ORGANIZATION + "/", "");
+            return githubRepo
+                    .replaceAll(Settings.ORGANIZATION + "/", "")
+                    .replace("${project.artifactId}", plugin.getName());
         }
         UpdateCenterData updateCenterData = getUpdateCenterData();
         UpdateCenterData.UpdateCenterPlugin updateCenterPlugin =

@@ -140,6 +140,21 @@ class PluginServiceTest {
     }
 
     @Test
+    public void shouldResolveProjectArtifactIdInLocalGitHubRepo() throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), """
+                <project>
+                    <artifactId>git</artifactId>
+                    <properties>
+                        <gitHubRepo>jenkinsci/${project.artifactId}-plugin</gitHubRepo>
+                    </properties>
+                </project>
+                """);
+
+        Plugin plugin = Plugin.build("git", tempDir);
+        assertEquals("git-plugin", new PluginService().extractRepoName(plugin));
+    }
+
+    @Test
     public void shouldExtractRepoNameForLocalDefaultPluginWithScmRepoRepo() throws Exception {
         CacheManager cacheManager = Mockito.mock(CacheManager.class);
         Path cacheRoot = Mockito.mock(Path.class);
