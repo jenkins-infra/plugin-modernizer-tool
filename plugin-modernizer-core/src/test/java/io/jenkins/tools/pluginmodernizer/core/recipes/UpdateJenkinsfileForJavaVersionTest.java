@@ -31,8 +31,9 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          See the documentation for more options:
                          https://github.com/jenkins-infra/pipeline-library/
                         */
-                        buildPlugin(useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                        buildPlugin(
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 25],
                             [platform: 'linux', jdk: 21],
@@ -211,8 +212,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 25],
                             [platform: 'linux', jdk: 17],
@@ -240,8 +241,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 21],
                             [platform: 'linux', jdk: 17],
@@ -270,8 +271,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 21],
                             [platform: 'windows', jdk: 11],
@@ -298,8 +299,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 25],
                             [platform: 'windows', jdk: 21],
@@ -645,8 +646,8 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 25],
                             [platform: 'windows', jdk: 21, jenkins: '2.479.3'],
@@ -674,11 +675,68 @@ public class UpdateJenkinsfileForJavaVersionTest implements RewriteTest {
                          https://github.com/jenkins-infra/pipeline-library/
                         */
                         buildPlugin(
-                          useContainerAgent: true,
-                          forkCount: '1C', // Set to `false` if you need to use Docker for containerized tests
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
                           configurations: [
                             [platform: 'linux', jdk: 21],
                             [platform: 'windows', jdk: 11, jenkins: '2.479.3'],
+                        ])
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldKeepTrailingCommentOnArgumentBeforeUseContainerAgent() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        buildPlugin(
+                          timeout: 90, // integration tests are slow
+                          useContainerAgent: true,
+                          configurations: [
+                            [platform: 'linux', jdk: 21]
+                          ])
+                        """, """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                          timeout: 90, // integration tests are slow
+                          forkCount: '1C',
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 21],
+                        ])
+                        """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
+    }
+
+    @Test
+    void shouldAppendForkCountWhenVariableUseContainerAgentIsReplaced() {
+        rewriteRun(
+                spec -> spec.recipe(new UpdateJenkinsfileForJavaVersion(25)),
+                // language=groovy
+                groovy("""
+                        def agent = true
+                        buildPlugin(
+                          useContainerAgent: agent,
+                          timeout: 90,
+                          configurations: [
+                            [platform: 'linux', jdk: 21]
+                          ])
+                        """, """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                          timeout: 90,
+                          forkCount: '1C', // run this number of tests in parallel for faster feedback.  If the number terminates with a 'C', the value will be multiplied by the number of available CPU cores
+                          useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'linux', jdk: 21],
                         ])
                         """, sourceSpecs -> sourceSpecs.path(ArchetypeCommonFile.JENKINSFILE.getPath())));
     }
