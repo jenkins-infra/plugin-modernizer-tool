@@ -8,13 +8,16 @@ import static org.openrewrite.yaml.Assertions.yaml;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import ch.qos.logback.core.AppenderBase;
 import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.test.RewriteTest;
@@ -633,10 +636,26 @@ class EnableCDTest implements RewriteTest {
                         spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
-    @Test
-    void shouldWarnWhenExistingMavenExtensionsLackChangelistExtension() {
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "com.gradle:develocity-maven-extension",
+                // Same artifactId, but not the Jenkins extension
+                "com.example:git-changelist-maven-extension"
+            })
+    // The cases share the EnableCD logger, so they must not run at the same time
+    @ResourceLock("EnableCD logger")
+    void shouldWarnWhenExistingMavenExtensionsLackChangelistExtension(String extension) {
+        String[] coordinates = extension.split(":");
         ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(EnableCD.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        // Other tests log to the same logger while this one runs
+        List<ILoggingEvent> events = new CopyOnWriteArrayList<>();
+        AppenderBase<ILoggingEvent> appender = new AppenderBase<>() {
+            @Override
+            protected void append(ILoggingEvent event) {
+                events.add(event);
+            }
+        };
         appender.start();
         logger.addAppender(appender);
         try {
@@ -645,22 +664,24 @@ class EnableCDTest implements RewriteTest {
                             .recipe(new EnableCD()),
                     pomXml(PLAIN_PLUGIN_POM, PLAIN_PLUGIN_POM_WITH_CD),
                     // language=xml
-                    xml("""
+                    xml(
+                            """
                         <?xml version="1.0" encoding="UTF-8"?>
                         <extensions>
                           <extension>
-                            <groupId>com.gradle</groupId>
-                            <artifactId>develocity-maven-extension</artifactId>
+                            <groupId>%s</groupId>
+                            <artifactId>%s</artifactId>
                             <version>2.0</version>
                           </extension>
                         </extensions>
-                        """, spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())),
+                        """.formatted(coordinates[0], coordinates[1]),
+                            spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())),
                     text(
                             null,
                             "-Dchangelist.format=%d.v%s",
                             spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
                     yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
-            assertTrue(appender.list.stream()
+            assertTrue(events.stream()
                     .anyMatch(event -> event.getLevel() == Level.WARN
                             && event.getFormattedMessage()
                                     .contains("does not declare git-changelist-maven-extension")));

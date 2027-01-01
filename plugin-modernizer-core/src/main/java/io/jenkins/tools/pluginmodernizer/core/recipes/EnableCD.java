@@ -221,10 +221,13 @@ public class EnableCD extends ScanningRecipe<EnableCD.ConfigState> {
      */
     private static boolean declaresChangelistExtension(SourceFile extensions) {
         return extensions instanceof Xml.Document document
-                && document.getRoot().getChildren("extension").stream().anyMatch(extension -> extension
-                        .getChildValue("artifactId")
-                        .filter("git-changelist-maven-extension"::equals)
-                        .isPresent());
+                && document.getRoot().getChildren("extension").stream()
+                        .anyMatch(extension -> hasValue(extension, "groupId", "io.jenkins.tools.incrementals")
+                                && hasValue(extension, "artifactId", "git-changelist-maven-extension"));
+    }
+
+    private static boolean hasValue(Xml.Tag tag, String child, String value) {
+        return tag.getChildValue(child).filter(value::equals).isPresent();
     }
 
     @Override
