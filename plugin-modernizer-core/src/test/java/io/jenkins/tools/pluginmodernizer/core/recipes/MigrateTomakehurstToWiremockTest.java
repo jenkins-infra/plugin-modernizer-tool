@@ -192,4 +192,59 @@ public class MigrateTomakehurstToWiremockTest implements RewriteTest {
                         </project>
                         """));
     }
+
+    @Test
+    void testMigrateManagedWireMock() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipe(new MigrateTomakehurstToWiremock()),
+                // language=xml
+                pomXml("""
+                        <project>
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <dependencyManagement>
+                            <dependencies>
+                              <dependency>
+                                <groupId>com.github.tomakehurst</groupId>
+                                <artifactId>wiremock-jre8</artifactId>
+                                <version>2.35.2</version>
+                                <scope>test</scope>
+                              </dependency>
+                            </dependencies>
+                          </dependencyManagement>
+                          <dependencies>
+                            <dependency>
+                              <groupId>com.github.tomakehurst</groupId>
+                              <artifactId>wiremock-jre8</artifactId>
+                            </dependency>
+                          </dependencies>
+                        </project>
+                        """, """
+                        <project>
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <dependencyManagement>
+                            <dependencies>
+                              <dependency>
+                                <groupId>org.wiremock</groupId>
+                                <artifactId>wiremock</artifactId>
+                                <version>3.13.0</version>
+                                <scope>test</scope>
+                              </dependency>
+                            </dependencies>
+                          </dependencyManagement>
+                          <dependencies>
+                            <dependency>
+                              <groupId>org.wiremock</groupId>
+                              <artifactId>wiremock</artifactId>
+                            </dependency>
+                          </dependencies>
+                        </project>
+                        """));
+    }
 }
