@@ -964,11 +964,6 @@ public class DeclarativeRecipesTest implements RewriteTest {
                           </scm>
                           <properties>
                             <jenkins.version>2.440.3</jenkins.version>
-                            <jenkins-test-harness.version>2.41.1</jenkins-test-harness.version>
-                            <maven.compiler.source>17</maven.compiler.source>
-                            <maven.compiler.release>17</maven.compiler.release>
-                            <maven.compiler.target>17</maven.compiler.target>
-                            <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
                           </properties>
                           <repositories>
                             <repository>
@@ -1003,7 +998,6 @@ public class DeclarativeRecipesTest implements RewriteTest {
                           </scm>
                           <properties>
                             <jenkins.version>%s</jenkins.version>
-                            <jenkins-test-harness.version>%s</jenkins-test-harness.version>
                             <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
                           </properties>
                           <repositories>
@@ -1019,10 +1013,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
                             </pluginRepository>
                           </pluginRepositories>
                         </project>
-                        """.formatted(
-                                Settings.getJenkinsParentVersion(),
-                                Settings.getJenkinsMinimumVersion(),
-                                Settings.getJenkinsTestHarnessVersion())));
+                        """.formatted(Settings.getJenkinsParentVersion(), Settings.getJenkinsMinimumVersion())));
     }
 
     @Test
