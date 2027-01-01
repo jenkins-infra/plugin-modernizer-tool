@@ -66,7 +66,7 @@ class FixJellyIssuesTest implements RewriteTest {
                         .recipeFromResource(
                                 "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.FixJellyIssues")
                         .cycles(2)
-                        .expectedCyclesThatMakeChanges(2),
+                        .expectedCyclesThatMakeChanges(1),
                 // language=xml
                 pomXml(PLUGIN_POM, PLUGIN_POM + "\n", s -> s.noTrim()),
                 text(JELLY_WITHOUT_DECLARATION, JELLY_WITH_DECLARATION_AND_NEWLINE, s -> s.path(
@@ -84,7 +84,7 @@ class FixJellyIssuesTest implements RewriteTest {
                         .recipeFromResource(
                                 "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.FixJellyIssues")
                         .cycles(2)
-                        .expectedCyclesThatMakeChanges(2),
+                        .expectedCyclesThatMakeChanges(1),
                 // language=xml
                 pomXml(PLUGIN_POM, PLUGIN_POM + "\n", s -> s.noTrim()),
                 text(
@@ -92,6 +92,27 @@ class FixJellyIssuesTest implements RewriteTest {
                         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?jelly escape-by-default='true'?>\n<div>\n"
                                 + "   Report info plugin\n</div>\n",
                         s -> s.path(ArchetypeCommonFile.INDEX_JELLY.getPath()).noTrim()));
+    }
+
+    /**
+     * The description is escaped when index.jelly is created, so the file is valid XML.
+     */
+    @Test
+    void fixJellyIssuesEscapesTheDescriptionInANewIndexJelly() {
+        String pom = PLUGIN_POM.replace("Report info plugin", "Build &amp; Deploy") + "\n";
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                        .recipeFromResource(
+                                "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.FixJellyIssues"),
+                // language=xml
+                pomXml(pom, s -> s.noTrim()),
+                text(null, """
+                        <?jelly escape-by-default='true'?>
+                        <div>
+                           Build&amp;Deploy
+                        </div>
+                        """, s -> s.path(ArchetypeCommonFile.INDEX_JELLY.getPath())
+                        .noTrim()));
     }
 
     /**
