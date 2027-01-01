@@ -145,20 +145,18 @@ public final class PluginOptions implements IOption {
      * @return List of plugins from CLI and/or file
      */
     private List<Plugin> getEffectivePlugins() {
-        if (plugins == null) {
-            plugins = List.of();
-        }
-        if (pluginsFromFile == null) {
-            pluginsFromFile = List.of();
-        }
         List<Plugin> effectivePlugins = Stream.concat(
-                        pluginPath != null ? Stream.of(pluginPath) : Stream.empty(),
-                        Stream.concat(plugins.stream(), pluginsFromFile.stream()))
+                        Stream.ofNullable(pluginPath),
+                        Stream.of(plugins, pluginsFromFile)
+                                .filter(Objects::nonNull)
+                                .flatMap(List::stream))
                 .filter(Objects::nonNull)
                 .toList();
 
-        // Use current folder as plugin if no plugin is provided
         if (effectivePlugins.isEmpty()) {
+            if (plugins != null || pluginsFromFile != null) {
+                throw new ModernizerException("No plugins specified by --plugins or --plugin-file");
+            }
             try {
                 return List.of(new PluginPathConverter().convert(defaultPluginPath));
             } catch (Exception e) {

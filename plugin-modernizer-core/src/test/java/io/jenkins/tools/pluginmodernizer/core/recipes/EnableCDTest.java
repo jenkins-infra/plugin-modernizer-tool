@@ -1,17 +1,27 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.test.SourceSpecs.text;
+import static org.openrewrite.xml.Assertions.xml;
 import static org.openrewrite.yaml.Assertions.yaml;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.AppenderBase;
+import io.jenkins.tools.pluginmodernizer.core.config.Settings;
 import io.jenkins.tools.pluginmodernizer.core.extractor.ArchetypeCommonFile;
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.test.RewriteTest;
+import org.slf4j.LoggerFactory;
 
 /**
  * Test for {@link EnableCD}
@@ -108,6 +118,20 @@ class EnableCDTest implements RewriteTest {
               MAVEN_TOKEN: ${{ secrets.MAVEN_TOKEN }}
         """;
 
+    private static final String EXPECTED_MAVEN_CONFIG =
+            "-Pconsume-incrementals\n-Pmight-produce-incrementals\n-Dchangelist.format=%d.v%s";
+
+    private static final String EXPECTED_MAVEN_EXTENSIONS = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <extensions xmlns="http://maven.apache.org/EXTENSIONS/1.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/EXTENSIONS/1.0.0 http://maven.apache.org/xsd/core-extensions-1.0.0.xsd">
+          <extension>
+            <groupId>io.jenkins.tools.incrementals</groupId>
+            <artifactId>git-changelist-maven-extension</artifactId>
+            <version>%s</version>
+          </extension>
+        </extensions>
+        """.formatted(Settings.getIncrementalExtensionVersion());
+
     @Test
     void shouldEnableCDForBasicPlugin() {
         rewriteRun(
@@ -170,12 +194,13 @@ class EnableCDTest implements RewriteTest {
                       <scm>
                         <connection>scm:git:https://github.com/jenkinsci/test-plugin.git</connection>
                         <developerConnection>scm:git:git@github.com:jenkinsci/test-plugin.git</developerConnection>
-                        <tag>HEAD</tag>
+                        <tag>${scmTag}</tag>
                         <url>https://github.com/jenkinsci/test-plugin</url>
                       </scm>
                       <properties>
                         <jenkins.version>2.452.4</jenkins.version>
                         <changelist>999999-SNAPSHOT</changelist>
+                        <scmTag>HEAD</scmTag>
                       </properties>
                       <repositories>
                         <repository>
@@ -191,8 +216,12 @@ class EnableCDTest implements RewriteTest {
                       </pluginRepositories>
                     </project>
                     """),
-                text(null, "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
-                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+                text(null, EXPECTED_MAVEN_CONFIG, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
     @Test
@@ -264,8 +293,12 @@ class EnableCDTest implements RewriteTest {
                       </pluginRepositories>
                     </project>
                     """),
-                text(null, "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
-                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+                text(null, EXPECTED_MAVEN_CONFIG, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
     @Test
@@ -307,7 +340,8 @@ class EnableCDTest implements RewriteTest {
                     </project>
                     """),
                 yaml("existing: content", spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
-                text("existing content", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())));
+                text("existing content", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                xml(EXPECTED_MAVEN_EXTENSIONS, spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
     @Test
@@ -381,7 +415,11 @@ class EnableCDTest implements RewriteTest {
                         "-Pconsume-incrementals\n-Pmight-produce-incrementals\n",
                         "-Pconsume-incrementals\n-Pmight-produce-incrementals\n-Dchangelist.format=%d.v%s",
                         spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
-                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
     @Test
@@ -451,9 +489,206 @@ class EnableCDTest implements RewriteTest {
                       </pluginRepositories>
                     </project>
                     """),
-                text("", "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())
+                text("", EXPECTED_MAVEN_CONFIG, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())
                         .noTrim()),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
+    }
+
+    private static final String SCM_WITHOUT_TAG = """
+          <scm>
+            <connection>scm:git:https://github.com/jenkinsci/test-plugin.git</connection>
+          </scm>
+        """;
+
+    private static final String SCM_WITH_TAG_PROPERTY = """
+          <scm>
+            <connection>scm:git:https://github.com/jenkinsci/test-plugin.git</connection>
+            <tag>${scmTag}</tag>
+          </scm>
+        """;
+
+    private static final String PLAIN_PLUGIN_POM = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+          <modelVersion>4.0.0</modelVersion>
+          <parent>
+            <groupId>org.jenkins-ci.plugins</groupId>
+            <artifactId>plugin</artifactId>
+            <version>4.87</version>
+            <relativePath />
+          </parent>
+          <artifactId>test-plugin</artifactId>
+          <version>1.0-SNAPSHOT</version>
+          <packaging>hpi</packaging>
+          <name>Test Plugin</name>
+          <properties>
+            <jenkins.version>2.452.4</jenkins.version>
+          </properties>
+          <repositories>
+            <repository>
+              <id>repo.jenkins-ci.org</id>
+              <url>https://repo.jenkins-ci.org/public/</url>
+            </repository>
+          </repositories>
+          <pluginRepositories>
+            <pluginRepository>
+              <id>repo.jenkins-ci.org</id>
+              <url>https://repo.jenkins-ci.org/public/</url>
+            </pluginRepository>
+          </pluginRepositories>
+        </project>
+        """;
+
+    private static final String PLAIN_PLUGIN_POM_WITH_CD = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+          <modelVersion>4.0.0</modelVersion>
+          <parent>
+            <groupId>org.jenkins-ci.plugins</groupId>
+            <artifactId>plugin</artifactId>
+            <version>4.87</version>
+            <relativePath />
+          </parent>
+          <artifactId>test-plugin</artifactId>
+          <version>${changelist}</version>
+          <packaging>hpi</packaging>
+          <name>Test Plugin</name>
+          <properties>
+            <jenkins.version>2.452.4</jenkins.version>
+            <changelist>999999-SNAPSHOT</changelist>
+          </properties>
+          <repositories>
+            <repository>
+              <id>repo.jenkins-ci.org</id>
+              <url>https://repo.jenkins-ci.org/public/</url>
+            </repository>
+          </repositories>
+          <pluginRepositories>
+            <pluginRepository>
+              <id>repo.jenkins-ci.org</id>
+              <url>https://repo.jenkins-ci.org/public/</url>
+            </pluginRepository>
+          </pluginRepositories>
+        </project>
+        """;
+
+    @Test
+    void shouldKeepExistingMavenExtensions() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
+                pomXml(PLAIN_PLUGIN_POM, PLAIN_PLUGIN_POM_WITH_CD),
+                // language=xml
+                xml("""
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <extensions>
+                      <extension>
+                        <groupId>io.jenkins.tools.incrementals</groupId>
+                        <artifactId>git-changelist-maven-extension</artifactId>
+                        <version>1.8</version>
+                      </extension>
+                    </extensions>
+                    """, spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())),
+                text(
+                        "-Pconsume-incrementals\n-Pmight-produce-incrementals\n",
+                        EXPECTED_MAVEN_CONFIG,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
                 yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+    }
+
+    @Test
+    void shouldAddIncrementalsProfilesToExistingMavenConfig() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
+                pomXml(PLAIN_PLUGIN_POM, PLAIN_PLUGIN_POM_WITH_CD),
+                text(
+                        "-Dexample=retained\n",
+                        "-Dexample=retained\n" + EXPECTED_MAVEN_CONFIG,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
+    }
+
+    @Test
+    void shouldAddScmTagWhenScmSectionHasNoTag() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new EnableCD()),
+                pomXml(
+                        PLAIN_PLUGIN_POM.replace("<properties>", SCM_WITHOUT_TAG + "<properties>"),
+                        PLAIN_PLUGIN_POM_WITH_CD
+                                .replace("<properties>", SCM_WITH_TAG_PROPERTY + "<properties>")
+                                .replace(
+                                        "<changelist>999999-SNAPSHOT</changelist>\n",
+                                        "<changelist>999999-SNAPSHOT</changelist>\n    <scmTag>HEAD</scmTag>\n")),
+                text(null, EXPECTED_MAVEN_CONFIG, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "com.gradle:develocity-maven-extension",
+                // Same artifactId, but not the Jenkins extension
+                "com.example:git-changelist-maven-extension"
+            })
+    // The cases share the EnableCD logger, so they must not run at the same time
+    @ResourceLock("EnableCD logger")
+    void shouldWarnWhenExistingMavenExtensionsLackChangelistExtension(String extension) {
+        String[] coordinates = extension.split(":");
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(EnableCD.class);
+        // Other tests log to the same logger while this one runs
+        List<ILoggingEvent> events = new CopyOnWriteArrayList<>();
+        AppenderBase<ILoggingEvent> appender = new AppenderBase<>() {
+            @Override
+            protected void append(ILoggingEvent event) {
+                events.add(event);
+            }
+        };
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            rewriteRun(
+                    spec -> spec.executionContext(Utils.getMavenExecutionContext())
+                            .recipe(new EnableCD()),
+                    pomXml(PLAIN_PLUGIN_POM, PLAIN_PLUGIN_POM_WITH_CD),
+                    // language=xml
+                    xml(
+                            """
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <extensions>
+                          <extension>
+                            <groupId>%s</groupId>
+                            <artifactId>%s</artifactId>
+                            <version>2.0</version>
+                          </extension>
+                        </extensions>
+                        """.formatted(coordinates[0], coordinates[1]),
+                            spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())),
+                    text(
+                            null,
+                            "-Dchangelist.format=%d.v%s",
+                            spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                    yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+            assertTrue(events.stream()
+                    .anyMatch(event -> event.getLevel() == Level.WARN
+                            && event.getFormattedMessage()
+                                    .contains("does not declare git-changelist-maven-extension")));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test
@@ -572,10 +807,11 @@ class EnableCDTest implements RewriteTest {
                           - uses: release-drafter/release-drafter@v5
                     """, null, spec -> spec.path(ArchetypeCommonFile.RELEASE_DRAFTER_WORKFLOW.getPath())),
                 text(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
-                text(
+                text(null, EXPECTED_MAVEN_CONFIG, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                xml(
                         null,
-                        "-Dchangelist.format=%d.v%s",
-                        spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())));
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
     @Test
@@ -739,8 +975,12 @@ class EnableCDTest implements RewriteTest {
                       </pluginRepositories>
                     </project>
                     """),
-                text(null, "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
-                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+                text(null, EXPECTED_MAVEN_CONFIG, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
     @Test
@@ -784,8 +1024,12 @@ class EnableCDTest implements RewriteTest {
                       </pluginRepositories>
                     </project>
                     """),
-                text(null, "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
-                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+                text(null, EXPECTED_MAVEN_CONFIG, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
     @Test
@@ -829,8 +1073,12 @@ class EnableCDTest implements RewriteTest {
                       </pluginRepositories>
                     </project>
                     """),
-                text(null, "-Dchangelist.format=%d.v%s", spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
-                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())));
+                text(null, EXPECTED_MAVEN_CONFIG, spec -> spec.path(ArchetypeCommonFile.MAVEN_CONFIG.getPath())),
+                yaml(null, EXPECTED_CD_WORKFLOW, spec -> spec.path(ArchetypeCommonFile.WORKFLOW_CD.getPath())),
+                xml(
+                        null,
+                        EXPECTED_MAVEN_EXTENSIONS,
+                        spec -> spec.path(ArchetypeCommonFile.MAVEN_EXTENSIONS.getPath())));
     }
 
     @Test

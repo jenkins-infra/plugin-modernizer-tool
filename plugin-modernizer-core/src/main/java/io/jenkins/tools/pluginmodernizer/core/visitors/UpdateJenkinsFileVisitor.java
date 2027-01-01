@@ -12,6 +12,7 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.groovy.GroovyIsoVisitor;
 import org.openrewrite.groovy.tree.G;
+import org.openrewrite.java.tree.Comment;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JRightPadded;
@@ -108,7 +109,31 @@ public class UpdateJenkinsFileVisitor extends GroovyIsoVisitor<ExecutionContext>
         // Fork count
         G.MapEntry forkCountEntry = buildForkCountEntry();
         if (!hasArgument(method, "forkCount")) {
-            arguments.add(forkCountEntry);
+            // Keep forkCount before useContainerAgent, so that trailing comments stay with their argument
+            int index = 0;
+            while (index < arguments.size()
+                    && !(arguments.get(index) instanceof G.MapEntry entry
+                            && entry.getKey() instanceof J.Literal key
+                            && "useContainerAgent".equals(key.getValue()))) {
+                index++;
+            }
+            if (shouldReplaceUseContainerAgent(arguments)) {
+                index = arguments.size();
+            }
+            if (index < arguments.size()) {
+                Expression containerAgent = arguments.get(index);
+                Space prefix = containerAgent.getPrefix();
+                if (!prefix.getWhitespace().contains("\n")) {
+                    List<Comment> comments = prefix.getComments();
+                    if (!comments.isEmpty()) {
+                        forkCountEntry = forkCountEntry.withPrefix(
+                                Space.build(prefix.getWhitespace(), List.of(comments.get(0))));
+                        comments = comments.subList(1, comments.size());
+                    }
+                    arguments.set(index, containerAgent.withPrefix(Space.build("\n  ", comments)));
+                }
+            }
+            arguments.add(index, forkCountEntry);
             method = method.withArguments(arguments);
         }
         // Perform the update if the value is different

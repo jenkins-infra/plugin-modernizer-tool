@@ -6,6 +6,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Objects;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPath;
@@ -22,6 +23,8 @@ public class StaticPomParser {
     private static final Logger LOG = LoggerFactory.getLogger(StaticPomParser.class);
     private final Document document;
 
+    private final Path pomPath;
+
     /**
      * Constructor for StaticPomParser.
      *
@@ -36,6 +39,7 @@ public class StaticPomParser {
                 throw new ModernizerException("Invalid file path: " + path);
             }
 
+            pomPath = path;
             File pomFile = path.toFile();
             DocumentBuilderFactory dbFactory = DocumentBuilderFactory.newInstance();
             dbFactory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -89,6 +93,63 @@ public class StaticPomParser {
     }
 
     /**
+     * Return the Jenkins version of the POM file, with the jenkins.baseline property resolved.
+     * @return the Jenkins version or null if not found
+     */
+    public String getResolvedJenkinsVersion() {
+        return resolveJenkinsVersion(getJenkinsVersion(), getBaseline());
+    }
+
+    /**
+     * Resolve the jenkins.baseline property in a Jenkins version.
+     * @param jenkinsVersion the Jenkins version, can be null
+     * @param baseline the Jenkins baseline, can be null
+     * @return the Jenkins version, unchanged if there is no baseline
+     */
+    public static String resolveJenkinsVersion(String jenkinsVersion, String baseline) {
+        return jenkinsVersion == null || baseline == null
+                ? jenkinsVersion
+                : jenkinsVersion.replace("${jenkins.baseline}", baseline);
+    }
+
+    /**
+     * Return the POM file of the parent if it is part of the same sources, looked up like Maven does.
+     * @return the POM file of the parent or null if the parent is not found locally
+     */
+    public Path getLocalParentPom() {
+        String parentArtifactId = evaluateXPath("/project/parent/artifactId", "parent artifactId");
+        String relativePath = evaluateXPath("/project/parent/relativePath", "parent relativePath");
+        boolean emptyRelativePath = relativePath == null
+                && Boolean.parseBoolean(evaluateXPath("boolean(/project/parent/relativePath)", "parent relativePath"));
+        if (parentArtifactId == null || emptyRelativePath) {
+            return null;
+        }
+        Path parentPom = pomPath.resolveSibling(relativePath == null ? "../pom.xml" : relativePath.trim())
+                .normalize();
+        if (Files.isDirectory(parentPom)) {
+            parentPom = parentPom.resolve("pom.xml");
+        }
+        if (!Files.isRegularFile(parentPom)) {
+            return null;
+        }
+        try {
+            // The path can be the POM file of an unrelated project. Like Maven, compare the coordinates as written:
+            // both files use the same expression if the version is ${revision}
+            StaticPomParser parent = new StaticPomParser(parentPom.toString());
+            return parentArtifactId.equals(parent.getArtifactId())
+                            && Objects.equals(
+                                    evaluateXPath("/project/parent/groupId", "parent groupId"), parent.getGroupId())
+                            && Objects.equals(
+                                    evaluateXPath("/project/parent/version", "parent version"), parent.getVersion())
+                    ? parentPom
+                    : null;
+        } catch (ModernizerException e) {
+            LOG.debug("Ignoring invalid POM file {}: {}", parentPom, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Return the Jenkins baseline of the POM file.
      * @return the Jenkins baseline or null if not found
      */
@@ -118,6 +179,24 @@ public class StaticPomParser {
      */
     public String getArtifactId() {
         return evaluateXPath("/project/artifactId", "artifactId");
+    }
+
+    /**
+     * Return the groupId of the POM file, inherited from the parent if it is not set.
+     * @return the groupId or null if not found
+     */
+    private String getGroupId() {
+        String groupId = evaluateXPath("/project/groupId", "groupId");
+        return groupId == null ? evaluateXPath("/project/parent/groupId", "parent groupId") : groupId;
+    }
+
+    /**
+     * Return the version of the POM file, inherited from the parent if it is not set.
+     * @return the version or null if not found
+     */
+    private String getVersion() {
+        String version = evaluateXPath("/project/version", "version");
+        return version == null ? evaluateXPath("/project/parent/version", "parent version") : version;
     }
 
     /**

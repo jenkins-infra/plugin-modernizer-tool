@@ -38,6 +38,27 @@ class InteractiveAppTest {
     }
 
     @Test
+    void myPluginsMessageWidthSubtractsActionsSidebar() {
+        assertEquals(48, InteractiveApp.myPluginsMessageWidth(InteractiveApp.MIN_WIDTH));
+        assertEquals(68, InteractiveApp.myPluginsMessageWidth(100));
+        assertEquals(108, InteractiveApp.myPluginsMessageWidth(140));
+        assertEquals(20, InteractiveApp.myPluginsMessageWidth(40));
+    }
+
+    @Test
+    void myPluginsErrorFitsWithinRightPane() {
+        String error =
+                "No plugins found for this GitHub user. Set PLUGIN_MODERNIZER_MAINTAINER or --maintained-by to your Jenkins account ID";
+        for (int terminalWidth : List.of(80, 100, 140)) {
+            int innerPaneWidth = terminalWidth - InteractiveApp.ACTIONS_WIDTH - 3;
+            List<String> lines =
+                    InteractiveApp.wrapTextLines(error, InteractiveApp.myPluginsMessageWidth(terminalWidth));
+            assertTrue(lines.stream().allMatch(line -> line.length() <= innerPaneWidth));
+            assertEquals(error, String.join(" ", lines));
+        }
+    }
+
+    @Test
     void keepsShortPaths() {
         assertEquals("/cache/git/sources", InteractiveApp.shortenLeft("/cache/git/sources", 20));
     }

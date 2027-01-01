@@ -1,10 +1,13 @@
 package io.jenkins.tools.pluginmodernizer.cli.converter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
+import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,6 +44,18 @@ class PluginFileConverterTest {
         Path missingFile = tempDir.resolve("missing.txt");
 
         assertThrows(ModernizerException.class, () -> new PluginFileConverter().convert(missingFile.toString()));
+    }
+
+    @Test
+    void invalidUtf8ReportsPluginFileAndCause(@TempDir Path tempDir) throws Exception {
+        Path pluginFile = tempDir.resolve("plugins.txt");
+        Files.write(pluginFile, new byte[] {(byte) 0xc3, 0x28});
+
+        ModernizerException error =
+                assertThrows(ModernizerException.class, () -> new PluginFileConverter().convert(pluginFile.toString()));
+
+        assertTrue(error.getMessage().contains(pluginFile.toString()));
+        assertInstanceOf(MalformedInputException.class, error.getCause());
     }
 
     private static Stream<Arguments> pluginFileCases() {

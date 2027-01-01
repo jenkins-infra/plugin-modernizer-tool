@@ -20,6 +20,17 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 public class TemplateUtilsTest {
 
     @Test
+    void shortRecipeNameOnlyRemovesTheLiteralLeadingPackage() {
+        assertEquals("Example", TemplateUtils.shortRecipeName("io.jenkins.tools.pluginmodernizer.Example"));
+        assertEquals(
+                "ioXjenkinsXtoolsXpluginmodernizer.Example",
+                TemplateUtils.shortRecipeName("ioXjenkinsXtoolsXpluginmodernizer.Example"));
+        assertEquals(
+                "other.io.jenkins.tools.pluginmodernizer.Example",
+                TemplateUtils.shortRecipeName("other.io.jenkins.tools.pluginmodernizer.Example"));
+    }
+
+    @Test
     public void testDefaultPrTitle() {
 
         // Mocks
