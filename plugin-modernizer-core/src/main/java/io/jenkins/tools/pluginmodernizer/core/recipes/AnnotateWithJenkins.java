@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -74,6 +75,15 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
      */
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(RuleScan acc) {
+        prepare(acc, true);
+        return new WithJenkinsAnnotationVisitor(acc);
+    }
+
+    static void prepare(RuleScan acc, boolean warn) {
+        if (acc.prepared) {
+            return;
+        }
+        acc.prepared = true;
         Map<String, RuleUsage> usages = new HashMap<>(acc.rules);
         boolean changed;
         do {
@@ -110,9 +120,22 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
                 unsafeFields.add(usage.field());
             }
         }
+        // A source file and all classes sharing its rule must migrate together.
+        do {
+            changed = false;
+            for (var entry : usages.entrySet()) {
+                var file = acc.files.get(entry.getKey());
+                var field = entry.getValue().field();
+                if (unsafeFields.contains(field)) {
+                    changed |= acc.skipped.add(file);
+                } else if (acc.skipped.contains(file)) {
+                    changed |= unsafeFields.add(field);
+                }
+            }
+        } while (changed);
         acc.rules.entrySet().removeIf(entry -> {
             boolean unsafe = unsafeFields.contains(entry.getValue().field());
-            if (unsafe) {
+            if (unsafe && warn) {
                 LOG.warn(
                         "Skipping @WithJenkins migration for {}: manual JUnit 5 migration required because Jupiter "
                                 + "does not apply the remaining @Rule",
@@ -126,7 +149,6 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
                 acc.inheritedUsages.put(name, usage);
             }
         });
-        return new WithJenkinsAnnotationVisitor(acc);
     }
 
     private static boolean hasSignatureCollision(JavaType.Method method) {
@@ -177,6 +199,9 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
     }
 
     public static class RuleScan {
+        boolean prepared;
+        final Set<Path> skipped = new HashSet<>();
+        final Map<String, Path> files = new HashMap<>();
         private final Map<String, RuleUsage> rules = new HashMap<>();
         private final Map<String, J.ClassDeclaration> classes = new HashMap<>();
         private final Map<String, RuleUsage> inheritedUsages = new HashMap<>();
@@ -252,6 +277,11 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
         @Override
         public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration declaration, ExecutionContext ctx) {
             if (declaration.getType() != null) {
+                acc.files.put(
+                        declaration.getType().getFullyQualifiedName(),
+                        getCursor()
+                                .firstEnclosingOrThrow(J.CompilationUnit.class)
+                                .getSourcePath());
                 acc.classes.put(declaration.getType().getFullyQualifiedName(), declaration);
             }
             return super.visitClassDeclaration(declaration, ctx);
