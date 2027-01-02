@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.openrewrite.ExecutionContext;
@@ -33,6 +34,46 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
      */
     private static final Logger LOG = LoggerFactory.getLogger(MigrateAcegiSecurityToSpringSecurity.class);
 
+    /**
+     * Acegi classes whose Spring Security equivalent is not in the package their own package is renamed to
+     */
+    private static final Map<String, String> MOVED_CLASSES = Map.ofEntries(
+            Map.entry(
+                    "org.acegisecurity.AccessDeniedException",
+                    "org.springframework.security.access.AccessDeniedException"),
+            Map.entry(
+                    "org.acegisecurity.AccountExpiredException",
+                    "org.springframework.security.authentication.AccountExpiredException"),
+            Map.entry(
+                    "org.acegisecurity.AuthenticationServiceException",
+                    "org.springframework.security.authentication.AuthenticationServiceException"),
+            Map.entry(
+                    "org.acegisecurity.CredentialsExpiredException",
+                    "org.springframework.security.authentication.CredentialsExpiredException"),
+            Map.entry(
+                    "org.acegisecurity.DisabledException",
+                    "org.springframework.security.authentication.DisabledException"),
+            Map.entry(
+                    "org.acegisecurity.InsufficientAuthenticationException",
+                    "org.springframework.security.authentication.InsufficientAuthenticationException"),
+            Map.entry(
+                    "org.acegisecurity.LockedException", "org.springframework.security.authentication.LockedException"),
+            Map.entry(
+                    "org.acegisecurity.providers.AuthenticationProvider",
+                    "org.springframework.security.authentication.AuthenticationProvider"),
+            Map.entry(
+                    "org.acegisecurity.providers.ProviderNotFoundException",
+                    "org.springframework.security.authentication.ProviderNotFoundException"),
+            Map.entry(
+                    "org.acegisecurity.providers.UsernamePasswordAuthenticationToken",
+                    "org.springframework.security.authentication.UsernamePasswordAuthenticationToken"),
+            Map.entry(
+                    "org.acegisecurity.providers.anonymous.AnonymousAuthenticationToken",
+                    "org.springframework.security.authentication.AnonymousAuthenticationToken"),
+            Map.entry(
+                    "org.acegisecurity.providers.dao.AbstractUserDetailsAuthenticationProvider",
+                    "org.springframework.security.authentication.dao.AbstractUserDetailsAuthenticationProvider"));
+
     @Override
     public String getDisplayName() {
         return "Migrate Acegi Security to Spring Security";
@@ -48,6 +89,12 @@ public class MigrateAcegiSecurityToSpringSecurity extends Recipe {
         return new JavaIsoVisitor<>() {
             @Override
             public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
+                for (Map.Entry<String, String> moved : MOVED_CLASSES.entrySet()) {
+                    cu = (J.CompilationUnit) new ChangeType(moved.getKey(), moved.getValue(), null)
+                            .getVisitor()
+                            .visitNonNull(cu, ctx);
+                }
+
                 // Migrate Acegi packages that have Spring Security equivalents.
                 // Do not rewrite org.acegisecurity.acls.*: Jenkins still ships ACL Sid types as Acegi
                 // compatibility facades (JEP-227), and spring-security-acl packages do not exist on the CP.

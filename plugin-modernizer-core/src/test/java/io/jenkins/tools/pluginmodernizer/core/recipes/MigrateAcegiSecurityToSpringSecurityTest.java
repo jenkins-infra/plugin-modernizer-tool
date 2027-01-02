@@ -480,4 +480,47 @@ public class MigrateAcegiSecurityToSpringSecurityTest implements RewriteTest {
                         }
                         """));
     }
+
+    @Test
+    void migrateClassesThatMovedOutOfTheCorePackage() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new MigrateAcegiSecurityToSpringSecurity()).parser(parser);
+                },
+                java(
+                        // language=java
+                        """
+                        import org.acegisecurity.AccessDeniedException;
+                        import org.acegisecurity.Authentication;
+                        import org.acegisecurity.providers.UsernamePasswordAuthenticationToken;
+
+                        public class Foo {
+                            Authentication login(String user, String password) {
+                                try {
+                                    return new UsernamePasswordAuthenticationToken(user, password);
+                                } catch (AccessDeniedException e) {
+                                    return null;
+                                }
+                            }
+                        }
+                        """,
+                        // language=java
+                        """
+                        import org.springframework.security.core.Authentication;
+                        import org.springframework.security.access.AccessDeniedException;
+                        import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+
+                        public class Foo {
+                            Authentication login(String user, String password) {
+                                try {
+                                    return new UsernamePasswordAuthenticationToken(user, password);
+                                } catch (AccessDeniedException e) {
+                                    return null;
+                                }
+                            }
+                        }
+                        """));
+    }
 }
