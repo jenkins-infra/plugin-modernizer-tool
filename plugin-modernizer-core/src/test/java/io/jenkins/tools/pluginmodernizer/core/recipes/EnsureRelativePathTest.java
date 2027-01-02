@@ -430,4 +430,35 @@ public class EnsureRelativePathTest implements RewriteTest {
                 </project>
                 """));
     }
+
+    @Test
+    void keepRelativePathWithCdYaml() {
+        rewriteRun(
+                // language=yaml
+                yaml("""
+                    ---
+                    """, sourceSpecs -> {
+                    sourceSpecs.path(".github/workflows/cd.yaml");
+                }),
+                // language=xml
+                pomXml("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>4.88</version>
+                    <relativePath/>
+                  </parent>
+                  <artifactId>empty</artifactId>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                </project>
+                """));
+    }
 }
