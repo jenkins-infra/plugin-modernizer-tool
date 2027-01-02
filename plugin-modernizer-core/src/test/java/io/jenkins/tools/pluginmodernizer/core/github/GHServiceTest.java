@@ -954,9 +954,12 @@ public class GHServiceTest {
     public void shouldNotDeleteForkWhenParentLookupFails() throws Exception {
         GHRepository fork = Mockito.mock(GHRepository.class);
         Plugin git = gitPluginWithFork(Mockito.mock(GHRepository.class), fork);
-        doThrow(new IOException("timeout")).when(fork).getParent();
+        IOException timeout = new IOException("timeout");
+        doThrow(timeout).when(fork).getParent();
 
-        assertThrows(PluginProcessingException.class, () -> service.deleteFork(git));
+        PluginProcessingException exception =
+                assertThrows(PluginProcessingException.class, () -> service.deleteFork(git));
+        assertSame(timeout, exception.getCause());
         verify(fork, never()).delete();
     }
 
