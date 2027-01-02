@@ -5,15 +5,6 @@ import re
 from github import Github
 from jsonschema import ValidationError, validate
 
-# GitHub API client
-token = os.getenv("GH_TOKEN")
-if not token:
-    raise EnvironmentError("GITHUB TOKEN is not found.")
-g = Github(token)
-repo = g.get_repo("jenkins-infra/metadata-plugin-modernizer")
-pr_number = os.getenv("PR_NUMBER")
-pr = repo.get_pull(int(pr_number))
-
 # JSON schema for metadata validation
 schema = {
     "type": "object",
@@ -185,8 +176,27 @@ def validate_metadata(file_path):
             raise ValueError("Invalid PR")
 
 
+def get_metadata_files(files):
+    """Return metadata JSON files that have not been removed."""
+    return [
+        file.filename
+        for file in files
+        if file.status != "removed"
+        and file.filename.endswith(".json")
+        and "/modernization-metadata/" in file.filename
+    ]
+
+
 # Process changed JSON files in the PR
-files = pr.get_files()
-for file in files:
-    if file.filename.endswith(".json") and "/modernization-metadata/" in file.filename:
-        validate_metadata(file.filename)
+if __name__ == "__main__":
+    # GitHub API client
+    token = os.getenv("GH_TOKEN")
+    if not token:
+        raise EnvironmentError("GITHUB TOKEN is not found.")
+    g = Github(token)
+    repo = g.get_repo("jenkins-infra/metadata-plugin-modernizer")
+    pr_number = os.getenv("PR_NUMBER")
+    pr = repo.get_pull(int(pr_number))
+
+    for filename in get_metadata_files(pr.get_files()):
+        validate_metadata(filename)
