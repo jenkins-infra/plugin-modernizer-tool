@@ -19,11 +19,14 @@ import io.jenkins.tools.pluginmodernizer.core.model.RepoType;
 import io.jenkins.tools.pluginmodernizer.core.utils.JdkFetcher;
 import io.jenkins.tools.pluginmodernizer.core.utils.PluginService;
 import io.jenkins.tools.pluginmodernizer.core.utils.StaticPomParser;
+import io.jenkins.tools.pluginmodernizer.core.utils.TemplateUtils;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -73,10 +76,8 @@ public class PluginModernizer {
     public void listRecipes() {
         Settings.AVAILABLE_RECIPES.stream()
                 .sorted()
-                .forEach(recipe -> LOG.info(
-                        "{} - {}",
-                        recipe.getName().replaceAll(Settings.RECIPE_FQDN_PREFIX + ".", ""),
-                        recipe.getDescription()));
+                .forEach(recipe ->
+                        LOG.info("{} - {}", TemplateUtils.shortRecipeName(recipe.getName()), recipe.getDescription()));
     }
 
     /**
@@ -398,6 +399,7 @@ public class PluginModernizer {
      */
     private boolean process(Plugin plugin) {
         boolean earlySkip = false;
+        boolean failedVerification = false;
         try {
 
             // Set config
@@ -516,11 +518,7 @@ public class PluginModernizer {
                         "Plugin look outdated or without Jenkinsfile. Or fail it's parsing, falling back to jenkins.version");
                 StaticPomParser parser =
                         new StaticPomParser(pomForImplicitJdkFallback(plugin).toString());
-                String jenkinsVersion = parser.getJenkinsVersion();
-                String baseline = parser.getBaseline();
-                if (baseline != null && jenkinsVersion != null && jenkinsVersion.contains("${jenkins.baseline}")) {
-                    jenkinsVersion = jenkinsVersion.replace("${jenkins.baseline}", baseline);
-                }
+                String jenkinsVersion = parser.getResolvedJenkinsVersion();
                 JDK jdk = JDK.get(jenkinsVersion).stream().findFirst().orElse(JDK.min());
                 LOG.info("Found jenkins version {} from pom which support Java {}", jenkinsVersion, jdk.getMajor());
                 applyFallbackJdk(plugin, jdk);
@@ -586,7 +584,9 @@ public class PluginModernizer {
                     return false;
                 }
                 // In dry-run mode we are only previewing changes, so clear the error and
-                // continue so the diff is still displayed to the user.
+                // continue so the diff is still displayed to the user. The failure is added
+                // back at the end so the dry run does not report this plugin as successful.
+                failedVerification = true;
                 plugin.withoutErrors();
             }
 
@@ -594,7 +594,7 @@ public class PluginModernizer {
             if (!config.isFetchMetadataOnly()) {
                 plugin.withJDK(JDK.JAVA_25);
                 plugin.clean(mavenInvoker);
-                collectMetadata(plugin, false);
+                collectMetadata(plugin, true);
                 LOG.debug(
                         "Plugin {} metadata after modernization: {}",
                         plugin.getName(),
@@ -670,6 +670,9 @@ public class PluginModernizer {
                 }
             }
         }
+        if (failedVerification) {
+            plugin.addError("Plugin failed verification after modernization. Check the logs at " + plugin.getLogFile());
+        }
         return !plugin.hasErrors();
     }
 
@@ -682,31 +685,35 @@ public class PluginModernizer {
         plugin.withJDK(JDK.JAVA_25);
         try {
             plugin.collectMetadata(mavenInvoker);
-            if (plugin.hasErrors()) {
-                plugin.raiseLastError();
-            }
+            plugin.raiseLastError();
         } catch (ModernizerException e) {
-            if (retryAfterFirstCompile) {
-                plugin.removeErrors();
-                LOG.warn(
-                        "Failed to collect metadata for plugin {}. Will retry after a first compile using lowest JDK",
-                        plugin.getName());
-                plugin.verifyQuickBuild(mavenInvoker, JDK.JAVA_8);
-                if (plugin.hasErrors()) {
-                    LOG.debug(
-                            "Plugin {} failed to compile with JDK 8. Skipping metadata collection after retry",
-                            plugin.getName());
-                    plugin.raiseLastError();
-                }
-                plugin.withJDK(JDK.JAVA_25);
-                plugin.collectMetadata(mavenInvoker);
-                if (plugin.hasErrors()) {
-                    plugin.raiseLastError();
-                }
-            } else {
+            if (!retryAfterFirstCompile) {
                 LOG.info("Failed to collect metadata for plugin {}. Not retrying.", plugin.getName());
                 throw e;
             }
+            LOG.warn("Failed to collect metadata for plugin {}. Retrying with an older JDK", plugin.getName());
+            for (JDK jdk : List.of(JDK.JAVA_8, JDK.JAVA_21, JDK.JAVA_17, JDK.JAVA_11)) {
+                plugin.removeErrors();
+                if (jdk != JDK.JAVA_8) {
+                    plugin.withJDK(jdk);
+                    plugin.clean(mavenInvoker);
+                    if (plugin.hasErrors()) {
+                        continue;
+                    }
+                }
+                plugin.verifyQuickBuild(mavenInvoker, jdk);
+                if (!plugin.hasErrors()) {
+                    break;
+                }
+                LOG.debug("Plugin {} failed to compile with JDK {}", plugin.getName(), jdk.getMajor());
+            }
+            plugin.raiseLastError();
+
+            // Preserve the Java 8 retry. For newer plugins, avoid running incompatible annotation processors again.
+            boolean runNoFork = plugin.getJDK() != JDK.JAVA_8;
+            plugin.withJDK(JDK.JAVA_25);
+            plugin.collectMetadata(mavenInvoker, runNoFork);
+            plugin.raiseLastError();
         }
         plugin.copyMetadata(cacheManager);
         plugin.loadMetadata(cacheManager);
@@ -873,6 +880,7 @@ public class PluginModernizer {
      */
     private JDK verifyPlugin(Plugin plugin) {
         PluginMetadata metadata = plugin.getMetadata();
+        String jenkinsVersion = getJenkinsVersionAfterRecipes(plugin);
 
         // Determine the JDK
         JDK jdk;
@@ -882,12 +890,12 @@ public class PluginModernizer {
                     "No JDKs found in metadata for plugin {}. Using same JDK as rewrite for verification",
                     plugin.getName());
         } else {
-            jdk = JDK.min(metadata.getJdks(), metadata.getJenkinsVersion());
+            jdk = JDK.min(metadata.getJdks(), jenkinsVersion);
             LOG.info("Using minimum JDK {} from metadata for plugin {}", jdk.getMajor(), plugin.getName());
         }
         // If the plugin was modernized we should find next JDK compatible
         // For example a Java 8 plugin was modernized to Java 11
-        while (JDK.hasNext(jdk) && !jdk.supported(metadata.getJenkinsVersion())) {
+        while (JDK.hasNext(jdk) && !jdk.supported(jenkinsVersion)) {
             jdk = jdk.next();
         }
 
@@ -901,6 +909,32 @@ public class PluginModernizer {
         }
 
         return jdk;
+    }
+
+    /**
+     * Get the Jenkins version of a plugin after the recipes ran.
+     * The metadata is collected before the recipes, so its version is outdated if they upgraded Jenkins.
+     * @param plugin The plugin
+     * @return The version from the module pom or its parents in the same sources, or from the metadata if none sets it
+     * or if it can't be resolved
+     */
+    private String getJenkinsVersionAfterRecipes(Plugin plugin) {
+        // The local repository of a local plugin is the module itself, so find the root pom from the module
+        Path pom = plugin.getMavenPomDirectory().resolve("pom.xml");
+        Set<Path> visited = new HashSet<>();
+        String jenkinsVersion = null;
+        String baseline = null;
+        while (pom != null && Files.isRegularFile(pom) && visited.add(pom)) {
+            StaticPomParser parser = new StaticPomParser(pom.toString());
+            // A property of the module overrides the one of its parents
+            jenkinsVersion = jenkinsVersion == null ? parser.getJenkinsVersion() : jenkinsVersion;
+            baseline = baseline == null ? parser.getBaseline() : baseline;
+            pom = parser.getLocalParentPom();
+        }
+        jenkinsVersion = StaticPomParser.resolveJenkinsVersion(jenkinsVersion, baseline);
+        return jenkinsVersion == null || jenkinsVersion.contains("${")
+                ? plugin.getMetadata().getJenkinsVersion()
+                : jenkinsVersion;
     }
 
     /**
@@ -921,7 +955,12 @@ public class PluginModernizer {
                         break;
                     }
                 }
-
+                // A dry run still shows the changes of a plugin that failed verification
+                if (config.isDryRun() && !plugin.getModifiedFiles().isEmpty()) {
+                    LOG.info(
+                            "Dry run mode. Changes were made on " + plugin.getLocalRepository() + " but not committed");
+                    printModifiedFiles(plugin);
+                }
             }
             // Display what's done
             else if (plugin.getMetadata() != null) {

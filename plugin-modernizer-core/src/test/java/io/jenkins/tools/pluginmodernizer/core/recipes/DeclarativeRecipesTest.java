@@ -3043,6 +3043,47 @@ public class DeclarativeRecipesTest implements RewriteTest {
     }
 
     @Test
+    void addPluginBomSkipsWithoutJenkinsVersionProperty() {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.AddPluginsBom"),
+                // language=xml
+                pomXml("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>4.88</version>
+                    <relativePath />
+                  </parent>
+                  <groupId>org.jenkins-ci.plugins</groupId>
+                  <artifactId>leastload</artifactId>
+                  <version>${changelist}</version>
+                  <packaging>hpi</packaging>
+                  <name>Least Load plugin</name>
+                  <properties>
+                    <changelist>999999-SNAPSHOT</changelist>
+                    <gitHubRepo>jenkinsci/leastload-plugin</gitHubRepo>
+                  </properties>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                  <pluginRepositories>
+                    <pluginRepository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </pluginRepository>
+                  </pluginRepositories>
+                </project>
+                """));
+    }
+
+    @Test
     void replaceLibrariesByApiPluginsSimple() throws IOException {
 
         // Read API plugin version
@@ -4151,7 +4192,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                 import org.junit.Before;
                 import org.junit.After;
                 import org.junit.Test;
+                import org.junit.ClassRule;
                 import org.junit.Rule;
+                import org.jvnet.hudson.test.BuildWatcher;
                 import org.jvnet.hudson.test.JenkinsRule;
                 import org.junit.Ignore;
                 import org.junit.Assert;
@@ -4160,6 +4203,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                 import java.io.File;
 
                 class MyTest {
+                    @ClassRule
+                    public static BuildWatcher buildWatcher = new BuildWatcher();
+
                     @Rule
                     public JenkinsRule j = new JenkinsRule();
                     private TemporaryFolder tempFolder;
@@ -4222,7 +4268,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                 }
                 """, """
                 import org.junit.jupiter.api.*;
+                import org.junit.jupiter.api.extension.RegisterExtension;
                 import org.jvnet.hudson.test.JenkinsRule;
+                import org.jvnet.hudson.test.junit.jupiter.BuildWatcherExtension;
                 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
                 import org.hamcrest.Matchers;
                 import java.io.File;
@@ -4234,6 +4282,8 @@ public class DeclarativeRecipesTest implements RewriteTest {
 
                 @WithJenkins
                 class MyTest {
+                    @RegisterExtension
+                    public static BuildWatcherExtension buildWatcher = new BuildWatcherExtension();
                     private File tempFolder;
 
                     @Test
@@ -5118,6 +5168,48 @@ public class DeclarativeRecipesTest implements RewriteTest {
                     """, sourceSpecs -> {
                     sourceSpecs.path(ArchetypeCommonFile.WORKFLOW_SECURITY.getPath());
                 }));
+    }
+
+    @Test
+    void migrateCommonsLangEscapeXmlTest() {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                // language=java
+                java("""
+            package org.apache.commons.lang;
+            public class StringEscapeUtils {
+                public static String escapeXml(String input) {
+                    return input;
+                }
+            }
+            """, """
+            package org.apache.commons.text;
+            public class StringEscapeUtils {
+                public static String escapeXml10(String input) {
+                    return input;
+                }
+            }
+            """),
+                // language=java
+                java("""
+            import org.apache.commons.lang.StringEscapeUtils;
+
+            class MyComponent {
+                public String getXml() {
+                    return StringEscapeUtils.escapeXml("<a>b</a>");
+                }
+            }
+            """, """
+            import org.apache.commons.text.StringEscapeUtils;
+
+            class MyComponent {
+                public String getXml() {
+                    return StringEscapeUtils.escapeXml10("<a>b</a>");
+                }
+            }
+            """));
     }
 
     /**

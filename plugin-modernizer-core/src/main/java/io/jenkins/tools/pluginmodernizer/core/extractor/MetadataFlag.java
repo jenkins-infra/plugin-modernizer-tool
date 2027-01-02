@@ -49,7 +49,7 @@ public enum MetadataFlag {
                 if ("licenses".equals(tag.getName())) {
                     return tag.getChildren().stream()
                             .filter(c -> "license".equals(c.getName()))
-                            .map(r -> r.getChildValue("name").orElseThrow())
+                            .flatMap(r -> r.getChildValue("name").stream())
                             .findAny()
                             .isPresent();
                 }
@@ -65,7 +65,7 @@ public enum MetadataFlag {
                 if ("developers".equals(tag.getName())) {
                     return tag.getChildren().stream()
                             .filter(c -> "developer".equals(c.getName()))
-                            .map(r -> r.getChildValue("id").orElseThrow())
+                            .flatMap(r -> r.getChildValue("id").stream())
                             .findAny()
                             .isPresent();
                 }

@@ -19,6 +19,7 @@ import io.jenkins.tools.pluginmodernizer.core.impl.PluginModernizer;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
 import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginStatus;
+import io.jenkins.tools.pluginmodernizer.core.utils.TemplateUtils;
 import io.jenkins.tools.pluginmodernizer.tui.DoctorCheck;
 import io.jenkins.tools.pluginmodernizer.tui.InteractiveApp;
 import io.jenkins.tools.pluginmodernizer.tui.ModernizerBackend;
@@ -136,7 +137,7 @@ public class InteractiveCommand implements ICommand {
                 return Settings.AVAILABLE_RECIPES.stream()
                         .sorted()
                         .map(recipe -> new RecipeInfo(
-                                recipe.getName().replace(Settings.RECIPE_FQDN_PREFIX + ".", ""),
+                                TemplateUtils.shortRecipeName(recipe.getName()),
                                 recipe.getDescription(),
                                 recipe.getTags()))
                         .toList();

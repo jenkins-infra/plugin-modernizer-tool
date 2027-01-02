@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import io.jenkins.tools.pluginmodernizer.core.model.ModernizerException;
@@ -96,5 +97,22 @@ public class CSVUtilsTest {
         } finally {
             Thread.interrupted();
         }
+    }
+
+    @Test
+    public void fromUrlThrowsOnIOException(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        WireMock wireMock = wmRuntimeInfo.getWireMock();
+        wireMock.register(WireMock.get(WireMock.urlEqualTo("/fault.csv"))
+                .willReturn(WireMock.aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+        URL url = URI.create(wmRuntimeInfo.getHttpBaseUrl() + "/fault.csv").toURL();
+        assertThrows(ModernizerException.class, () -> CSVUtils.fromUrl(url));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    public void fromUrlThrowsOnInvalidUriSyntax() throws Exception {
+        URL url = new URL("http://example.com/invalid path");
+        assertThrows(ModernizerException.class, () -> CSVUtils.fromUrl(url));
     }
 }

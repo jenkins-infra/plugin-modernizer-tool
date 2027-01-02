@@ -99,6 +99,9 @@ name: io.jenkins.tools.pluginmodernizer.AddPluginsBom
 displayName: Add plugins BOM
 description: Add the Jenkins BOM to the dependencyManagement section of the pom.xml.
 tags: ['chore', 'dependencies']
+preconditions:
+  - org.openrewrite.xml.search.FindTags:
+      xPath: /project/properties/jenkins.version
 recipeList:
   - org.openrewrite.jenkins.AddPluginsBom
   - io.jenkins.tools.pluginmodernizer.MigrateToJenkinsBaseLineProperty
@@ -122,6 +125,7 @@ recipeList:
       key: ban-junit4-imports.skip
       value: false
   - io.jenkins.tools.pluginmodernizer.core.recipes.AnnotateWithJenkins
+  - io.jenkins.tools.pluginmodernizer.core.recipes.MigrateBuildWatcherToExtension
   - org.openrewrite.java.testing.junit5.UpdateTestAnnotation
   - org.openrewrite.java.testing.junit5.UpdateBeforeAfterAnnotations
   - org.openrewrite.java.ChangeType:  #org.openrewrite.java.testing.junit5.IgnoreToDisabled
@@ -261,6 +265,9 @@ recipeList:
   - org.openrewrite.java.ChangeMethodName:
       methodPattern: "*..StringEscapeUtils unescapeJavaScript(java.lang.String)"
       newMethodName: unescapeEcmaScript
+  - org.openrewrite.java.ChangeMethodName:
+      methodPattern: "*..StringEscapeUtils escapeXml(java.lang.String)"
+      newMethodName: escapeXml10
   - org.openrewrite.java.ChangeType:
       oldFullyQualifiedTypeName: org.apache.commons.lang3.WordUtils
       newFullyQualifiedTypeName: org.apache.commons.text.WordUtils
@@ -1041,9 +1048,8 @@ displayName: Add XML declaration to Jelly files and create index.jelly if it doe
 description: Ensure the XML declaration `<?jelly escape-by-default='true'?>` is present in all `.jelly` files and create index.jelly if it doesn't exist.
 tags: ['chore', 'skip-verification']
 recipeList:
-  - org.openrewrite.jenkins.CreateIndexJelly
+  - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureIndexJelly
   - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureJellyEscapeByDefault
-  - org.openrewrite.text.EndOfLineAtEndOfFile
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion

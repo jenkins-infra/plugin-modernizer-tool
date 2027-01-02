@@ -36,9 +36,20 @@ public class MigrateTomakehurstToWiremock extends Recipe {
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         return new MavenIsoVisitor<>() {
             @Override
+            public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                Xml.Document visited = super.visitDocument(document, ctx);
+                // Only update the model once all tags are changed. A dependency without version can't be resolved while
+                // its managed dependency already has the new coordinates.
+                if (!getAfterVisit().isEmpty()) {
+                    maybeUpdateModel();
+                }
+                return visited;
+            }
+
+            @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 String wiremockVersion = Settings.getWiremockVersion();
-                if (isDependencyTag()) {
+                if (isDependencyTag() || isManagedDependencyTag()) {
                     String groupId = tag.getChildValue("groupId").orElse("");
                     String artifactId = tag.getChildValue("artifactId").orElse("");
                     String newArtifactId = newArtifactId(artifactId);
@@ -63,7 +74,6 @@ public class MigrateTomakehurstToWiremock extends Recipe {
                             doAfterVisit(new ChangeTagValueVisitor<>(
                                     tag.getChild("version").get(), wiremockVersion));
                         }
-                        maybeUpdateModel();
 
                         LOG.info("Migrated from com.github.tomakehurst to org.wiremock");
                     }

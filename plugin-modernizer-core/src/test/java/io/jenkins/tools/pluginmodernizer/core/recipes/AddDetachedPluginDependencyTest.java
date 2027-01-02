@@ -1,19 +1,23 @@
 package io.jenkins.tools.pluginmodernizer.core.recipes;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.java.Assertions.srcMainJava;
 import static org.openrewrite.java.Assertions.srcTestJava;
 import static org.openrewrite.maven.Assertions.pomXml;
 
+import io.jenkins.tools.pluginmodernizer.core.model.DetachedPlugins;
 import io.jenkins.tools.pluginmodernizer.core.utils.Utils;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -27,13 +31,30 @@ import org.slf4j.LoggerFactory;
 /**
  * Test for {@link AddDetachedPluginDependency}.
  */
-@Execution(ExecutionMode.CONCURRENT)
+@Isolated
+@Execution(ExecutionMode.SAME_THREAD)
 public class AddDetachedPluginDependencyTest implements RewriteTest {
 
     /**
      * LOGGER.
      */
     private static final Logger LOG = LoggerFactory.getLogger(AddDetachedPluginDependencyTest.class);
+
+    @Test
+    void resolvesPluginIdsInTurkishLocale() {
+        Locale original = Locale.getDefault();
+        Locale display = Locale.getDefault(Locale.Category.DISPLAY);
+        Locale format = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertEquals(DetachedPlugins.JUNIT, AddDetachedPluginDependency.detachedPlugin("junit"));
+            assertEquals(DetachedPlugins.MATRIX_AUTH, AddDetachedPluginDependency.detachedPlugin("matrix-auth"));
+        } finally {
+            Locale.setDefault(original);
+            Locale.setDefault(Locale.Category.DISPLAY, display);
+            Locale.setDefault(Locale.Category.FORMAT, format);
+        }
+    }
 
     @ParameterizedTest
     @CsvSource({
