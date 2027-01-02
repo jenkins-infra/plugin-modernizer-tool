@@ -3109,6 +3109,7 @@ public class DeclarativeRecipesTest implements RewriteTest {
                   <properties>
                     <changelist>999999-SNAPSHOT</changelist>
                     <jenkins.version>2.361.4</jenkins.version>
+                    <maven.compiler.release>17</maven.compiler.release>
                   </properties>
                   <repositories>
                     <repository>
