@@ -3119,6 +3119,94 @@ public class DeclarativeRecipesTest implements RewriteTest {
     }
 
     @Test
+    void migrateToJava25UpgradesJenkinsVersionAndDropsCompilerRelease() {
+        rewriteRun(
+                spec -> spec.recipe(org.openrewrite.config.Environment.builder()
+                        .scanRuntimeClasspath()
+                        .build()
+                        .activateRecipes("io.jenkins.tools.pluginmodernizer.MigrateToJava25")),
+                // language=xml
+                pomXml("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>4.53</version>
+                    <relativePath />
+                  </parent>
+                  <groupId>org.jvnet.hudson.plugins</groupId>
+                  <artifactId>downstream-buildview</artifactId>
+                  <version>${changelist}</version>
+                  <packaging>hpi</packaging>
+                  <name>Downstream build view</name>
+                  <properties>
+                    <changelist>999999-SNAPSHOT</changelist>
+                    <jenkins.version>2.361.4</jenkins.version>
+                    <maven.compiler.release>17</maven.compiler.release>
+                  </properties>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                  <pluginRepositories>
+                    <pluginRepository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </pluginRepository>
+                  </pluginRepositories>
+                </project>
+                """, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>%s</version>
+                    <relativePath />
+                  </parent>
+                  <groupId>org.jvnet.hudson.plugins</groupId>
+                  <artifactId>downstream-buildview</artifactId>
+                  <version>${changelist}</version>
+                  <packaging>hpi</packaging>
+                  <name>Downstream build view</name>
+                  <properties>
+                    <changelist>999999-SNAPSHOT</changelist>
+                    <jenkins.version>%s</jenkins.version>
+                  </properties>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                  <pluginRepositories>
+                    <pluginRepository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </pluginRepository>
+                  </pluginRepositories>
+                </project>
+                """.formatted(Settings.getJenkinsParentVersion(), Settings.getJenkinsMinimumVersion())),
+                text("""
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                          forkCount: '1C',
+                          useContainerAgent: true,
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                        ])
+                        """, spec -> spec.path("Jenkinsfile")));
+    }
+
+    @Test
     void replaceLibrariesByApiPluginsSimple() throws IOException {
 
         // Read API plugin version
