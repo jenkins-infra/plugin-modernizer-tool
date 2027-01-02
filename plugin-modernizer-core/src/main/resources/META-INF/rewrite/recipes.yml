@@ -121,10 +121,20 @@ recipeList:
       majorVersionFilter: 6
       keepMajor: false
   - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureRelativePath
+  - io.jenkins.tools.pluginmodernizer.core.recipes.AnnotateWithJenkins
+  - io.jenkins.tools.pluginmodernizer.MigrateEligibleJUnit4Files
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.jenkins.tools.pluginmodernizer.MigrateEligibleJUnit4Files
+displayName: Migrate eligible JUnit 4 files
+description: Migrate tests whose Jenkins rules can be converted safely.
+tags: ['testing']
+preconditions:
+  - io.jenkins.tools.pluginmodernizer.core.recipes.CanMigrateJUnit4
+recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.AddProperty:
       key: ban-junit4-imports.skip
       value: false
-  - io.jenkins.tools.pluginmodernizer.core.recipes.AnnotateWithJenkins
   - io.jenkins.tools.pluginmodernizer.core.recipes.MigrateBuildWatcherToExtension
   - org.openrewrite.java.testing.junit5.UpdateTestAnnotation
   - org.openrewrite.java.testing.junit5.UpdateBeforeAfterAnnotations
