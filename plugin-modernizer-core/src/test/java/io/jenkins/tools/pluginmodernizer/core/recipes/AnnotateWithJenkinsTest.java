@@ -15,6 +15,44 @@ import org.openrewrite.test.RewriteTest;
 @Execution(ExecutionMode.CONCURRENT)
 public class AnnotateWithJenkinsTest implements RewriteTest {
     @Test
+    void preservesRuleWhenHelperIsCalledFromInitializer() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipe(new AnnotateWithJenkins()).parser(parser);
+                },
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        class FieldInitializerTest {
+                            @Rule public JenkinsRule jr = new JenkinsRule();
+                            private final Runnable action = () -> helper();
+
+                            void helper() {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """),
+                java("""
+                        import org.junit.Rule;
+                        import org.jvnet.hudson.test.JenkinsRule;
+
+                        class BlockInitializerTest {
+                            @Rule public JenkinsRule jr = new JenkinsRule();
+                            {
+                                helper();
+                            }
+
+                            void helper() {
+                                org.junit.Assert.assertNotNull(jr);
+                            }
+                        }
+                        """));
+    }
+
+    @Test
     void preservesRuleForGenericHelper() {
         rewriteRun(
                 spec -> {

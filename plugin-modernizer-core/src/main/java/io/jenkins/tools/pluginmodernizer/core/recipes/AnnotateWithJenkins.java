@@ -97,7 +97,7 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
         Set<JavaType.Variable> unsafeFields = new HashSet<>(acc.otherInstanceFields);
         for (var entry : usages.entrySet()) {
             RuleUsage usage = entry.getValue();
-            if (hasUnrewritableFieldUse(acc.classes.get(entry.getKey()), usage.field())
+            if (hasUnrewritableFieldUse(acc.classes.get(entry.getKey()), usage)
                     || usage.methods().stream()
                             .anyMatch(method -> acc.externalCalls.contains(method)
                                     || method.isConstructor()
@@ -113,8 +113,10 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
         acc.rules.entrySet().removeIf(entry -> {
             boolean unsafe = unsafeFields.contains(entry.getValue().field());
             if (unsafe) {
-                LOG.info(
-                        "Skipping @WithJenkins migration for {}: unsupported rule or helper reference", entry.getKey());
+                LOG.warn(
+                        "Skipping @WithJenkins migration for {}: manual JUnit 5 migration required because Jupiter "
+                                + "does not apply the remaining @Rule",
+                        entry.getKey());
             }
             return unsafe;
         });
@@ -139,7 +141,8 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
                                         other.getParameterTypes().get(i))));
     }
 
-    private static boolean hasUnrewritableFieldUse(J.ClassDeclaration declaration, JavaType.Variable field) {
+    private static boolean hasUnrewritableFieldUse(J.ClassDeclaration declaration, RuleUsage usage) {
+        JavaType.Variable field = usage.field();
         Set<JavaType.Variable> references = new HashSet<>();
         var scanner = new JavaIsoVisitor<Set<JavaType.Variable>>() {
             @Override
@@ -148,6 +151,15 @@ public class AnnotateWithJenkins extends ScanningRecipe<AnnotateWithJenkins.Rule
                     found.add(field);
                 }
                 return identifier;
+            }
+
+            @Override
+            public J.MethodInvocation visitMethodInvocation(
+                    J.MethodInvocation invocation, Set<JavaType.Variable> found) {
+                if (usage.methods().contains(invocation.getMethodType())) {
+                    found.add(field);
+                }
+                return super.visitMethodInvocation(invocation, found);
             }
         };
         for (var statement : declaration.getBody().getStatements()) {
