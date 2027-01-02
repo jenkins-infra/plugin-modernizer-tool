@@ -85,6 +85,8 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
                         if (sourceFile instanceof Xml.Document document && document.getRoot() != null) {
                             String version =
                                     document.getRoot().getChildValue("version").orElse("");
+                            state.setPomHasProperties(
+                                    document.getRoot().getChild("properties").isPresent());
                             state.setPomUsesIncrementals(
                                     version.contains("${revision}") || version.contains("${changelist}"));
                         }
@@ -103,7 +105,9 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
             public Tree visit(Tree tree, ExecutionContext ctx) {
                 if (tree instanceof PlainText mavenConfig
                         && ArchetypeCommonFile.MAVEN_CONFIG.same(mavenConfig.getSourcePath())) {
-                    return state.isPomUsesIncrementals() ? mavenConfig : updateMavenConfig(mavenConfig);
+                    return state.isPomUsesIncrementals() || !state.isPomHasProperties()
+                            ? mavenConfig
+                            : updateMavenConfig(mavenConfig);
                 }
                 if (tree instanceof SourceFile sourceFile && pomVisitor.isAcceptable(sourceFile, ctx)) {
                     return pomVisitor.visit(tree, ctx);
@@ -142,6 +146,11 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
             return Collections.emptyList();
         }
 
+        if (!state.isPomHasProperties()) {
+            LOG.warn("POM lacks a properties section. Cannot generate .mvn files.");
+            return Collections.emptyList();
+        }
+
         Collection<SourceFile> generatedFiles = new ArrayList<>();
 
         if (!state.isMavenConfigExists()) {
@@ -175,6 +184,7 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
         private boolean mavenConfigExists = false;
         private boolean mavenExtensionsExists = false;
         private boolean pomExists = false;
+        private boolean pomHasProperties = false;
         private boolean pomUsesIncrementals = false;
 
         public boolean isMavenConfigExists() {
@@ -199,6 +209,14 @@ public class AddIncrementals extends ScanningRecipe<AddIncrementals.ConfigState>
 
         public void setPomExists(boolean value) {
             pomExists = value;
+        }
+
+        public boolean isPomHasProperties() {
+            return pomHasProperties;
+        }
+
+        public void setPomHasProperties(boolean value) {
+            pomHasProperties = value;
         }
 
         public boolean isPomUsesIncrementals() {
