@@ -108,26 +108,22 @@ public final class PluginOptions implements IOption {
 
     @Override
     public void config(Config.Builder builder) {
+        int selectedSources = 0;
+        selectedSources += plugins != null && !plugins.isEmpty() ? 1 : 0;
+        selectedSources += pluginsFromFile != null && !pluginsFromFile.isEmpty() ? 1 : 0;
+        selectedSources += pluginPath != null ? 1 : 0;
+        selectedSources += topPluginsCount > 0 ? 1 : 0;
+        selectedSources += maintainedBy != null ? 1 : 0;
+        if (selectedSources > 1) {
+            throw new ModernizerException(
+                    "--plugins, --plugin-file, --plugin-path, --top-plugins and --maintained-by are mutually exclusive");
+        }
         if (maintainedBy != null) {
-            if (topPluginsCount > 0
-                    || (plugins != null && !plugins.isEmpty())
-                    || (pluginsFromFile != null && !pluginsFromFile.isEmpty())
-                    || pluginPath != null) {
-                throw new ModernizerException(
-                        "--maintained-by cannot be combined with --plugins, --plugin-file, --plugin-path or --top-plugins");
-            }
             builder.withMaintainedPlugins(true).withPlugins(List.of());
             if (!maintainedBy.isBlank()) {
                 builder.withMaintainer(maintainedBy.strip());
             }
             return;
-        }
-        if (topPluginsCount > 0
-                && ((plugins != null && !plugins.isEmpty())
-                        || (pluginsFromFile != null && !pluginsFromFile.isEmpty())
-                        || pluginPath != null)) {
-            throw new ModernizerException(
-                    "--top-plugins cannot be combined with --plugins, --plugin-file, or --plugin-path");
         }
         if (topPluginsCount <= 0) {
             List<Plugin> effectivePlugins = getEffectivePlugins();

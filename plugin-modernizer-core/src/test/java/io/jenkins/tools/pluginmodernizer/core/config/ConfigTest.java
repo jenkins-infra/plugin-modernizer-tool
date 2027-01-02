@@ -57,6 +57,20 @@ public class ConfigTest {
     }
 
     @Test
+    public void testConfigBuilderWithExcludedPlugins() {
+        List<String> excludedPlugins = List.of("git", "workflow-job");
+
+        Config config = Config.builder().withExcludedPlugins(excludedPlugins).build();
+
+        assertEquals(excludedPlugins, config.getExcludedPlugins());
+    }
+
+    @Test
+    public void testConfigBuilderExcludedPluginsDefaultToEmpty() {
+        assertEquals(List.of(), Config.builder().build().getExcludedPlugins());
+    }
+
+    @Test
     public void testReconfigure() {
         Config config = Config.builder()
                 .withRecipe(Settings.FETCH_METADATA_RECIPE)
