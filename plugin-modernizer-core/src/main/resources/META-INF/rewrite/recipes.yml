@@ -174,6 +174,10 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.UpdateParent:
       majorVersionFilter: 6
       keepMajor: false
+  - io.jenkins.tools.pluginmodernizer.core.recipes.UpgradeJenkinsVersion:
+      minimumVersion: ${jenkins.core.minimum.version}
+  - io.jenkins.tools.pluginmodernizer.core.recipes.RemoveProperty:
+      propertyName: maven.compiler.release
   - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureRelativePath
   - io.jenkins.tools.pluginmodernizer.SetupJenkinsfile
   - io.jenkins.tools.pluginmodernizer.core.recipes.UpdateJenkinsfileForJavaVersion:
