@@ -807,7 +807,6 @@ public class GHServiceTest {
         doReturn(repository).when(plugin).getRemoteRepository(eq(service));
         doReturn(fork).when(plugin).getRemoteForkRepository(eq(service));
 
-        doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
         doReturn(false).when(fork).isFork();
 
         doReturn(head).when(pr).getHead();
@@ -836,7 +835,6 @@ public class GHServiceTest {
         // Only reached if the fork is about to be deleted
         lenient().doReturn(true).when(fork).isFork();
         lenient().doReturn("fake-owner").when(fork).getOwnerName();
-        lenient().doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
         doReturn("fake-repo").when(plugin).getRepositoryName();
         doReturn(myself).when(github).getMyself();
         doReturn(fork).when(myself).getRepository(eq("fake-repo"));
@@ -867,7 +865,6 @@ public class GHServiceTest {
         PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
 
         doReturn(false).when(fork).isFork();
-        doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
         doReturn("fake-owner/fake-repo").when(fork).getFullName();
         doReturn("fake-repo").when(plugin).getRepositoryName();
         doReturn(myself).when(github).getMyself();
@@ -904,7 +901,6 @@ public class GHServiceTest {
         PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
 
         doReturn(true).when(fork).isFork();
-        doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
         doReturn("fake-owner/fake-repo").when(fork).getFullName();
         doReturn("fake-repo").when(plugin).getRepositoryName();
         doReturn(myself).when(github).getMyself();
@@ -931,6 +927,62 @@ public class GHServiceTest {
     }
 
     @Test
+    public void shouldNotDeleteForkOfAnotherRepositoryWithTheSameName() throws Exception {
+        GHRepository original = Mockito.mock(GHRepository.class);
+        GHRepository fork = Mockito.mock(GHRepository.class);
+        Plugin git = gitPluginWithFork(original, fork);
+        GHRepository otherParent = Mockito.mock(GHRepository.class);
+        doReturn("jenkinsci/git-plugin").when(original).getFullName();
+        doReturn("other-org/git-plugin").when(otherParent).getFullName();
+        doReturn(otherParent).when(fork).getParent();
+
+        assertThrows(PluginProcessingException.class, () -> service.deleteFork(git));
+        verify(fork, never()).delete();
+    }
+
+    @Test
+    public void shouldNotDeleteForkWhenParentIsMissing() throws Exception {
+        GHRepository fork = Mockito.mock(GHRepository.class);
+        Plugin git = gitPluginWithFork(Mockito.mock(GHRepository.class), fork);
+        doReturn(null).when(fork).getParent();
+
+        assertThrows(PluginProcessingException.class, () -> service.deleteFork(git));
+        verify(fork, never()).delete();
+    }
+
+    @Test
+    public void shouldNotDeleteForkWhenParentLookupFails() throws Exception {
+        GHRepository fork = Mockito.mock(GHRepository.class);
+        Plugin git = gitPluginWithFork(Mockito.mock(GHRepository.class), fork);
+        IOException timeout = new IOException("timeout");
+        doThrow(timeout).when(fork).getParent();
+
+        PluginProcessingException exception =
+                assertThrows(PluginProcessingException.class, () -> service.deleteFork(git));
+        assertSame(timeout, exception.getCause());
+        verify(fork, never()).delete();
+    }
+
+    private Plugin gitPluginWithFork(GHRepository original, GHRepository fork) throws IOException {
+        GHMyself myself = Mockito.mock(GHMyself.class);
+        GHPullRequestQueryBuilder query = Mockito.mock(GHPullRequestQueryBuilder.class);
+        PagedIterable<?> requests = Mockito.mock(PagedIterable.class);
+
+        doReturn("fake-owner").when(config).getGithubOwner();
+        doReturn(myself).when(github).getMyself();
+        doReturn(fork).when(myself).getRepository("git-plugin");
+        doReturn(original).when(github).getRepository("jenkinsci/git-plugin");
+        doReturn(fork).when(github).getRepository("fake-owner/git-plugin");
+        doReturn(true).when(fork).isFork();
+        doReturn("fake-owner").when(fork).getOwnerName();
+        doReturn(query).when(original).queryPullRequests();
+        doReturn(query).when(query).state(GHIssueState.OPEN);
+        doReturn(requests).when(query).list();
+        doReturn(List.of()).when(requests).toList();
+        return Plugin.build("git").withRepositoryName("git-plugin");
+    }
+
+    @Test
     public void shouldDeleteForkIfAllConditionsMet() throws Exception {
 
         // Mock
@@ -944,7 +996,7 @@ public class GHServiceTest {
         PagedIterable<?> prQueryList = Mockito.mock(PagedIterable.class);
 
         doReturn(true).when(fork).isFork();
-        doReturn(fork).when(github).getRepository(eq("fake-owner/fake-repo"));
+        doReturn(repository).when(fork).getParent();
         doReturn("fake-owner").when(fork).getOwnerName();
         doReturn("fake-owner/fake-repo").when(fork).getFullName();
         doReturn("fake-repo").when(plugin).getRepositoryName();

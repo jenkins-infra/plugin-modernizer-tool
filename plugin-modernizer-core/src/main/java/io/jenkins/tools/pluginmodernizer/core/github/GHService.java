@@ -533,11 +533,12 @@ public class GHService {
             LOG.info("Plugin {} is not forked. Not attempting delete", plugin);
             return;
         }
-        if (hasAnyPullRequestFrom(plugin)) {
+        GHRepository originalRepo = plugin.getRemoteRepository(this);
+        GHRepository repository = plugin.getRemoteForkRepository(this);
+        if (hasAnyPullRequestFrom(plugin, originalRepo, repository)) {
             LOG.warn("Skipping delete fork for plugin {} as it has open pull requests", plugin);
             return;
         }
-        GHRepository repository = getRepositoryFork(plugin, RepoType.PLUGIN);
         if (!repository.isFork()) {
             LOG.warn("Repository {} is not a fork. Not attempting delete", repository.getHtmlUrl());
             return;
@@ -545,6 +546,11 @@ public class GHService {
         if (repository.getOwnerName().equals(Settings.ORGANIZATION)) {
             LOG.warn("Not attempting to delete fork from organization {}", repository.getHtmlUrl());
             return;
+        }
+        try {
+            checkSameParentRepository(plugin, originalRepo, repository);
+        } catch (IOException e) {
+            throw new PluginProcessingException("Failed to check the fork parent before deletion", e, plugin);
         }
         if (config.isDebug()) {
             LOG.debug("Deleting fork for plugin {} from repo {}...", plugin, repository.getHtmlUrl());
@@ -1127,16 +1133,11 @@ public class GHService {
      * Typically to avoid deleting fork with open pull requests
      *
      * @param plugin The plugin to check
+     * @param originalRepo The repository receiving the pull requests
+     * @param forkRepo The fork being considered for deletion
      * @return True if the repository has any pull request
      */
-    private boolean hasAnyPullRequestFrom(Plugin plugin) {
-        if (config.isDryRun()) {
-            LOG.info("Skipping check for pull requests in dry-run mode");
-            return false;
-        }
-        GHRepository originalRepo = plugin.getRemoteRepository(this);
-        GHRepository forkRepo = plugin.getRemoteForkRepository(this);
-
+    private boolean hasAnyPullRequestFrom(Plugin plugin, GHRepository originalRepo, GHRepository forkRepo) {
         try {
             boolean hasPullRequest = originalRepo.queryPullRequests().state(GHIssueState.OPEN).list().toList().stream()
                     .peek(pr -> LOG.debug("Checking pull request: {}", pr.getHtmlUrl()))
@@ -1404,17 +1405,18 @@ public class GHService {
      */
     private void checkSameParentRepository(Plugin plugin, GHRepository originalRepo, GHRepository fork)
             throws IOException {
-        if (!fork.getParent().equals(originalRepo)) {
+        GHRepository parent = fork.getParent();
+        if (parent == null) {
+            throw new PluginProcessingException("Cannot determine the parent of " + fork.getFullName(), plugin);
+        }
+        if (!parent.equals(originalRepo)) {
             LOG.warn(
                     "Forked repository {} is not forked from the original repository {}. Please remove forks if changing the source repo",
                     fork.getFullName(),
                     originalRepo.getFullName());
             throw new PluginProcessingException(
                     "Forked repository %s is not forked from the original repository %s but %s. Please remove forks if changing the source repo"
-                            .formatted(
-                                    fork.getFullName(),
-                                    originalRepo.getFullName(),
-                                    fork.getParent().getFullName()),
+                            .formatted(fork.getFullName(), originalRepo.getFullName(), parent.getFullName()),
                     plugin);
         }
     }
