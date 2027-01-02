@@ -217,6 +217,14 @@
           <include>recipes.yml</include>
         </includes>
       </resource>
+      <resource>
+        <targetPath>io/jenkins/tools/pluginmodernizer/core/recipes</targetPath>
+        <filtering>false</filtering>
+        <directory>src/main/resources/io/jenkins/tools/pluginmodernizer/core/recipes</directory>
+        <includes>
+          <include>migrate-to-junit5-steps.yml</include>
+        </includes>
+      </resource>
     </resources>
     <plugins>
 
