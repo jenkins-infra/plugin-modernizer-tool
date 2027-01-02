@@ -119,6 +119,14 @@ public class JdkFetcher {
      * @throws InterruptedException If the operation is interrupted.
      */
     private void downloadAndSetupJdk(int jdkVersion, Path extractionDir) throws IOException, InterruptedException {
+        if (needsRosetta(jdkVersion)) {
+            if (!isRosettaInstalled()) {
+                throw new IOException(
+                        "There is no JDK " + jdkVersion
+                                + " for Apple silicon and the x64 build needs Rosetta. Install it with: softwareupdate --install-rosetta");
+            }
+            LOG.info("There is no JDK {} for Apple silicon, using the x64 build with Rosetta", jdkVersion);
+        }
         LOG.info("Downloading the JDK...");
         lastReleasesHttpStatus = 0;
         Path downloadedFile = downloadJdk(jdkVersion);
@@ -304,8 +312,28 @@ public class JdkFetcher {
     public String buildJDKFileName(int jdkVersion) {
         String os = getOSName();
         String normalizedOS = normalizeOS(os);
-        String architecture = getArchitecture();
+        String architecture = needsRosetta(jdkVersion) ? "x64" : getArchitecture();
         return String.format("OpenJDK%sU-jdk_%s_%s_hotspot_%s", jdkVersion, architecture, normalizedOS, jdkVersion);
+    }
+
+    /**
+     * Temurin publishes no JDK 8 for macOS on aarch64, so Apple silicon has to run the x64 build with Rosetta.
+     *
+     * @param jdkVersion The version of the JDK.
+     * @return True if only the x64 build can be used on this machine.
+     */
+    private boolean needsRosetta(int jdkVersion) {
+        return jdkVersion == 8 && "mac".equals(normalizeOS(getOSName())) && "aarch64".equals(getArchitecture());
+    }
+
+    /**
+     * Checks whether Rosetta is installed.
+     *
+     * @return True if x64 binaries can run on Apple silicon.
+     */
+    @SuppressFBWarnings(value = "DMI_HARDCODED_ABSOLUTE_FILENAME", justification = "fixed location on macOS")
+    boolean isRosettaInstalled() {
+        return Files.exists(Path.of("/Library/Apple/usr/libexec/oah/libRosettaRuntime"));
     }
 
     /**
@@ -333,7 +361,7 @@ public class JdkFetcher {
      *
      * @return The operating system name (e.g., "Windows", "Linux", "Mac OS X").
      */
-    private String getOSName() {
+    String getOSName() {
         return System.getProperty("os.name").toLowerCase();
     }
 
@@ -342,7 +370,7 @@ public class JdkFetcher {
      *
      * @return The architecture (e.g., "x64", "aarch64").
      */
-    private String getArchitecture() {
+    String getArchitecture() {
         String arch = System.getProperty("os.arch").toLowerCase();
         if (arch.contains("amd64") || arch.contains("x86_64")) {
             return "x64";
