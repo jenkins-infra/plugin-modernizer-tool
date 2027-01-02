@@ -47,6 +47,11 @@ def update_metadata(file_path):
             check.name: check.conclusion
             for check in sorted(check_runs, key=lambda c: c.name)
         }
+        # GitHub deletes old check runs, so keep the saved ones when it returns none
+        if not sorted_checks and metadata.get('checkRuns'):
+            logging.info(f"No check runs on GitHub for PR #{pr_num}, keeping the saved ones")
+            sorted_checks = metadata['checkRuns']
+
         # Only update checkRuns if the set of runs has changed
         if metadata.get('checkRuns') != sorted_checks:
             metadata['checkRuns'] = sorted_checks
