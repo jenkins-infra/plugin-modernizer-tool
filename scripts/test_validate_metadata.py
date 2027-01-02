@@ -4,12 +4,10 @@ import types
 import unittest
 from unittest.mock import MagicMock
 
-os.environ["GH_TOKEN"] = "dummy-token"
-os.environ["PR_NUMBER"] = "1"
-
 github_mock = types.ModuleType("github")
 github_mock.Github = MagicMock()
 sys.modules["github"] = github_mock
+
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

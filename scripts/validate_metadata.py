@@ -5,15 +5,6 @@ import re
 from github import Github
 from jsonschema import ValidationError, validate
 
-# GitHub API client
-token = os.getenv("GH_TOKEN")
-if not token:
-    raise EnvironmentError("GITHUB TOKEN is not found.")
-g = Github(token)
-repo = g.get_repo("jenkins-infra/metadata-plugin-modernizer")
-pr_number = os.getenv("PR_NUMBER")
-pr = repo.get_pull(int(pr_number))
-
 # JSON schema for metadata validation
 schema = {
     "type": "object",
@@ -198,5 +189,14 @@ def get_metadata_files(files):
 
 # Process changed JSON files in the PR
 if __name__ == "__main__":
+    # GitHub API client
+    token = os.getenv("GH_TOKEN")
+    if not token:
+        raise EnvironmentError("GITHUB TOKEN is not found.")
+    g = Github(token)
+    repo = g.get_repo("jenkins-infra/metadata-plugin-modernizer")
+    pr_number = os.getenv("PR_NUMBER")
+    pr = repo.get_pull(int(pr_number))
+
     for filename in get_metadata_files(pr.get_files()):
         validate_metadata(filename)
