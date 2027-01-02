@@ -39,6 +39,7 @@
                 <executable>${exec.executable}</executable>
                 <environmentVariables>
                     <MAVEN_OPTS />
+                    <JVM_CONFIG_MAVEN_OPTS />
                 </environmentVariables>
                 <arguments>
                     ${exec.args}

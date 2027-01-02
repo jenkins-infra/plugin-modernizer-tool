@@ -140,6 +140,13 @@ public class MavenInvokerTest {
     }
 
     @Test
+    void metadataCollectionCanReuseCompiledClasses() {
+        mavenInvoker.collectMetadata(plugin, true);
+
+        assertThat(capturedRewriteGoal()).endsWith(":runNoFork");
+    }
+
+    @Test
     void passesPluginNameForAddCodeOwnerRecipe() {
         when(config.getRecipe())
                 .thenReturn(recipe("io.jenkins.tools.pluginmodernizer.AddCodeOwner", "chore", "skip-verification"));

@@ -46,6 +46,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -885,8 +887,13 @@ class PluginModernizerTest {
         assertThrows(ModernizerException.class, () -> pluginModernizer.isOptedOut(Plugin.build("badge")));
     }
 
-    @Test
-    void failedMetadataRetryDoesNotCopyOrEnrichStaleMetadata(@TempDir Path tempDir) throws Exception {
+    @ParameterizedTest
+    @EnumSource(
+            value = JDK.class,
+            names = {"JAVA_8", "JAVA_21", "JAVA_17", "JAVA_11"})
+    @NullSource // All quick builds fail
+    void failedMetadataRetryDoesNotCopyOrEnrichStaleMetadata(JDK successfulJdk, @TempDir Path tempDir)
+            throws Exception {
         Path cacheDir = tempDir.resolve("cache");
         Path repoDir = tempDir.resolve("demo-plugin");
         Files.createDirectories(repoDir.resolve(".mvn"));
@@ -931,11 +938,14 @@ class PluginModernizerTest {
                     return null;
                 })
                 .when(mavenInvoker)
-                .collectMetadata(plugin);
+                .collectMetadata(eq(plugin), anyBoolean());
 
         List<JDK> quickBuildJdks = new ArrayList<>();
         doAnswer(invocation -> {
                     quickBuildJdks.add(plugin.getJDK());
+                    if (plugin.getJDK() != successfulJdk) {
+                        plugin.addError("Quick build failed with " + plugin.getJDK());
+                    }
                     return null;
                 })
                 .when(mavenInvoker)
@@ -961,19 +971,23 @@ class PluginModernizerTest {
         boolean success = modernizer.startWithResult();
 
         assertFalse(success);
-        assertEquals(List.of(JDK.JAVA_25, JDK.JAVA_25), collectJdks);
-        assertEquals(List.of(JDK.JAVA_8), quickBuildJdks);
-        verify(mavenInvoker, times(2)).collectMetadata(plugin);
-        verify(mavenInvoker)
-                .invokeGoal(
-                        eq(plugin),
-                        eq("verify"),
-                        eq("-DskipTests"),
-                        eq("-Pquick-build"),
-                        eq("-Denforcer.skip=true"),
-                        eq("-Dhpi.validate.skip=true"),
-                        eq("-Dmaven.antrun.skip=true"),
-                        eq("-Dmaven.javadoc.skip=true"));
+        List<JDK> fallbacks = List.of(JDK.JAVA_8, JDK.JAVA_21, JDK.JAVA_17, JDK.JAVA_11);
+        if (successfulJdk == null) {
+            assertEquals(fallbacks, quickBuildJdks);
+            assertEquals(List.of(JDK.JAVA_25), collectJdks);
+            assertEquals(
+                    "Quick build failed with JAVA_11",
+                    plugin.getErrors().getFirst().getMessage());
+        } else {
+            assertEquals(fallbacks.subList(0, fallbacks.indexOf(successfulJdk) + 1), quickBuildJdks);
+            assertEquals(List.of(JDK.JAVA_25, JDK.JAVA_25), collectJdks);
+            var order = inOrder(mavenInvoker);
+            order.verify(mavenInvoker).collectMetadata(plugin, false);
+            order.verify(mavenInvoker).collectMetadata(plugin, successfulJdk != JDK.JAVA_8);
+            assertEquals(
+                    "metadata collection failed #2",
+                    plugin.getErrors().getFirst().getMessage());
+        }
         assertFalse(Files.exists(cacheDir.resolve("demo-plugin").resolve(CacheManager.PLUGIN_METADATA_CACHE_KEY)));
         assertNull(realCacheManager.get(
                 Path.of("demo-plugin"), CacheManager.PLUGIN_METADATA_CACHE_KEY, PluginMetadata.class));
@@ -984,7 +998,5 @@ class PluginModernizerTest {
         verify(pluginService, never()).hasNoKnownInstallations(plugin);
         assertTrue(plugin.hasErrors());
         assertEquals(1, plugin.getErrors().size());
-        assertEquals(
-                "metadata collection failed #2", plugin.getErrors().getFirst().getMessage());
     }
 }

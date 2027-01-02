@@ -100,12 +100,21 @@ public class MavenInvoker {
     }
 
     /**
-     * Invoke the rewrite modernization for a given plugin
-     * @param plugin The plugin to run the rewrite on
+     * Collect metadata using the standard OpenRewrite lifecycle.
+     * @param plugin The plugin to collect metadata for
      */
     public void collectMetadata(Plugin plugin) {
+        collectMetadata(plugin, false);
+    }
+
+    /**
+     * Collect metadata using OpenRewrite.
+     * @param plugin The plugin to collect metadata for
+     * @param runNoFork Whether to use rewrite:runNoFork to reuse the quick build's classes
+     */
+    public void collectMetadata(Plugin plugin, boolean runNoFork) {
         LOG.info("Collecting metadata for plugin {}... Please be patient", plugin);
-        invokeGoals(plugin, getSingleRecipeArgs(plugin, Settings.FETCH_METADATA_RECIPE, false, null));
+        invokeGoals(plugin, getSingleRecipeArgs(Settings.FETCH_METADATA_RECIPE, false, runNoFork, null));
         LOG.info("Done");
     }
 
@@ -131,7 +140,7 @@ public class MavenInvoker {
             invokeGoals(
                     plugin,
                     getRewritePomFile(plugin, recipe),
-                    getSingleRecipeArgs(plugin, recipe, true, rewriteConfig));
+                    getSingleRecipeArgs(recipe, true, recipe.isSkipVerification(), rewriteConfig));
         } catch (IOException e) {
             throw new ModernizerException(
                     "Failed to write AddCodeOwner rewrite configuration for " + plugin.getName(), e);
@@ -152,16 +161,16 @@ public class MavenInvoker {
 
     /**
      * Build arguments for a rewrite invocation.
-     * @param plugin The plugin to run the rewrite on
      * @param recipe The recipe to run
      * @param exportDatatables Whether to export recipe results
+     * @param runNoFork Whether to run the recipe without forking the Maven lifecycle
      * @param rewriteConfig The temporary rewrite configuration, or null to use the project configuration
      * @return The list of arguments to be passed to the rewrite plugin
      */
     private String[] getSingleRecipeArgs(
-            Plugin plugin, Recipe recipe, boolean exportDatatables, @Nullable Path rewriteConfig) {
+            Recipe recipe, boolean exportDatatables, boolean runNoFork, @Nullable Path rewriteConfig) {
         List<String> goals = new ArrayList<>();
-        String goal = recipe.isSkipVerification() ? "runNoFork" : "run";
+        String goal = runNoFork ? "runNoFork" : "run";
         goals.add("org.openrewrite.maven:rewrite-maven-plugin:" + Settings.MAVEN_REWRITE_PLUGIN_VERSION + ":" + goal);
         goals.add("-Denforcer.skip=true");
         goals.add("-Dhpi.validate.skip=true");
