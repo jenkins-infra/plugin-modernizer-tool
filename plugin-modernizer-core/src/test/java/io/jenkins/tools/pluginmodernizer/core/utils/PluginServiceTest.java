@@ -1,5 +1,6 @@
 package io.jenkins.tools.pluginmodernizer.core.utils;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,6 +34,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.platform.commons.util.ReflectionUtils;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -55,6 +58,36 @@ class PluginServiceTest {
         PluginService service = getService(config, cacheManager);
         String result = service.extractRepoName(Plugin.build("valid-plugin").withConfig(config));
         assertEquals("valid-url", result);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "github-scm-trait-commit-skip, scm-trait-commit-skip-plugin/github-scm-trait-commit-skip, scm-trait-commit-skip-plugin",
+        "zephyr-for-jira-test-management, jenkinsci/zephyr-for-jira-test-management-plugin, zephyr-for-jira-test-management-plugin"
+    })
+    void shouldResolveNestedGitHubScmPaths(String pluginId, String path, String repository) throws Exception {
+        CacheManager cacheManager = Mockito.mock(CacheManager.class);
+        Path cacheRoot = Mockito.mock(Path.class);
+        Config config = Mockito.mock(Config.class);
+        UpdateCenterData updateCenterData =
+                setup(config, cacheManager, cacheRoot).getLeft();
+        updateCenterData
+                .getPlugins()
+                .put(
+                        pluginId,
+                        new UpdateCenterData.UpdateCenterPlugin(
+                                pluginId, "1.0", "https://github.com/jenkinsci/" + path, "master", null, null, null));
+        setupUpdateCenterMocks(updateCenterData, cacheManager, cacheRoot);
+        PluginService service = getService(config, cacheManager);
+        assertAll(
+                () -> assertEquals(
+                        repository,
+                        service.extractRepoName(Plugin.build(pluginId).withConfig(config))),
+                () -> assertEquals(
+                        List.of(pluginId),
+                        service.getPluginsInRepositories(Set.of(repository)).stream()
+                                .map(Plugin::getName)
+                                .toList()));
     }
 
     @Test

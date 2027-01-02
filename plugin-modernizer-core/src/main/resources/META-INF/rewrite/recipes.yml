@@ -207,7 +207,7 @@ recipeList:
       artifactId: commons-lang3-api
       version: latest.release
       versionPattern: "-\\d+\\.v[a-f0-9_]+"
-      onlyIfUsing: org.apache.commons.lang.*
+      onlyIfUsing: org.apache.commons.lang..*
   - org.openrewrite.java.ChangePackage:
       oldPackageName: org.apache.commons.lang
       newPackageName: org.apache.commons.lang3
@@ -922,6 +922,9 @@ recipeList:
   - io.jenkins.tools.pluginmodernizer.RemoveExtraMavenProperties
   - io.jenkins.tools.pluginmodernizer.MigrateToJenkinsBaseLineProperty
   - io.jenkins.tools.pluginmodernizer.SetupJenkinsfile
+  - io.jenkins.tools.pluginmodernizer.core.recipes.UpdateJenkinsfileForJavaVersion:
+      javaVersion: 25
+      jdksToRemove: [8, 11, 17]
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.BaseLineToJenkinsMinimumRequiredJava21Version

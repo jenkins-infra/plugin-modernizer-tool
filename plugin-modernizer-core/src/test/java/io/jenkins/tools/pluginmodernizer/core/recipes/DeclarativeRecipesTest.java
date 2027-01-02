@@ -909,6 +909,114 @@ public class DeclarativeRecipesTest implements RewriteTest {
     }
 
     @Test
+    void upgradeToRecommendCoreVersionTestWithExistingJenkinsfile() {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.UpgradeToRecommendCoreVersion"),
+                // language=xml
+                srcMainResources(text(
+                        null,
+                        EXPECTED_JELLY,
+                        s -> s.path(ArchetypeCommonFile.INDEX_JELLY.getPath().getFileName()))),
+                // The recommended core needs Java 21, so the JDK 17 configuration must go
+                // language=groovy
+                groovy(
+                        EXPECTED_MODERN_JENKINSFILE,
+                        """
+                        /*
+                         See the documentation for more options:
+                         https://github.com/jenkins-infra/pipeline-library/
+                        */
+                        buildPlugin(
+                            forkCount: '1C', // Run a JVM per core in tests
+                            useContainerAgent: true, // Set to `false` if you need to use Docker for containerized tests
+                          configurations: [
+                            [platform: 'linux', jdk: 25],
+                            [platform: 'windows', jdk: 21],
+                        ])
+                        """,
+                        s -> s.path(ArchetypeCommonFile.JENKINSFILE.getPath().getFileName())),
+                // language=xml
+                pomXml("""
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                          <modelVersion>4.0.0</modelVersion>
+                          <parent>
+                            <groupId>org.jenkins-ci.plugins</groupId>
+                            <artifactId>plugin</artifactId>
+                            <version>4.87</version>
+                          </parent>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <packaging>hpi</packaging>
+                          <name>Empty Plugin</name>
+                          <developers>
+                            <developer>
+                              <id>bhacker</id>
+                              <name>Bob Q. Hacker</name>
+                              <email>bhacker@nowhere.net</email>
+                            </developer>
+                          </developers>
+                          <scm>
+                            <connection>scm:git:git://github.com/jenkinsci/empty-plugin.git</connection>
+                          </scm>
+                          <properties>
+                            <jenkins.version>2.440.3</jenkins.version>
+                          </properties>
+                          <repositories>
+                            <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </repository>
+                          </repositories>
+                          <pluginRepositories>
+                            <pluginRepository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </pluginRepository>
+                          </pluginRepositories>
+                        </project>
+                        """, """
+                        <?xml version="1.0" encoding="UTF-8"?>
+                        <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                          <modelVersion>4.0.0</modelVersion>
+                          <parent>
+                            <groupId>org.jenkins-ci.plugins</groupId>
+                            <artifactId>plugin</artifactId>
+                            <version>%s</version>
+                            <relativePath />
+                          </parent>
+                          <groupId>io.jenkins.plugins</groupId>
+                          <artifactId>empty</artifactId>
+                          <version>1.0.0-SNAPSHOT</version>
+                          <packaging>hpi</packaging>
+                          <name>Empty Plugin</name>
+                          <scm>
+                            <connection>scm:git:https://github.com/jenkinsci/empty-plugin.git</connection>
+                          </scm>
+                          <properties>
+                            <jenkins.version>%s</jenkins.version>
+                            <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+                          </properties>
+                          <repositories>
+                            <repository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </repository>
+                          </repositories>
+                          <pluginRepositories>
+                            <pluginRepository>
+                              <id>repo.jenkins-ci.org</id>
+                              <url>https://repo.jenkins-ci.org/public/</url>
+                            </pluginRepository>
+                          </pluginRepositories>
+                        </project>
+                        """.formatted(Settings.getJenkinsParentVersion(), Settings.getJenkinsMinimumVersion())));
+    }
+
+    @Test
     void upgradeToRecommendCoreVersionTestWithBaseline() {
         rewriteRun(
                 spec -> spec.recipeFromResource(
@@ -3640,6 +3748,79 @@ public class DeclarativeRecipesTest implements RewriteTest {
                     }
                 }
                 """));
+    }
+
+    @Test
+    void addsCommonsLang3DependencyForSubpackages() throws IOException {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                // language=xml
+                mavenProject(
+                        "lang-subpackages",
+                        pomXml("""
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>lang-subpackages</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.version>2.492.1</jenkins.version>
+                                  </properties>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """, """
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>lang-subpackages</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.version>2.492.1</jenkins.version>
+                                    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+                                  </properties>
+                                  <dependencies>
+                                    <dependency>
+                                      <groupId>io.jenkins.plugins</groupId>
+                                      <artifactId>commons-lang3-api</artifactId>
+                                      <version>%s</version>
+                                    </dependency>
+                                  </dependencies>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """.formatted(getApiPluginVersion("commons-lang3-api"))),
+                        srcMainJava(java("""
+                                        package org.apache.commons.lang.exception;
+                                        public class ExceptionUtils {
+                                            public static String getStackTrace(Throwable throwable) { return ""; }
+                                        }
+                                        """, """
+                                        package org.apache.commons.lang3.exception;
+                                        public class ExceptionUtils {
+                                            public static String getStackTrace(Throwable throwable) { return ""; }
+                                        }
+                                        """), java("""
+                                        import org.apache.commons.lang.exception.ExceptionUtils;
+                                        class Example {
+                                            String log(Exception e) { return ExceptionUtils.getStackTrace(e); }
+                                        }
+                                        """, """
+                                        import org.apache.commons.lang3.exception.ExceptionUtils;
+                                        class Example {
+                                            String log(Exception e) { return ExceptionUtils.getStackTrace(e); }
+                                        }
+                                        """))));
     }
 
     @Test
