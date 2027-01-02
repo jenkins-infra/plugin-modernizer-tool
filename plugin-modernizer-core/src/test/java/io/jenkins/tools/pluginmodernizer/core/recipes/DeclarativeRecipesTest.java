@@ -4600,6 +4600,132 @@ public class DeclarativeRecipesTest implements RewriteTest {
     }
 
     @Test
+    void skipsMigrationWhenEnclosedRunnerIsPresent() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipeFromResource(
+                                    "/META-INF/rewrite/recipes.yml",
+                                    "io.jenkins.tools.pluginmodernizer.MigrateToJUnit5")
+                            .parser(parser);
+                },
+                // Sibling JUnit 4 test without Enclosed (listed before EnclosedIT) must also remain unchanged
+                java("""
+                import org.junit.Test;
+                import static org.junit.Assert.assertEquals;
+
+                public class OrdinaryTest {
+                    @Test
+                    public void shouldWork() {
+                        assertEquals(1, 1);
+                    }
+                }
+                """),
+                // pom.xml (listed before EnclosedIT) must also remain unchanged (no parent bump, no
+                // ban-junit4-imports.skip)
+                pomXml("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.jenkins-ci.plugins</groupId>
+                    <artifactId>plugin</artifactId>
+                    <version>4.88</version>
+                    <relativePath />
+                  </parent>
+                  <groupId>io.jenkins.plugins</groupId>
+                  <artifactId>empty</artifactId>
+                  <version>1.0.0-SNAPSHOT</version>
+                  <packaging>hpi</packaging>
+                  <name>Empty Plugin</name>
+                  <properties>
+                    <jenkins.version>2.440.3</jenkins.version>
+                  </properties>
+                  <repositories>
+                    <repository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </repository>
+                  </repositories>
+                  <pluginRepositories>
+                    <pluginRepository>
+                      <id>repo.jenkins-ci.org</id>
+                      <url>https://repo.jenkins-ci.org/public/</url>
+                    </pluginRepository>
+                  </pluginRepositories>
+                </project>
+                """),
+                // language=java
+                java("""
+                import org.junit.Rule;
+                import org.junit.Test;
+                import org.junit.experimental.runners.Enclosed;
+                import org.junit.rules.ExternalResource;
+                import org.junit.rules.TestRule;
+                import org.junit.runner.RunWith;
+
+                @RunWith(Enclosed.class)
+                public class EnclosedIT {
+
+                    public static class Name {
+                        @Rule
+                        public final TestRule chain = new ExternalResource() {};
+
+                        @Test
+                        public void shouldRemovePrefix() {}
+                    }
+
+                    public static class Description {
+                        @Rule
+                        public final TestRule chain = new ExternalResource() {};
+
+                        @Test
+                        public void shouldShowDescriptionByDefault() {}
+                    }
+                }
+                """));
+    }
+
+    @Test
+    void migratesOrdinaryJUnit4TestWithoutEnclosed() {
+        rewriteRun(
+                spec -> {
+                    var parser = JavaParser.fromJavaVersion().logCompilationWarningsAndErrors(true);
+                    collectRewriteTestDependencies().forEach(parser::addClasspathEntry);
+                    spec.recipeFromResource(
+                                    "/META-INF/rewrite/recipes.yml",
+                                    "io.jenkins.tools.pluginmodernizer.MigrateToJUnit5")
+                            .parser(parser)
+                            .expectedCyclesThatMakeChanges(1)
+                            .cycles(1);
+                },
+                // language=java
+                java("""
+                import org.junit.Test;
+                import static org.junit.Assert.assertEquals;
+
+                public class OrdinaryTest {
+                    @Test
+                    public void shouldWork() {
+                        assertEquals(1, 1);
+                    }
+                }
+                """, """
+                import org.junit.jupiter.api.Test;
+
+                import static org.junit.jupiter.api.Assertions.assertEquals;
+
+                class OrdinaryTest {
+                    @Test
+                    void shouldWork() {
+                        assertEquals(1, 1);
+                    }
+                }
+                """));
+    }
+
+    @Test
     void migrateToJenkinsBaseLinePropertyTest() {
         rewriteRun(
                 spec -> spec.recipeFromResource(
