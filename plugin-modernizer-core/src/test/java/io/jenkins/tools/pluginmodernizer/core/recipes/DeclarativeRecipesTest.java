@@ -4084,7 +4084,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                 import org.junit.Before;
                 import org.junit.After;
                 import org.junit.Test;
+                import org.junit.ClassRule;
                 import org.junit.Rule;
+                import org.jvnet.hudson.test.BuildWatcher;
                 import org.jvnet.hudson.test.JenkinsRule;
                 import org.junit.Ignore;
                 import org.junit.Assert;
@@ -4093,6 +4095,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                 import java.io.File;
 
                 class MyTest {
+                    @ClassRule
+                    public static BuildWatcher buildWatcher = new BuildWatcher();
+
                     @Rule
                     public JenkinsRule j = new JenkinsRule();
                     private TemporaryFolder tempFolder;
@@ -4155,7 +4160,9 @@ public class DeclarativeRecipesTest implements RewriteTest {
                 }
                 """, """
                 import org.junit.jupiter.api.*;
+                import org.junit.jupiter.api.extension.RegisterExtension;
                 import org.jvnet.hudson.test.JenkinsRule;
+                import org.jvnet.hudson.test.junit.jupiter.BuildWatcherExtension;
                 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
                 import org.hamcrest.Matchers;
                 import java.io.File;
@@ -4167,6 +4174,8 @@ public class DeclarativeRecipesTest implements RewriteTest {
 
                 @WithJenkins
                 class MyTest {
+                    @RegisterExtension
+                    public static BuildWatcherExtension buildWatcher = new BuildWatcherExtension();
                     private File tempFolder;
 
                     @Test
