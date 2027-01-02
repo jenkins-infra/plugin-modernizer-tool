@@ -16,7 +16,6 @@ import io.jenkins.tools.pluginmodernizer.core.model.Plugin;
 import io.jenkins.tools.pluginmodernizer.core.model.PluginStatus;
 import io.jenkins.tools.pluginmodernizer.core.utils.JsonUtils;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Stack;
@@ -66,6 +65,12 @@ public class StatusCommand implements ICommand {
             description = "Print one line per plugin, worst health score first, without the pull requests.")
     private boolean summary;
 
+    @CommandLine.Option(
+            names = {"--concurrency"},
+            defaultValue = "" + PluginModernizer.DEFAULT_STATUS_CONCURRENCY,
+            description = "Maximum number of concurrent plugin status lookups (default: ${DEFAULT-VALUE}).")
+    private int concurrency = PluginModernizer.DEFAULT_STATUS_CONCURRENCY;
+
     @CommandLine.Mixin
     private GitHubOptions githubOptions;
 
@@ -89,6 +94,10 @@ public class StatusCommand implements ICommand {
 
     @Override
     public Integer call() {
+        if (concurrency < 1) {
+            throw new CommandLine.ParameterException(
+                    spec.commandLine(), "Invalid value for option '--concurrency': must be at least 1");
+        }
         PluginModernizer modernizer = getModernizer();
         List<Plugin> plugins;
         try {
@@ -97,10 +106,7 @@ public class StatusCommand implements ICommand {
             LOG.error(e.getMessage());
             return 1;
         }
-        List<PluginStatus> statuses = new ArrayList<>();
-        for (Plugin plugin : plugins) {
-            statuses.add(modernizer.getStatus(plugin, !summary));
-        }
+        List<PluginStatus> statuses = modernizer.getStatuses(plugins, !summary, concurrency);
         if (json) {
             spec.commandLine().getOut().println(JsonUtils.toJson(statuses));
         } else if (summary) {

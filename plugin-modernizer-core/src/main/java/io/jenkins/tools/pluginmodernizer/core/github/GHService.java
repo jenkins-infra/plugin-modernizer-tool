@@ -90,7 +90,7 @@ public class GHService {
     /**
      * The GitHub client
      */
-    private GitHub github;
+    private volatile GitHub github;
 
     /**
      * If the authentication is done using SSH key
@@ -130,7 +130,7 @@ public class GHService {
     /**
      * Connect to GitHub using the GitHub auth token
      */
-    public void connect() {
+    public synchronized void connect() {
         if (isConnected()) {
             return;
         }

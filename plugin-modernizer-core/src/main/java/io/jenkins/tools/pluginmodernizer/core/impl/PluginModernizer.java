@@ -30,6 +30,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -191,6 +196,115 @@ public class PluginModernizer {
      * Maximum number of open pull requests listed by {@link #getStatus(Plugin)}
      */
     public static final int MAX_STATUS_PULL_REQUESTS = 50;
+
+    /**
+     * Default maximum number of concurrent plugin status lookups
+     */
+    public static final int DEFAULT_STATUS_CONCURRENCY = 4;
+
+    /**
+     * Collect the status of multiple plugins concurrently with default bounded parallelism,
+     * preserving the original plugin ordering and isolating individual lookup failures.
+     * @param plugins The plugins to inspect
+     * @param withPullRequests True to list the open pull requests
+     * @return The statuses in the same order as {@code plugins}
+     */
+    public List<PluginStatus> getStatuses(List<Plugin> plugins, boolean withPullRequests) {
+        return getStatuses(plugins, withPullRequests, DEFAULT_STATUS_CONCURRENCY);
+    }
+
+    /**
+     * Collect the status of multiple plugins concurrently with bounded parallelism,
+     * preserving the original plugin ordering and isolating individual lookup failures.
+     * @param plugins The plugins to inspect
+     * @param withPullRequests True to list the open pull requests
+     * @param maxConcurrency Maximum number of concurrent lookups (must be at least 1)
+     * @return The statuses in the same order as {@code plugins}
+     */
+    public List<PluginStatus> getStatuses(List<Plugin> plugins, boolean withPullRequests, int maxConcurrency) {
+        if (maxConcurrency < 1) {
+            throw new IllegalArgumentException("maxConcurrency must be at least 1, got " + maxConcurrency);
+        }
+        if (plugins.isEmpty()) {
+            return List.of();
+        }
+        if (plugins.size() == 1 || maxConcurrency == 1) {
+            List<PluginStatus> results = new ArrayList<>(plugins.size());
+            for (Plugin plugin : plugins) {
+                results.add(getStatusSafely(plugin, withPullRequests));
+            }
+            return results;
+        }
+
+        if (cacheManager != null) {
+            cacheManager.init();
+        }
+
+        int poolSize = Math.min(maxConcurrency, plugins.size());
+        AtomicInteger threadNumber = new AtomicInteger(1);
+        ExecutorService executor = Executors.newFixedThreadPool(poolSize, runnable -> {
+            Thread thread = new Thread(runnable, "status-fetcher-" + threadNumber.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        });
+
+        try {
+            List<Future<PluginStatus>> futures = new ArrayList<>(plugins.size());
+            for (Plugin plugin : plugins) {
+                futures.add(executor.submit(() -> getStatusSafely(plugin, withPullRequests)));
+            }
+
+            List<PluginStatus> results = new ArrayList<>(plugins.size());
+            for (int i = 0; i < plugins.size(); i++) {
+                Plugin plugin = plugins.get(i);
+                try {
+                    results.add(futures.get(i).get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    results.add(errorStatus(plugin, "Status lookup interrupted"));
+                    for (int j = i + 1; j < plugins.size(); j++) {
+                        futures.get(j).cancel(true);
+                        results.add(errorStatus(plugins.get(j), "Status lookup interrupted"));
+                    }
+                    break;
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    String message = cause.getMessage() != null
+                            ? cause.getMessage()
+                            : cause.getClass().getSimpleName();
+                    results.add(errorStatus(plugin, "Status lookup failed: " + message));
+                }
+            }
+            return results;
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private PluginStatus getStatusSafely(Plugin plugin, boolean withPullRequests) {
+        try {
+            return getStatus(plugin, withPullRequests);
+        } catch (RuntimeException e) {
+            String message =
+                    e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            return errorStatus(plugin, "Status lookup failed: " + message);
+        }
+    }
+
+    private static PluginStatus errorStatus(Plugin plugin, String error) {
+        return new PluginStatus(
+                plugin.getName(),
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                false,
+                false,
+                List.of(),
+                List.of(error),
+                List.of());
+    }
 
     /**
      * Collect the health score and the open pull requests of a plugin. Nothing is cloned or changed.

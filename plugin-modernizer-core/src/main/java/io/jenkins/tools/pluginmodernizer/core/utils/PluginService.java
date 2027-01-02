@@ -52,6 +52,10 @@ public class PluginService {
 
     private volatile HealthScores healthScores;
 
+    private final Object updateCenterLock = new Object();
+    private final Object healthScoresLock = new Object();
+    private final Object installationStatsLock = new Object();
+
     @Inject
     private Config config;
 
@@ -217,16 +221,18 @@ public class PluginService {
      * @return Update center data
      */
     public UpdateCenterData getUpdateCenterData() {
-        UpdateCenterData updateCenterData =
-                cacheManager.get(cacheManager.root(), CacheManager.UPDATE_CENTER_CACHE_KEY, UpdateCenterData.class);
-        // Download and update cache
-        if (updateCenterData == null) {
-            updateCenterData = downloadUpdateCenterData();
-            updateCenterData.setKey(CacheManager.UPDATE_CENTER_CACHE_KEY);
-            updateCenterData.setPath(cacheManager.root());
-            cacheManager.put(updateCenterData);
+        synchronized (updateCenterLock) {
+            UpdateCenterData updateCenterData =
+                    cacheManager.get(cacheManager.root(), CacheManager.UPDATE_CENTER_CACHE_KEY, UpdateCenterData.class);
+            // Download and update cache
+            if (updateCenterData == null) {
+                updateCenterData = downloadUpdateCenterData();
+                updateCenterData.setKey(CacheManager.UPDATE_CENTER_CACHE_KEY);
+                updateCenterData.setPath(cacheManager.root());
+                cacheManager.put(updateCenterData);
+            }
+            return updateCenterData;
         }
-        return updateCenterData;
     }
 
     /**
@@ -258,13 +264,19 @@ public class PluginService {
         }
         HealthScores scores = healthScores;
         if (scores == null || scores.fetchedAt().plus(HEALTH_SCORE_DETAILS_TTL).isBefore(Instant.now())) {
-            JsonObject data = JsonUtils.fromUrl(config.getPluginHealthScore(), JsonObject.class);
-            JsonElement plugins = data == null ? null : data.get("plugins");
-            if (plugins == null || !plugins.isJsonObject()) {
-                throw new ModernizerException("No plugins in the health score data");
+            synchronized (healthScoresLock) {
+                scores = healthScores;
+                if (scores == null
+                        || scores.fetchedAt().plus(HEALTH_SCORE_DETAILS_TTL).isBefore(Instant.now())) {
+                    JsonObject data = JsonUtils.fromUrl(config.getPluginHealthScore(), JsonObject.class);
+                    JsonElement plugins = data == null ? null : data.get("plugins");
+                    if (plugins == null || !plugins.isJsonObject()) {
+                        throw new ModernizerException("No plugins in the health score data");
+                    }
+                    scores = new HealthScores(plugins.getAsJsonObject(), Instant.now());
+                    healthScores = scores;
+                }
             }
-            scores = new HealthScores(plugins.getAsJsonObject(), Instant.now());
-            healthScores = scores;
         }
         return HealthScoreDetails.from(scores.plugins(), plugin.getName());
     }
@@ -512,19 +524,21 @@ public class PluginService {
      * @return Plugin installation stats data
      */
     public PluginInstallationStatsData getPluginInstallationStatsData() {
-        PluginInstallationStatsData pluginInstallationStatsData = cacheManager.get(
-                cacheManager.root(), CacheManager.INSTALLATION_STATS_KEY, PluginInstallationStatsData.class);
-        // Download and update cache
-        if (pluginInstallationStatsData == null
-                || !config.getPluginStatsInstallations()
-                        .toExternalForm()
-                        .equals(pluginInstallationStatsData.getSourceUrl())) {
-            pluginInstallationStatsData = downloadInstallationStatsData();
-            pluginInstallationStatsData.setKey(CacheManager.INSTALLATION_STATS_KEY);
-            pluginInstallationStatsData.setPath(cacheManager.root());
-            cacheManager.put(pluginInstallationStatsData);
+        synchronized (installationStatsLock) {
+            PluginInstallationStatsData pluginInstallationStatsData = cacheManager.get(
+                    cacheManager.root(), CacheManager.INSTALLATION_STATS_KEY, PluginInstallationStatsData.class);
+            // Download and update cache
+            if (pluginInstallationStatsData == null
+                    || !config.getPluginStatsInstallations()
+                            .toExternalForm()
+                            .equals(pluginInstallationStatsData.getSourceUrl())) {
+                pluginInstallationStatsData = downloadInstallationStatsData();
+                pluginInstallationStatsData.setKey(CacheManager.INSTALLATION_STATS_KEY);
+                pluginInstallationStatsData.setPath(cacheManager.root());
+                cacheManager.put(pluginInstallationStatsData);
+            }
+            return pluginInstallationStatsData;
         }
-        return pluginInstallationStatsData;
     }
 
     /**
