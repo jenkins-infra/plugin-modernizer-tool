@@ -425,4 +425,133 @@ public class UpdateBomTest implements RewriteTest {
                  </project>
                  """));
     }
+
+    @Test
+    void shouldSkipWhenBomVersionPropertyIsMissingFromProjectProperties() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new UpdateBom()),
+                // language=xml
+                pomXml("""
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <properties>
+                     <jenkins.version>2.440.3</jenkins.version>
+                   </properties>
+                   <profiles>
+                     <profile>
+                       <id>default-bom</id>
+                       <activation>
+                         <activeByDefault>true</activeByDefault>
+                       </activation>
+                       <properties>
+                         <bom.version>2746.vb_79a_1d3e7b_c8</bom.version>
+                       </properties>
+                     </profile>
+                   </profiles>
+                   <dependencyManagement>
+                     <dependencies>
+                       <dependency>
+                         <groupId>io.jenkins.tools.bom</groupId>
+                         <artifactId>bom-2.440.x</artifactId>
+                         <version>${bom.version}</version>
+                         <type>pom</type>
+                         <scope>import</scope>
+                       </dependency>
+                     </dependencies>
+                   </dependencyManagement>
+                   <repositories>
+                     <repository>
+                       <id>repo.jenkins-ci.org</id>
+                       <url>https://repo.jenkins-ci.org/public/</url>
+                     </repository>
+                   </repositories>
+                 </project>
+                 """));
+    }
+
+    @Test
+    void shouldSkipWhenBomVersionPropertyReferencesAnotherProperty() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new UpdateBom()),
+                // language=xml
+                pomXml("""
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <properties>
+                     <jenkins.version>2.440.3</jenkins.version>
+                     <jenkins.bom.version>2746.vb_79a_1d3e7b_c8</jenkins.bom.version>
+                     <bom.version>${jenkins.bom.version}</bom.version>
+                   </properties>
+                   <dependencyManagement>
+                     <dependencies>
+                       <dependency>
+                         <groupId>io.jenkins.tools.bom</groupId>
+                         <artifactId>bom-2.440.x</artifactId>
+                         <version>${bom.version}</version>
+                         <type>pom</type>
+                         <scope>import</scope>
+                       </dependency>
+                     </dependencies>
+                   </dependencyManagement>
+                   <repositories>
+                     <repository>
+                       <id>repo.jenkins-ci.org</id>
+                       <url>https://repo.jenkins-ci.org/public/</url>
+                     </repository>
+                   </repositories>
+                 </project>
+                 """));
+    }
+
+    @Test
+    void shouldSkipWhenBomVersionIsCompositeProperty() {
+        rewriteRun(
+                spec -> spec.executionContext(Utils.getMavenExecutionContext()).recipe(new UpdateBom()),
+                // language=xml
+                pomXml("""
+                 <?xml version="1.0" encoding="UTF-8"?>
+                 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+                   <modelVersion>4.0.0</modelVersion>
+                   <groupId>io.jenkins.plugins</groupId>
+                   <artifactId>empty</artifactId>
+                   <version>1.0.0-SNAPSHOT</version>
+                   <packaging>hpi</packaging>
+                   <name>Empty Plugin</name>
+                   <properties>
+                     <jenkins.version>2.440.3</jenkins.version>
+                     <bom.major>2746</bom.major>
+                     <bom.hash>vb_79a_1d3e7b_c8</bom.hash>
+                   </properties>
+                   <dependencyManagement>
+                     <dependencies>
+                       <dependency>
+                         <groupId>io.jenkins.tools.bom</groupId>
+                         <artifactId>bom-2.440.x</artifactId>
+                         <version>${bom.major}.${bom.hash}</version>
+                         <type>pom</type>
+                         <scope>import</scope>
+                       </dependency>
+                     </dependencies>
+                   </dependencyManagement>
+                   <repositories>
+                     <repository>
+                       <id>repo.jenkins-ci.org</id>
+                       <url>https://repo.jenkins-ci.org/public/</url>
+                     </repository>
+                   </repositories>
+                 </project>
+                 """));
+    }
 }

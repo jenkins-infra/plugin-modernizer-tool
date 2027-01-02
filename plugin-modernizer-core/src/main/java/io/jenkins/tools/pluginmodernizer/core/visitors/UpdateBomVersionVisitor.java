@@ -39,6 +39,11 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
     private static final Pattern PROPERTY_REFERENCE = Pattern.compile("\\$\\{([^}]+)}");
 
     /**
+     * A single whole-value property placeholder like ${bom.version}
+     */
+    private static final Pattern SINGLE_PROPERTY_REFERENCE = Pattern.compile("^\\$\\{([^}]+)}$");
+
+    /**
      * The metadata failures from recipe
      */
     private final transient MavenMetadataFailures metadataFailures;
@@ -72,22 +77,41 @@ public class UpdateBomVersionVisitor extends MavenIsoVisitor<ExecutionContext> {
             LOG.info("Using bom, but not on the current pom (maybe on parent?)");
             return document;
         }
-        Xml.Tag versionTag = bomTag.getChild("version").orElseThrow();
+        Xml.Tag artifactIdTag = bomTag.getChild("artifactId").orElse(null);
+        Xml.Tag versionTag = bomTag.getChild("version").orElse(null);
+        if (artifactIdTag == null || versionTag == null) {
+            LOG.warn("BOM dependency is missing artifactId or version, skipping update");
+            return document;
+        }
+        String artifactId = artifactIdTag.getValue().map(String::trim).orElse("");
+        String version = versionTag.getValue().map(String::trim).orElse("");
+        if (artifactId.isEmpty() || version.isEmpty()) {
+            LOG.warn("BOM dependency has empty artifactId or version, skipping update");
+            return document;
+        }
         Xml.Tag properties = document.getRoot().getChild("properties").orElse(null);
-
-        String artifactId =
-                bomTag.getChild("artifactId").orElseThrow().getValue().orElseThrow();
-        String version = bomTag.getChild("version").orElseThrow().getValue().orElseThrow();
         if (properties == null && (artifactId.contains("${") || version.contains("${"))) {
             LOG.warn("Cannot resolve BOM coordinates because the POM has no properties section");
             return document;
         }
         Xml.Tag versionProperty = null;
         if (version.contains("${")) {
-            versionProperty = properties
-                    .getChild(version.substring(2, version.length() - 1))
-                    .orElse(null);
-            version = versionProperty != null ? versionProperty.getValue().orElseThrow() : null;
+            Matcher matcher = SINGLE_PROPERTY_REFERENCE.matcher(version);
+            if (!matcher.matches()) {
+                LOG.warn("Cannot resolve BOM version {}", version);
+                return document;
+            }
+            String propertyName = matcher.group(1);
+            versionProperty = properties.getChild(propertyName).orElse(null);
+            if (versionProperty == null) {
+                LOG.warn("Cannot resolve BOM version property {}", propertyName);
+                return document;
+            }
+            version = versionProperty.getValue().map(String::trim).orElse("");
+            if (version.isEmpty() || version.contains("${")) {
+                LOG.warn("Cannot resolve BOM version property {}", propertyName);
+                return document;
+            }
         }
         LOG.debug("Updating bom version from {} to latest.release", version);
         if (artifactId.contains("${")) {
