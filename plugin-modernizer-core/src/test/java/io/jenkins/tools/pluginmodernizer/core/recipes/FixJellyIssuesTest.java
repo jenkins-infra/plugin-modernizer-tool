@@ -68,7 +68,7 @@ class FixJellyIssuesTest implements RewriteTest {
                         .cycles(2)
                         .expectedCyclesThatMakeChanges(1),
                 // language=xml
-                pomXml(PLUGIN_POM, PLUGIN_POM + "\n", s -> s.noTrim()),
+                pomXml(PLUGIN_POM, s -> s.noTrim()),
                 text(JELLY_WITHOUT_DECLARATION, JELLY_WITH_DECLARATION_AND_NEWLINE, s -> s.path(
                                 ArchetypeCommonFile.INDEX_JELLY.getPath())
                         .noTrim()));
@@ -86,7 +86,7 @@ class FixJellyIssuesTest implements RewriteTest {
                         .cycles(2)
                         .expectedCyclesThatMakeChanges(1),
                 // language=xml
-                pomXml(PLUGIN_POM, PLUGIN_POM + "\n", s -> s.noTrim()),
+                pomXml(PLUGIN_POM, s -> s.noTrim()),
                 text(
                         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<div>\n   Report info plugin\n</div>\n",
                         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?jelly escape-by-default='true'?>\n<div>\n"
@@ -132,15 +132,16 @@ class FixJellyIssuesTest implements RewriteTest {
     }
 
     /**
-     * Verifies the trailing-newline step in isolation.
+     * Only Jelly files are changed, also if other files have no newline at the end.
      */
     @Test
-    void endOfLineAtEndOfFileEnsuresTrailingNewline() {
+    void fixJellyIssuesLeavesOtherFilesAlone() {
         rewriteRun(
                 spec -> spec.executionContext(Utils.getMavenExecutionContext())
-                        .recipe(new org.openrewrite.text.EndOfLineAtEndOfFile()),
-                text(JELLY_WITH_DECLARATION_WITHOUT_NEWLINE, JELLY_WITH_DECLARATION_AND_NEWLINE, s -> s.path(
-                                ArchetypeCommonFile.INDEX_JELLY.getPath())
-                        .noTrim()));
+                        .recipeFromResource(
+                                "/META-INF/rewrite/recipes.yml", "io.jenkins.tools.pluginmodernizer.FixJellyIssues"),
+                text("body { margin: 0; }", s -> s.path("src/main/webapp/main.css")
+                        .noTrim()),
+                text("{}", s -> s.path("src/test/resources/data.json").noTrim()));
     }
 }

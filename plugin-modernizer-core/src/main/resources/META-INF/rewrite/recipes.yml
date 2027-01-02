@@ -1047,7 +1047,6 @@ tags: ['chore', 'skip-verification']
 recipeList:
   - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureIndexJelly
   - io.jenkins.tools.pluginmodernizer.core.recipes.EnsureJellyEscapeByDefault
-  - org.openrewrite.text.EndOfLineAtEndOfFile
 ---
 type: specs.openrewrite.org/v1beta/recipe
 name: io.jenkins.tools.pluginmodernizer.conditions.IsUsingRecommendCoreVersion
