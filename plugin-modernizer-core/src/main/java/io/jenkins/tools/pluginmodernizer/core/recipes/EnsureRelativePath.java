@@ -37,7 +37,7 @@ public class EnsureRelativePath extends ScanningRecipe<StringBuilder> {
             @Override
             public Tree visit(Tree tree, ExecutionContext ctx) {
                 SourceFile sourceFile = (SourceFile) tree;
-                if (sourceFile.getSourcePath().equals(ArchetypeCommonFile.WORKFLOW_CD.getPath())) {
+                if (ArchetypeCommonFile.WORKFLOW_CD.same(sourceFile.getSourcePath())) {
                     tag.replace(0, tag.length(), "<relativePath/>");
                 }
                 return tree;
