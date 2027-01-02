@@ -2130,6 +2130,22 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                   <url>https://repo.jenkins-ci.org/public/</url>
                                 </pluginRepository>
                               </pluginRepositories>
+                              <build>
+                                <plugins>
+                                  <plugin>
+                                    <groupId>org.codehaus.gmavenplus</groupId>
+                                    <artifactId>gmavenplus-plugin</artifactId>
+                                    <executions>
+                                      <execution>
+                                        <goals>
+                                          <goal>generateStubs</goal>
+                                          <goal>compile</goal>
+                                        </goals>
+                                      </execution>
+                                    </executions>
+                                  </plugin>
+                                </plugins>
+                              </build>
                             </project>
                             """, """
                             <?xml version="1.0" encoding="UTF-8"?>
@@ -2174,6 +2190,25 @@ public class DeclarativeRecipesTest implements RewriteTest {
                                   <url>https://repo.jenkins-ci.org/public/</url>
                                 </pluginRepository>
                               </pluginRepositories>
+                              <build>
+                                <plugins>
+                                  <plugin>
+                                    <groupId>org.codehaus.gmavenplus</groupId>
+                                    <artifactId>gmavenplus-plugin</artifactId>
+                                    <executions>
+                                      <execution>
+                                        <goals>
+                                          <goal>generateStubs</goal>
+                                          <goal>compile</goal>
+                                        </goals>
+                                      </execution>
+                                    </executions>
+                                    <configuration>
+                                      <targetBytecode>8</targetBytecode>
+                                    </configuration>
+                                  </plugin>
+                                </plugins>
+                              </build>
                             </project>
                             """.formatted(
                                 Settings.getJenkinsParentVersion(),
