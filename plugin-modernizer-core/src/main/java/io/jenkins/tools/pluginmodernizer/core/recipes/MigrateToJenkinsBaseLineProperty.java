@@ -87,7 +87,10 @@ public class MigrateToJenkinsBaseLineProperty extends Recipe {
             }
 
             // Keep only major and minor and ignore patch version
-            String jenkinsVersion = jenkinsVersionTag.getValue().get();
+            String jenkinsVersion = jenkinsVersionTag.getValue().orElse("");
+            if (jenkinsVersion.isBlank()) {
+                return;
+            }
             String jenkinsBaseline = jenkinsVersion;
             String jenkinsPatch = null;
 
@@ -120,6 +123,12 @@ public class MigrateToJenkinsBaseLineProperty extends Recipe {
                     .getChild("properties")
                     .flatMap(props -> props.getChildValue("jenkins.baseline"))
                     .orElse(null);
+            if (existingBaseline == null && jenkinsVersion.startsWith("${jenkins.baseline}")) {
+                LOG.debug(
+                        "Jenkins version {} references jenkins.baseline without a local jenkins.baseline property, skipping",
+                        jenkinsVersion);
+                return;
+            }
             if (existingBaseline != null
                     && !existingBaseline.equals(jenkinsBaseline)
                     && !jenkinsVersion.startsWith("${jenkins.baseline}")) {
@@ -139,11 +148,11 @@ public class MigrateToJenkinsBaseLineProperty extends Recipe {
                     "jenkins.baseline",
                     " https://www.jenkins.io/doc/developer/plugin-development/choosing-jenkins-baseline/ "));
 
-            LOG.debug("Jenkins version is {}", jenkinsVersionTag.getValue().get());
+            LOG.debug("Jenkins version is {}", jenkinsVersion);
             LOG.debug("Expected version is {}", expectedVersion);
 
             // Change the jenkins version
-            if (!expectedVersion.equals(jenkinsVersionTag.getValue().get())) {
+            if (!expectedVersion.equals(jenkinsVersion)) {
                 doAfterVisit(new AddPropertyVisitor("jenkins.version", expectedVersion, false));
                 maybeUpdateModel();
             }
@@ -154,20 +163,23 @@ public class MigrateToJenkinsBaseLineProperty extends Recipe {
                 return;
             }
 
-            Xml.Tag artifactIdTag = bom.getChild("artifactId").orElseThrow();
-            Xml.Tag version = bom.getChild("version").orElseThrow();
+            String artifactId = bom.getChildValue("artifactId").orElse(null);
+            String version = bom.getChildValue("version").orElse(null);
+            if (artifactId == null || version == null) {
+                return;
+            }
 
-            LOG.debug("Artifact ID is {}", artifactIdTag.getValue().get());
-            LOG.debug("Version is {}", version.getValue().get());
+            LOG.debug("Artifact ID is {}", artifactId);
+            LOG.debug("Version is {}", version);
 
             // Change the artifact and perform upgrade
-            if (!artifactIdTag.getValue().get().equals("bom-${jenkins.baseline}.x")) {
+            if (!artifactId.equals("bom-${jenkins.baseline}.x")) {
                 doAfterVisit(new ChangeManagedDependencyGroupIdAndArtifactId(
                                 "io.jenkins.tools.bom",
-                                artifactIdTag.getValue().get(),
+                                artifactId,
                                 "io.jenkins.tools.bom",
                                 "bom-${jenkins.baseline}.x",
-                                version.getValue().get(),
+                                version,
                                 "\\.v[a-f0-9_]+")
                         .getVisitor());
             }
