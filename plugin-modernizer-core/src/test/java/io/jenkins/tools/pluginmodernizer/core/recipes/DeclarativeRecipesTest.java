@@ -3751,6 +3751,79 @@ public class DeclarativeRecipesTest implements RewriteTest {
     }
 
     @Test
+    void addsCommonsLang3DependencyForSubpackages() throws IOException {
+        rewriteRun(
+                spec -> spec.recipeFromResource(
+                        "/META-INF/rewrite/recipes.yml",
+                        "io.jenkins.tools.pluginmodernizer.MigrateCommonsLang2ToLang3AndCommonText"),
+                // language=xml
+                mavenProject(
+                        "lang-subpackages",
+                        pomXml("""
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>lang-subpackages</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.version>2.492.1</jenkins.version>
+                                  </properties>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """, """
+                                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                                  <modelVersion>4.0.0</modelVersion>
+                                  <groupId>io.jenkins.plugins</groupId>
+                                  <artifactId>lang-subpackages</artifactId>
+                                  <version>1.0.0-SNAPSHOT</version>
+                                  <properties>
+                                    <jenkins.version>2.492.1</jenkins.version>
+                                    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+                                  </properties>
+                                  <dependencies>
+                                    <dependency>
+                                      <groupId>io.jenkins.plugins</groupId>
+                                      <artifactId>commons-lang3-api</artifactId>
+                                      <version>%s</version>
+                                    </dependency>
+                                  </dependencies>
+                                  <repositories>
+                                    <repository>
+                                      <id>repo.jenkins-ci.org</id>
+                                      <url>https://repo.jenkins-ci.org/public/</url>
+                                    </repository>
+                                  </repositories>
+                                </project>
+                                """.formatted(getApiPluginVersion("commons-lang3-api"))),
+                        srcMainJava(java("""
+                                        package org.apache.commons.lang.exception;
+                                        public class ExceptionUtils {
+                                            public static String getStackTrace(Throwable throwable) { return ""; }
+                                        }
+                                        """, """
+                                        package org.apache.commons.lang3.exception;
+                                        public class ExceptionUtils {
+                                            public static String getStackTrace(Throwable throwable) { return ""; }
+                                        }
+                                        """), java("""
+                                        import org.apache.commons.lang.exception.ExceptionUtils;
+                                        class Example {
+                                            String log(Exception e) { return ExceptionUtils.getStackTrace(e); }
+                                        }
+                                        """, """
+                                        import org.apache.commons.lang3.exception.ExceptionUtils;
+                                        class Example {
+                                            String log(Exception e) { return ExceptionUtils.getStackTrace(e); }
+                                        }
+                                        """))));
+    }
+
+    @Test
     void addsCommonsTextDependencyForOldWordUtils() throws IOException {
         rewriteRun(
                 spec -> spec.recipeFromResource(
