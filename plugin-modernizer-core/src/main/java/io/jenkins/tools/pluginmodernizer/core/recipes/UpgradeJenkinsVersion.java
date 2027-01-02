@@ -6,6 +6,7 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.jenkins.UpgradeVersionProperty;
 import org.openrewrite.maven.MavenIsoVisitor;
+import org.openrewrite.maven.UpdateMavenModel;
 import org.openrewrite.xml.tree.Xml;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,10 +55,15 @@ public class UpgradeJenkinsVersion extends Recipe {
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
 
                 // Return another tree with jenkins version updated
-                document = (Xml.Document) new UpgradeVersionProperty("jenkins.version", minimumVersion)
+                Xml.Document upgraded = (Xml.Document) new UpgradeVersionProperty("jenkins.version", minimumVersion)
                         .getVisitor()
                         .visitNonNull(document, ctx);
-                return (Xml.Document) new UpdateBom().getVisitor().visitNonNull(document, ctx);
+
+                // The new version can select another bom, even if the bom version doesn't change
+                if (upgraded != document) {
+                    upgraded = (Xml.Document) new UpdateMavenModel<ExecutionContext>().visitNonNull(upgraded, ctx);
+                }
+                return (Xml.Document) new UpdateBom().getVisitor().visitNonNull(upgraded, ctx);
             }
         };
     }
