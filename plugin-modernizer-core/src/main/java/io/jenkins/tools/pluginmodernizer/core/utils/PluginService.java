@@ -28,6 +28,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +40,7 @@ import org.slf4j.LoggerFactory;
 public class PluginService {
 
     private static final Logger LOG = LoggerFactory.getLogger(PluginService.class);
+    private static final Pattern GITHUB_MODULE_SCM = Pattern.compile("(https://github\\.com/[^/]+/[^/]+)/([^/]+)/?");
 
     /**
      * How long the detailed health scores are kept in memory before being downloaded again
@@ -100,7 +102,7 @@ public class PluginService {
             plugin.raiseLastError();
             return null;
         }
-        String scmUrl = updateCenterPlugin.scm();
+        String scmUrl = repositoryUrl(updateCenterPlugin);
         if (scmUrl == null || scmUrl.isBlank()) {
             plugin.addError("Plugin has no SCM URL in the update center");
             plugin.raiseLastError();
@@ -409,13 +411,23 @@ public class PluginService {
     List<Plugin> getPluginsInRepositories(Set<String> repositories) {
         return getUpdateCenterData().getPlugins().entrySet().stream()
                 .filter(entry -> {
-                    String repository = repositoryName(entry.getValue().scm());
+                    String repository = repositoryName(repositoryUrl(entry.getValue()));
                     return repository != null && repositories.contains(repository.toLowerCase(Locale.ROOT));
                 })
                 .map(Map.Entry::getKey)
                 .sorted()
                 .map(Plugin::build)
                 .collect(Collectors.toList());
+    }
+
+    private static String repositoryUrl(UpdateCenterData.UpdateCenterPlugin plugin) {
+        String scm = plugin.scm();
+        if (scm == null) {
+            return null;
+        }
+        // Maven can append the child artifact ID to an inherited SCM URL.
+        var module = GITHUB_MODULE_SCM.matcher(scm);
+        return module.matches() && module.group(2).equals(plugin.name()) ? module.group(1) : scm;
     }
 
     /**
